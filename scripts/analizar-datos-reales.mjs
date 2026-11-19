@@ -44,7 +44,9 @@ if (presencia.network < productos.length) informe.avisos.push(`${productos.lengt
 /* D03 / D04 · precios, analítica y portada */
 if (opc('d34')) {
   const d = leer(fuera(opc('d34')));
-  if (d?.esquema !== 'datos-reales-min/1' || !Array.isArray(d.precios)) salir('datos-d03-d04.json no tiene el esquema «datos-reales-min/1» con la lista «precios».');
+  if (d?.esquema !== 'datos-reales-min/2' || !Array.isArray(d.precios) || !d.fuentes || typeof d.fuentes !== 'object') salir('datos-d03-d04.json no tiene el esquema «datos-reales-min/2» con «fuentes» y la lista «precios».');
+  informe.fuentes_origen = d.fuentes;
+  for (const [fuente, estado] of Object.entries(d.fuentes)) if (!['ok'].includes(estado?.estado)) falta(fuente === 'analytics-months.json' ? 'D04' : fuente === 'home-layout.json' ? 'D04' : 'D03', fuente, `fuente de origen «${estado?.estado ?? 'desconocido'}»${estado?.detalle ? ` (${estado.detalle})` : ''}: su diagnóstico NO está completo${estado?.estado === 'ausente' ? ' (ausencia: puede ser legítima, pero no hay datos)' : ''}`);
   const ids = new Set(productos.map((p) => String(p.id)));
   const conHist = d.precios.filter((p) => p.history?.length >= 2); const conObs = d.precios.filter((p) => (p.observations ?? []).filter((o) => o.verifiedAt).length >= 3);
   informe.d03_precios = { fichas_con_historial_o_observaciones: d.precios.length, con_historial_de_2_o_mas_puntos: conHist.length, con_3_o_mas_lecturas_verificadas: conObs.length, ids_que_no_estan_en_la_extraccion: d.precios.filter((p) => !ids.has(String(p.id))).length, fichas_de_la_extraccion_sin_ningun_dato_de_precio: Math.max(0, productos.length - d.precios.filter((p) => ids.has(String(p.id))).length) };
@@ -53,9 +55,9 @@ if (opc('d34')) {
   const meses = Array.isArray(d.analitica) ? d.analitica : []; const conMetricas = meses.filter((m) => m && typeof m.metrics === 'object' && Object.keys(m.metrics).length);
   informe.d04_analitica = { meses: meses.length, meses_con_metricas: conMetricas.length, meses_con_top_productos: meses.filter((m) => Array.isArray(m.topProductos) && m.topProductos.length).length, claves_de_metricas: [...new Set(conMetricas.flatMap((m) => Object.keys(m.metrics)))].slice(0, 30) };
   if (!meses.length) falta('D04', 'analitica', 'no hay meses de analítica (¿analytics-months.json ausente?)'); else if (!conMetricas.length) falta('D04', 'metrics', 'los meses no traen métricas numéricas');
-  const bloques = Array.isArray(d.portada?.blocks) ? d.portada.blocks : [];
-  informe.d04_portada = { presente: Boolean(d.portada), bloques: bloques.length, bloques_con_productos: bloques.filter((b) => Array.isArray(b.productIds) && b.productIds.length).length, titulos: Array.isArray(d.portada?.titulos) ? d.portada.titulos.length : 0 };
-  if (!d.portada) falta('D04', 'portada', 'no hay estructura de portada (¿home-layout.json ausente o no activado?)'); else if (!bloques.length) falta('D04', 'blocks', 'la portada no trae bloques');
+  const bloques = Array.isArray(d.portada?.publicada?.blocks) && d.portada.publicada.blocks.length ? d.portada.publicada.blocks : Array.isArray(d.portada?.borrador?.blocks) ? d.portada.borrador.blocks : [];
+  informe.d04_portada = { presente: Boolean(d.portada), activada: d.portada?.activada === true, publicada: Boolean(d.portada?.publicada), bloques: bloques.length, bloques_con_referencias: bloques.filter((b) => Array.isArray(b.refs) && b.refs.length).length };
+  if (!d.portada) { if (d.fuentes['home-layout.json']?.estado === 'ok') falta('D04', 'portada', 'no hay estructura de portada'); } else if (!bloques.length) falta('D04', 'blocks', 'la portada no trae bloques');
 } else informe.avisos.push('Sin --d34: no se analizan D03 ni D04.');
 
 /* D06 · diagnósticos del Agente 04 sobre la extracción y comparación ex-16/ex-18 */

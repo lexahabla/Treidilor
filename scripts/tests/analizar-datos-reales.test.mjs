@@ -14,20 +14,21 @@ const correr = (...argv) => spawnSync(process.execPath, ['--experimental-transfo
 const ficha = (id, extra = {}) => ({ id, title: `Producto ${id}`, category: 'Hogar', price: 10, currency: 'EUR', merchant: 'Comercio', network: 'awin', lastPriceSync: '2026-11-10T00:00:00Z', inStock: true, ...extra });
 const hist = [{ date: '2026-11-01', price: 12 }, { date: '2026-11-10', price: 10 }];
 const obs = (n) => Array.from({ length: n }, (_, i) => ({ capturedAt: `2026-11-0${i + 1}T10:00:00Z`, verifiedAt: `2026-11-0${i + 1}T11:00:00Z`, price: 10 - i, contextKey: 'eur:nuevo' }));
-const d34 = (extra = {}) => ({ esquema: 'datos-reales-min/1', precios: [{ id: 'p1', history: hist, observations: obs(3) }], analitica: [{ month: '2026-10', metrics: { visitas: 10 }, topProductos: [{ productId: 'p1', visitas: 3 }] }], portada: { blocks: [{ id: 'b1', productIds: ['p1'] }], titulos: ['Ofertas'] }, ...extra });
+const FUENTES_OK = { 'products.json': { estado: 'ok' }, 'analytics-months.json': { estado: 'ok' }, 'home-layout.json': { estado: 'ok' } };
+const d34 = (extra = {}) => ({ esquema: 'datos-reales-min/2', fuentes: FUENTES_OK, precios: [{ id: 'p1', history: hist, observations: obs(3) }], analitica: [{ month: '2026-10', metrics: { visitas: 10 }, topProductos: [{ productId: 'p1', visitas: 3 }] }], portada: { activada: true, publicada: { version: 1, blocks: [{ id: 'b1', title: 'Ofertas', refs: [{ kind: 'product', id: 'p1' }] }] }, borrador: { blocks: [] } }, ...extra });
 
 test('COMPLETO · con todo lo necesario no falta nada (listo, código 0) y la salida contiene solo recuentos', () => {
   const r = correr('--min', escribir('min.json', { productos: [ficha('p1')], categorias: [{ id: 'hogar', name: 'Hogar' }] }), '--d34', escribir('d34.json', d34()));
   assert.equal(r.status, 0, r.stdout + r.stderr); const j = JSON.parse(r.stdout); assert.equal(j.listo, true); assert.deepEqual(j.faltantes, []);
-  assert.equal(j.d03_precios.con_3_o_mas_lecturas_verificadas, 1); assert.equal(j.d04_analitica.meses_con_metricas, 1); assert.equal(j.d04_portada.bloques, 1); assert.equal(j.diagnostico_agente_04.ejecutado, true);
+  assert.equal(j.d03_precios.con_3_o_mas_lecturas_verificadas, 1); assert.equal(j.d04_analitica.meses_con_metricas, 1); assert.equal(j.d04_portada.bloques, 1); assert.equal(j.d04_portada.bloques_con_referencias, 1); assert.equal(j.diagnostico_agente_04.ejecutado, true);
   assert.doesNotMatch(r.stdout, /Producto p1|Comercio|Ofertas/, 'no imprime títulos, comercios ni textos de la portada');
 });
 
 test('FALTANTES EXACTOS · cada ausencia se nombra por área y campo y no se rellena nada', () => {
-  const sinTodo = correr('--min', escribir('min2.json', { productos: [{ id: 'p1', title: 'x', price: 3, currency: 'EUR' }], categorias: [] }), '--d34', escribir('d34b.json', { esquema: 'datos-reales-min/1', precios: [], analitica: null, portada: null }));
+  const sinTodo = correr('--min', escribir('min2.json', { productos: [{ id: 'p1', title: 'x', price: 3, currency: 'EUR' }], categorias: [] }), '--d34', escribir('d34b.json', { esquema: 'datos-reales-min/2', fuentes: { 'products.json': { estado: 'ok' }, 'analytics-months.json': { estado: 'ausente' }, 'home-layout.json': { estado: 'estructura_incompatible', detalle: 'estructura_de_portada_inesperada' } }, precios: [], analitica: null, portada: null }));
   assert.equal(sinTodo.status, 1); const j = JSON.parse(sinTodo.stdout); const claves = j.faltantes.map((f) => `${f.area}:${f.campo}`);
-  for (const esperado of ['D06:category|category_id', 'D06:lastPriceSync', 'D03:precios', 'D04:analitica', 'D04:portada']) assert.ok(claves.includes(esperado), `falta «${esperado}» en ${claves}`);
-  const poco = JSON.parse(correr('--min', escribir('min3.json', [ficha('p1')]), '--d34', escribir('d34c.json', d34({ precios: [{ id: 'p1', history: [hist[0]], observations: obs(1) }], analitica: [{ month: '2026-10', metrics: {} }], portada: { blocks: [] } }))).stdout).faltantes.map((f) => `${f.area}:${f.campo}`);
+  for (const esperado of ['D06:category|category_id', 'D06:lastPriceSync', 'D03:precios', 'D04:analitica', 'D04:analytics-months.json', 'D04:home-layout.json']) assert.ok(claves.includes(esperado), `falta «${esperado}» en ${claves}`);
+  const poco = JSON.parse(correr('--min', escribir('min3.json', [ficha('p1')]), '--d34', escribir('d34c.json', d34({ precios: [{ id: 'p1', history: [hist[0]], observations: obs(1) }], analitica: [{ month: '2026-10', metrics: {} }], portada: { activada: false, publicada: null, borrador: { blocks: [] } } }))).stdout).faltantes.map((f) => `${f.area}:${f.campo}`);
   for (const esperado of ['D03:history', 'D03:observations.verifiedAt', 'D04:metrics', 'D04:blocks']) assert.ok(poco.includes(esperado), `falta «${esperado}» en ${poco}`);
 });
 

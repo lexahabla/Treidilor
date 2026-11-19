@@ -43,6 +43,10 @@
     { "id": "X08", "agente": "02,09,11", "area": "agentes", "grupo": "nueva", "rama": "web", "que": "D02 · validación de procedencia de las entradas reales (real vs sintético, fuente y fecha obligatorias, nada inventado) sobre los adaptadores existentes", "archivos": ["scripts/tests/automation-procedencia.test.mjs"] },
     { "id": "X09", "agente": "04,05,06,10", "area": "agentes", "grupo": "nueva", "rama": "web", "que": "Analizador único de datos reales (extraccion-min.json, datos-d03-d04.json, ex-16/ex-18): faltantes exactos sin rellenar, solo lectura", "archivos": ["scripts/tests/analizar-datos-reales.test.mjs"] },
 
+    { "id": "X10", "agente": "04,05,10", "area": "agentes", "grupo": "nueva", "rama": "web", "que": "Correcciones tras el diagnóstico de 136 fichas reales: comercio malformado, campos de origen, propuestas de categoría para accesorios, plan de refresco, integridad, métricas de conversión y filtro de tráfico automatizado", "archivos": ["scripts/tests/correccion-catalogo-136.test.mjs"] },
+
+    { "id": "X11", "agente": "04,05", "area": "agentes", "grupo": "nueva", "rama": "web", "que": "Precios y moneda auténticos: sin precios anteriores ni descuentos fabricados, presentación solo con descuentos verificados, moneda supuesta nunca verificada (v1 intacto, v2 aditivo)", "archivos": ["scripts/tests/precios-autenticos.test.mjs"] },
+
     { "id": "D01", "agente": "01", "area": "agentes", "grupo": "aplazada", "rama": "web", "que": "Tendencias reales (fuentes externas) — no hay fuentes ni credenciales" },
     { "id": "D02", "agente": "02,09,11", "area": "agentes", "grupo": "aplazada", "rama": "web", "que": "Programas, observaciones y nichos con datos REALES aportados por el propietario" },
     { "id": "D03", "agente": "05", "area": "agentes", "grupo": "aplazada", "rama": "web", "que": "Caídas de precio con observaciones reales del catálogo de producción (feed v2 con datos reales)" },

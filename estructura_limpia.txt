@@ -926,3 +926,12 @@ scripts/automation/validar-fuentes-reales.mjs
 scripts/tests/automation-procedencia.test.mjs
 scripts/analizar-datos-reales.mjs
 scripts/tests/analizar-datos-reales.test.mjs
+src/lib/merchantName.ts
+src/lib/productOriginFields.ts
+src/lib/priceRefreshPlan.ts
+src/lib/catalogIntegrity.ts
+src/lib/trafficFilter.ts
+scripts/propuestas-reparacion-catalogo.mjs
+scripts/tests/correccion-catalogo-136.test.mjs
+src/lib/currencyTrust.ts
+scripts/tests/precios-autenticos.test.mjs
