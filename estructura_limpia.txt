@@ -869,3 +869,8 @@ scripts/automation/sonda-exterior-e3.mjs
 scripts/automation/verificar-arbol-paquete.mjs
 scripts/automation/verificar-confianza.mjs
 scripts/automation/verificar-firma-paquete.mjs
+automation/fuentes/entrada.mjs
+automation/fuentes/afiliacion.mjs
+automation/fuentes/competencia.mjs
+automation/fuentes/nichos.mjs
+scripts/tests/fuentes-agentes.test.mjs
