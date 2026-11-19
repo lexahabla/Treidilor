@@ -80,7 +80,7 @@ test('alta: sólo un administrador con CSRF; el token se muestra una vez y en di
   assert.ok(disco.includes(r.client.id));
   const lista = await (await adminReq(undefined, { method: 'GET' })).json();
   assert.ok(!JSON.stringify(lista).includes(secreto) && !JSON.stringify(lista).includes('secretHash'));
-  assert.deepEqual(lista.scopesAvailable, ['catalog:read', 'analytics:read', 'portada:read', 'proposals:create', 'import:simulate']);
+  assert.deepEqual(lista.scopesAvailable, ['catalog:read', 'analytics:read', 'portada:read', 'proposals:create', 'import:simulate', 'drafts:write']);
   assert.equal((await adminRoute.ALL({ request: req('/api/admin/automation-clients', { method: 'PUT' }) })).status, 405);
 });
 
@@ -94,10 +94,10 @@ test('alta: validaciones estrictas (alcance inexistente, caducidad, límites, no
     assert.equal(r.status, 400, JSON.stringify(over));
     assert.equal(r.code, code);
   }
-  assert.deepEqual(A.AUTOMATION_SCOPES, ['catalog:read', 'analytics:read', 'portada:read', 'proposals:create', 'import:simulate'], 'alcances cerrados');
+  assert.deepEqual(A.AUTOMATION_SCOPES, ['catalog:read', 'analytics:read', 'portada:read', 'proposals:create', 'import:simulate', 'drafts:write'], 'alcances cerrados');
   // Garantía que se mantiene: ningún alcance permite escribir catálogo, precios, categorías, portada, usuarios ni credenciales, ni publicar, activar o borrar. El único que escribe es `proposals:create` (solo su cola).
-  assert.deepEqual(A.AUTOMATION_SCOPES.filter((x) => /write|delete|publish|activate|prices|users|credentials|ai-keys/i.test(x)), []);
-  assert.deepEqual([...A.EXCLUSIVE_SCOPES], ['proposals:create', 'import:simulate']);
+  assert.deepEqual(A.AUTOMATION_SCOPES.filter((x) => /write|delete|publish|activate|prices|users|credentials|ai-keys/i.test(x)), ['drafts:write'], 'D05: el único alcance con «write» es la bandeja de borradores (texto, sin publicar), exclusivo y con interruptor propio');
+  assert.deepEqual([...A.EXCLUSIVE_SCOPES], ['proposals:create', 'import:simulate', 'drafts:write']);
 });
 
 let TOKEN;

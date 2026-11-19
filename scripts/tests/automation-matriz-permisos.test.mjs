@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { setupIsolatedData, adminCookie } from './_helpers.mjs';
 
 const dir = setupIsolatedData('treidilor-matriz-');
-for (const k of ['AUTOMATION_API_ENABLED', 'AUTOMATION_PROPOSALS_ENABLED', 'AUTOMATION_IMPORT_SIMULATE_ENABLED', 'AUTOMATION_READ_V2_ENABLED', 'AUTOMATION_APPLY_ENABLED']) delete process.env[k];
+for (const k of ['AUTOMATION_API_ENABLED', 'AUTOMATION_PROPOSALS_ENABLED', 'AUTOMATION_IMPORT_SIMULATE_ENABLED', 'AUTOMATION_READ_V2_ENABLED', 'AUTOMATION_APPLY_ENABLED', 'AUTOMATION_DRAFTS_ENABLED']) delete process.env[k];
 for (const n of ['categories', 'sections', 'deleted-product-ids', 'products']) fs.writeFileSync(path.join(dir, `${n}.json`), '[]');
 const M = await import('../automation/matriz-permisos.mjs');
 const A = await import('../../src/lib/automationApi.ts');
@@ -18,7 +18,7 @@ const matriz = await M.matriz();
 const RAIZ = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..');
 const modulo = (r) => import(pathToFileURL(path.join(RAIZ, r.archivo)).href);
 const B = 'http://localhost';
-const FLAGS = { proposals: 'AUTOMATION_PROPOSALS_ENABLED', importSimulate: 'AUTOMATION_IMPORT_SIMULATE_ENABLED', readV2: 'AUTOMATION_READ_V2_ENABLED', apply: 'AUTOMATION_APPLY_ENABLED' };
+const FLAGS = { proposals: 'AUTOMATION_PROPOSALS_ENABLED', importSimulate: 'AUTOMATION_IMPORT_SIMULATE_ENABLED', readV2: 'AUTOMATION_READ_V2_ENABLED', apply: 'AUTOMATION_APPLY_ENABLED', drafts: 'AUTOMATION_DRAFTS_ENABLED' };
 const rutasToken = matriz.rutas.filter((r) => r.acceso === 'token'); const rutasAdmin = matriz.rutas.filter((r) => r.acceso === 'sesion_admin');
 
 const llamar = async (r, token) => {
@@ -31,7 +31,7 @@ const llamar = async (r, token) => {
 test('GENERACIÓN · toda ruta de automatización tiene método y exactamente un alcance (token) o sesión de administrador; los alcances de la matriz son los del código', () => {
   assert.deepEqual(matriz.alcances.map((a) => a.alcance), [...A.AUTOMATION_SCOPES]);
   assert.deepEqual(matriz.alcances.filter((a) => a.exclusivo).map((a) => a.alcance), [...A.EXCLUSIVE_SCOPES]);
-  assert.deepEqual(matriz.alcances.filter((a) => a.escribe !== 'nada').map((a) => a.alcance), ['proposals:create'], 'el único alcance que escribe es el de la cola');
+  assert.deepEqual(matriz.alcances.filter((a) => a.escribe !== 'nada').map((a) => a.alcance), ['proposals:create', 'drafts:write'], 'solo escriben la cola de propuestas y la bandeja de borradores (sin publicar)');
   for (const r of matriz.rutas) { assert.ok(r.metodos.length >= 1, r.ruta); assert.ok(r.metodos.every((x) => ['GET', 'POST'].includes(x)), `${r.ruta}: solo GET y POST`); }
   for (const r of rutasToken) assert.ok(A.AUTOMATION_SCOPES.includes(r.alcance), `${r.ruta}: alcance ${r.alcance}`);
   assert.equal(rutasAdmin.length, 2); assert.ok(matriz.rutas.length >= 10);

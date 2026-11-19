@@ -115,7 +115,7 @@ const EXEC_RE = /^[A-Za-z0-9._:-]{1,80}$/;
 const ID_RE = /^pr_[0-9a-f]{16}$/;
 
 const isPlain = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-const containsSecret = (s: string): boolean => SECRET_RES.some((re) => re.test(s));
+export const containsSecret = (s: string): boolean => SECRET_RES.some((re) => re.test(s));
 
 /** Serialización con claves ordenadas: la misma carga siempre da la misma huella. */
 export function canonicalJson(v: unknown): string {

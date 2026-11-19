@@ -40,8 +40,8 @@ export async function matriz() {
   const ejecutores = Ap.EXECUTOR_TYPES.map((t) => Ap.executorInfo(t));
   return {
     esquema: 'matriz-permisos/1',
-    alcances: A.AUTOMATION_SCOPES.map((s) => ({ alcance: s, exclusivo: A.EXCLUSIVE_SCOPES.includes(s), escribe: s === 'proposals:create' ? 'solo la cola de propuestas (pendientes)' : 'nada' })),
-    interruptores: { proposals: 'AUTOMATION_PROPOSALS_ENABLED', importSimulate: 'AUTOMATION_IMPORT_SIMULATE_ENABLED', readV2: 'AUTOMATION_READ_V2_ENABLED', apply: 'AUTOMATION_APPLY_ENABLED', global: 'AUTOMATION_API_ENABLED' },
+    alcances: A.AUTOMATION_SCOPES.map((s) => ({ alcance: s, exclusivo: A.EXCLUSIVE_SCOPES.includes(s), escribe: s === 'proposals:create' ? 'solo la cola de propuestas (pendientes)' : s === 'drafts:write' ? 'solo la bandeja de borradores (nunca publica)' : 'nada' })),
+    interruptores: { proposals: 'AUTOMATION_PROPOSALS_ENABLED', importSimulate: 'AUTOMATION_IMPORT_SIMULATE_ENABLED', readV2: 'AUTOMATION_READ_V2_ENABLED', apply: 'AUTOMATION_APPLY_ENABLED', drafts: 'AUTOMATION_DRAFTS_ENABLED', global: 'AUTOMATION_API_ENABLED' },
     rutas: rutas(),
     ejecutores,
     roles: { decidir: 'administrador (sesión + CSRF)', previsualizar_aplicar: 'según el ejecutor (ver `ejecutores`)', clientes: 'administrador (sesión + CSRF)' },
