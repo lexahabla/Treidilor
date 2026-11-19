@@ -8,7 +8,10 @@
  *  · Un cliente por integración, con token PROPIO `tai_<id>_<secreto>` (el secreto se muestra una sola vez; en disco sólo su huella
  *    HMAC/SHA-256 con sal). Caducidad obligatoria (máx. 90 días) y revocación inmediata. El token general NO sirve aquí y estos tokens
  *    no sirven en ninguna otra API.
- *  · Alcances mínimos y CERRADOS: hoy sólo `catalog:read`. No existe ningún alcance de escritura: no hay endpoint que lo acepte.
+ *  · Alcances mínimos y CERRADOS (ningún alcance se concede por defecto ni por tener otro): `catalog:read` y `analytics:read`/`portada:read` (lecturas),
+ *    `proposals:create` (único alcance que escribe: SOLO una propuesta PENDIENTE en su propia cola, nunca catálogo, precios, categorías ni portada) e
+ *    `import:simulate` (simulación del importador, sin escritura). `proposals:create` e `import:simulate` son EXCLUSIVOS: un cliente que los tenga no puede tener
+ *    otros alcances (credenciales separadas). Cada capacidad nueva tiene su propio interruptor, apagado por defecto (ver `featureEnabled`).
  *  · Límites: peticiones por minuto y por día, por cliente; bloqueo temporal por IP tras intentos fallidos.
  *  · Auditoría de sólo añadir (`automation-audit.jsonl`): quién, qué, resultado. Nunca registra tokens ni IP en claro.
  *  · Almacenamiento: `automation-clients.json` en el volumen (escritura atómica + .bak). Un archivo ilegible NO se sobrescribe y
@@ -21,8 +24,17 @@ import { dataFile } from './paths';
 import { createRateLimiter, type RateLimiter } from './rateLimit';
 import { resolveClientIp } from './clientIp';
 
-export const AUTOMATION_SCOPES = ['catalog:read'] as const;
+export const AUTOMATION_SCOPES = ['catalog:read', 'analytics:read', 'portada:read', 'proposals:create', 'import:simulate'] as const;
 export type AutomationScope = (typeof AUTOMATION_SCOPES)[number];
+/** Alcances que no pueden combinarse con ningún otro: obligan a una credencial propia (el que propone o simula no lee, y quien lee no propone). */
+export const EXCLUSIVE_SCOPES: readonly AutomationScope[] = ['proposals:create', 'import:simulate'];
+
+export type AutomationFeature = 'proposals' | 'importSimulate' | 'readV2';
+const FEATURE_ENV: Record<AutomationFeature, string> = { proposals: 'AUTOMATION_PROPOSALS_ENABLED', importSimulate: 'AUTOMATION_IMPORT_SIMULATE_ENABLED', readV2: 'AUTOMATION_READ_V2_ENABLED' };
+/** Interruptores INDEPENDIENTES (solo el valor exacto «true»; todos apagados por defecto y siempre subordinados a `AUTOMATION_API_ENABLED`). */
+export function featureEnabled(feature: AutomationFeature): boolean {
+  return automationEnabled() && process.env[FEATURE_ENV[feature]] === 'true';
+}
 
 export const MAX_CLIENTS = 20;
 export const DEFAULT_TTL_DAYS = 30;
@@ -71,6 +83,7 @@ function validClient(c: any): c is AutomationClient {
     /^[0-9a-f]{16}$/.test(String(c.id)) &&
     typeof c.name === 'string' && c.name.length >= 1 && c.name.length <= 80 &&
     Array.isArray(c.scopes) && c.scopes.every((s: unknown) => (AUTOMATION_SCOPES as readonly string[]).includes(String(s))) &&
+    !(c.scopes.length > 1 && c.scopes.some((s: unknown) => (EXCLUSIVE_SCOPES as readonly string[]).includes(String(s)))) &&
     !Number.isNaN(Date.parse(c.createdAt)) && !Number.isNaN(Date.parse(c.expiresAt)) &&
     (c.revokedAt === null || !Number.isNaN(Date.parse(c.revokedAt))) &&
     Number.isInteger(c.ratePerMinute) && c.ratePerMinute >= 1 && c.ratePerMinute <= MAX_RATE_PER_MINUTE &&
@@ -130,6 +143,8 @@ export function createClient(input: CreateInput, now = new Date()): { ok: true; 
   if (!scopes.length) return fail(400, 'alcances_obligatorios', 'Indica al menos un alcance.');
   const unknown = scopes.filter((s) => !(AUTOMATION_SCOPES as readonly string[]).includes(s));
   if (unknown.length) return fail(400, 'alcance_no_existe', `Alcance(s) inexistente(s): ${unknown.join(', ')}. Alcances disponibles: ${AUTOMATION_SCOPES.join(', ')}.`);
+  const exclusive = scopes.filter((x) => (EXCLUSIVE_SCOPES as readonly string[]).includes(x));
+  if (exclusive.length && scopes.length > 1) return fail(400, 'alcance_exclusivo', `El alcance «${exclusive[0]}» es exclusivo: crea un cliente aparte para él (credenciales separadas).`);
   const ttl = input.ttlDays === undefined ? DEFAULT_TTL_DAYS : Number(input.ttlDays);
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > MAX_TTL_DAYS) return fail(400, 'caducidad_no_valida', `La caducidad debe ser de 1 a ${MAX_TTL_DAYS} días.`);
   const rate = input.ratePerMinute === undefined ? DEFAULT_RATE_PER_MINUTE : Number(input.ratePerMinute);

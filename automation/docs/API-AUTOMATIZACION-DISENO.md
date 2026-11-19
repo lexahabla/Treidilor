@@ -40,3 +40,14 @@ Registro de sólo añadir (`automation-audit.jsonl` en el volumen, con rotación
 
 ## 8. Pruebas previstas
 Matriz de alcances × rutas; token caducado/revocado/mal firmado; límites y cuotas; idempotencia; interruptor global; auditoría completa; propuestas (aprobar/rechazar/caducar/aplicar); no regresión de la web pública y del panel.
+
+## 9. Estado de implementación (19/11/2026, SOLO LOCAL, sin despliegue)
+Implementado, cada capacidad con su interruptor independiente (todos apagados por defecto y subordinados a `AUTOMATION_API_ENABLED`):
+| Capacidad | Ruta | Alcance | Interruptor |
+|---|---|---|---|
+| Cola de propuestas (solo PENDIENTES; nada se aplica) | `POST /api/automation/v1/proposals`, `GET …/proposals/{id}` | `proposals:create` (**exclusivo**) | `AUTOMATION_PROPOSALS_ENABLED` |
+| Simulación de importación (`dryRun`, sin escritura) | `POST …/import/simulate` | `import:simulate` (**exclusivo**) | `AUTOMATION_IMPORT_SIMULATE_ENABLED` |
+| Catálogo v2 (aditivo sobre v1: historial, observaciones, señal) | `GET /api/automation/v2/catalog` | `catalog:read` | `AUTOMATION_READ_V2_ENABLED` |
+| Analítica agregada (sin IP ni referentes) | `GET …/analytics?months=` | `analytics:read` | `AUTOMATION_READ_V2_ENABLED` |
+| Portada pública activa | `GET …/portada` | `portada:read` | `AUTOMATION_READ_V2_ENABLED` |
+Garantías: un token solo sirve para su alcance (matriz probada); `proposals:create` e `import:simulate` no se combinan con otros alcances (credenciales separadas; un almacén con alcances mezclados falla cerrado); `automation-catalog/1` no cambia; sin fuente disponible se devuelve `available:false`; la auditoría no registra tokens ni cargas. Queda pendiente (sin implementar): `status:read`, `research:write`, `drafts:*`, `tasks:*` y la **aprobación/aplicación** de propuestas en el panel. Workflow n8n asociado: `automation/workflows-propuestas/propuestas-entregar.local.json` (generador y comprobación propios en `scripts/automation/build-workflow-propuestas.mjs`; el lint de solo lectura no se ha modificado).
