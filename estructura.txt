@@ -579,3 +579,7 @@ src/pages/upayp1b4/propuestas.astro
 scripts/tests/automation-propuestas-panel.test.mjs
 src/lib/automationApply.ts
 scripts/tests/automation-aplicacion.test.mjs
+automation/bateria-integral.json
+scripts/automation/bateria-integral.mjs
+scripts/tests/bateria-integral.test.mjs
+scripts/tests/automation-e2e-propuestas.test.mjs
