@@ -1,5 +1,6 @@
 ---
 import type { Product } from '../data/products';
+import { shownDiscount } from '../lib/commercialClaims';
 
 export interface Props {
   products: Product[];
@@ -13,16 +14,11 @@ const rejectedCount = products.filter((p) => p.audit_status === 'rejected').leng
 const rejectionRate = totalProducts > 0 ? Math.round((rejectedCount / totalProducts) * 100) : 0;
 const approvedCount = products.filter((p) => p.audit_status === 'approved').length;
 
-const productsWithSavings = products.filter(
-  (p) => p.originalPrice && p.originalPrice > p.price
-);
-const avgSavingsPercent = productsWithSavings.length > 0
-  ? Math.round(
-      productsWithSavings.reduce(
-        (acc, p) => acc + ((p.originalPrice! - p.price) / p.originalPrice!) * 100,
-        0,
-      ) / productsWithSavings.length,
-    )
+// Ahorro medio: SOLO con descuentos verificados (observación real). El `originalPrice` almacenado es un dato declarado y no se promedia como ahorro.
+const verifiedSavings = products.map((p) => shownDiscount(p as any)).filter((d): d is NonNullable<typeof d> => d !== null);
+const productsWithSavings = verifiedSavings;
+const avgSavingsPercent = verifiedSavings.length > 0
+  ? Math.round(verifiedSavings.reduce((acc, d) => acc + d.pct, 0) / verifiedSavings.length)
   : 0;
 
 const avgConversionScore = totalProducts > 0

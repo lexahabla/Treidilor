@@ -121,7 +121,8 @@ test('CATÁLOGO v2 · aditivo: cada ficha es EXACTAMENTE la del v1 + `history`; 
   const v1 = await (await R.cat1.GET({ request: req('/api/automation/v1/catalog?limit=10', { token: T['catalog:read'] }) })).json();
   const v2 = await (await R.cat2.GET({ request: req('/api/automation/v2/catalog?limit=10', { token: T['catalog:read'] }) })).json();
   assert.equal(v1.schema, 'automation-catalog/1'); assert.equal(v2.schema, 'automation-catalog/2'); assert.equal(v2.compatibleWith, 'automation-catalog/1');
-  assert.deepEqual(v2.products.map(({ history, ...p }) => p), v1.products, 'los campos del v1 se conservan íntegramente');
+  assert.deepEqual(v2.products.map(({ history, currencyInfo, ...p }) => p), v1.products, 'los campos del v1 se conservan íntegramente (v2 solo AÑADE `history` y `currencyInfo`)');
+  for (const p of v2.products) { assert.deepEqual(Object.keys(p.currencyInfo).sort(), ['assumedInV1', 'basis', 'declared', 'value', 'verified']); assert.equal(p.currency, 'EUR', 'el v1 sigue mostrando EUR por contrato'); if (!p.currencyInfo.declared) assert.equal(p.currencyInfo.assumedInV1, true, 'sin moneda guardada el «EUR» de v1 es una suposición'); assert.equal(p.currencyInfo.verified && !p.currencyInfo.declared && false, false); }
   const p1 = v2.products.find((p) => p.id === 'p001').history; const p2 = v2.products.find((p) => p.id === 'p002').history;
   assert.equal(p1.available, true); assert.deepEqual(p1.priceHistory, [{ date: '2026-11-01', price: 40 }, { date: '2026-11-10', price: 35 }], 'ordenado y sin puntos inválidos');
   assert.equal(p1.observations.length, 1); assert.equal(p1.observations[0].sourceType, 'amazon'); assert.equal(p1.observations[0].destination, 'ES'); assert.equal(p1.priceSignal.price, 29.9);

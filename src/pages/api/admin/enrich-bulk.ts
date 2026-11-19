@@ -231,8 +231,9 @@ async function enrichSingleText(
     // en masa desde el panel. Los productos ya categorizados conservan el
     // comportamiento anterior (la IA puede refinarla).
     category: product.category ? (enrichment?.category || product.category) : '',
-    price: enrichment?.pricing?.price ?? product.price,
-    originalPrice: enrichment?.pricing?.originalPrice ?? product.originalPrice,
+    // El enriquecimiento NO cambia precios: el precio y el precio anterior son los de la fuente.
+    price: product.price,
+    originalPrice: product.originalPrice,
     // Marca: sólo se rellena si faltaba (nunca sustituye una marca ya
     // curada/verificada por la "mejor suposición" de la IA).
     brand: product.brand || enrichment?.brand || undefined,

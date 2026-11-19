@@ -75,7 +75,7 @@ export function collectPoints(product: { priceHistory?: unknown; extra?: unknown
     const date = isoDay(o?.capturedAt);
     const price = Number(o?.price);
     const currency = String(o?.context?.currency ?? 'EUR').toUpperCase();
-    if (date && currency === 'EUR' && Number.isFinite(price) && price > 0 && o?.verifiedAt) byDate.set(date, { date, price, source: 'verificada' });
+    if (date && currency === 'EUR' && o?.context?.currencyBasis !== 'supuesta' && Number.isFinite(price) && price > 0 && o?.verifiedAt) byDate.set(date, { date, price, source: 'verificada' });
   }
   const all = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   // Con lecturas VERIFICADAS suficientes (≥ 2) el historial se construye sólo con ellas: el precio del catálogo anotado en una visita no es una lectura de tienda.

@@ -1,5 +1,6 @@
 ---
 import type { Product } from '../../data/products';
+import { shownDiscount } from '../../lib/commercialClaims';
 
 export interface Props {
   products: Product[];
@@ -20,9 +21,9 @@ interface ScoredProduct {
 const scoreProduct = (p: Product, profile: Profile): number => {
   const rating = (p.rating ?? 0) / 5;
   const reviews = Math.min(Math.log10((p.reviewsCount ?? 0) + 1) / 4, 1);
-  const value = p.originalPrice && p.originalPrice > p.price
-    ? Math.min((p.originalPrice - p.price) / p.originalPrice, 1)
-    : 0;
+  // Solo cuenta un descuento VERIFICADO (observación real con precio anterior); el `originalPrice` almacenado es un dato declarado y no se usa para puntuar ni mostrar.
+  const shown = shownDiscount(p as any);
+  const value = shown ? Math.min(shown.pct / 100, 1) : 0;
 
   if (profile === 'principiante') {
     return rating * 0.5 + reviews * 0.3 + value * 0.2;
@@ -135,8 +136,8 @@ const formatCurrency = (amount: number) =>
           <h3 class="cmp-card-title">{product.title}</h3>
           <p class="cmp-card-price">
             {formatCurrency(product.price)}
-            {product.originalPrice && product.originalPrice > product.price && (
-              <span class="cmp-card-original">{formatCurrency(product.originalPrice)}</span>
+            {shownDiscount(product as any) && (
+              <span class="cmp-card-original">{formatCurrency(shownDiscount(product as any)!.previousPrice)}</span>
             )}
           </p>
 

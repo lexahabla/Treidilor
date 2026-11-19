@@ -4,7 +4,6 @@ import { readProductsFromFile, commitOwnChanges, updateCatalog, type Product } f
 import { recordProductDeletion } from '../../../../lib/deletedIdentity';
 import { getCategories, suggestCategory } from '../../../../lib/categories';
 import { enrichProductText, enforceMoreProsThanCons, hasTextCredentials, textProvider } from '../../../../lib/ai';
-import { buildRealisticPricing } from '../../../../lib/ai';
 
 export const prerender = false;
 
@@ -312,9 +311,9 @@ async function executeActions(actions: OpenCodeAction[], products: Product[], pr
               const discount = ((product.originalPrice - product.price) / product.originalPrice) * 100;
               if (discount > thresholdPercent || discount < 5) {
                 flagged++;
+                // «adjust» ya no fabrica un precio anterior «creíble»: un descuento sospechoso se RETIRA (queda solo el precio actual).
                 if (priceAction === 'adjust' && product.originalPrice > product.price) {
-                  const pricing = buildRealisticPricing(product.price);
-                  product.originalPrice = pricing.originalPrice;
+                  product.originalPrice = undefined;
                 }
               }
             }
@@ -394,10 +393,7 @@ async function executeActions(actions: OpenCodeAction[], products: Product[], pr
                 product.specs = { ...enrichment.specs, ...(product.specs ?? {}) };
               }
               if (enrichment.category && !product.category) product.category = enrichment.category;
-              if (enrichment.pricing) {
-                if (!product.price || product.price <= 0) product.price = enrichment.pricing.price;
-                if (!product.originalPrice || product.originalPrice <= product.price) product.originalPrice = enrichment.pricing.originalPrice;
-              }
+              // El enriquecimiento NO fija precios: ni rellena un precio que falta ni fabrica un precio anterior (solo valen los de la fuente).
               product.ia_status = 'completed';
               enriched++;
             } catch (e: any) {

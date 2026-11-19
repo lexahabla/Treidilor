@@ -578,16 +578,9 @@ export class MassCatalogPipeline {
     // Veredicto
     const verdict = enrichment?.verdict || aiEnrichment?.verdict;
 
-    // Pricing: IA > local > buildRealisticPricing
-    let finalPrice = unified.price || 0;
-    let finalOriginalPrice = unified.originalPrice;
-    if (enrichment?.pricing) {
-      finalPrice = enrichment.pricing.price;
-      finalOriginalPrice = enrichment.pricing.originalPrice;
-    } else if (aiEnrichment?.pricing) {
-      finalPrice = aiEnrichment.pricing.price;
-      finalOriginalPrice = aiEnrichment.pricing.originalPrice;
-    }
+    // Pricing: solo los de la fuente (el enriquecimiento no fabrica precios, precios anteriores ni descuentos).
+    const finalPrice = unified.price || 0;
+    const finalOriginalPrice = unified.originalPrice && unified.originalPrice > finalPrice ? unified.originalPrice : undefined;
 
     // Imágenes: todas las capturadas
     const allImages = unified.allImages || unified.gallery || [];
@@ -642,7 +635,7 @@ export class MassCatalogPipeline {
       cons: finalCons,
       techSheet,
       specs: mergedSpecs,
-      badge: enrichment?.pricing ? `Oferta ${enrichment.pricing.discountPercentage}%` : undefined,
+      badge: undefined,
       rating: unified.rating,
       reviewsCount: unified.reviewsCount,
       verdict,
@@ -991,15 +984,9 @@ function buildEnrichedProductForBatch(
   const techSheet = enrichment?.techSheet || aiEnrichment?.techSheet;
   const verdict = enrichment?.verdict || aiEnrichment?.verdict;
 
-  let finalPrice = unified.price || 0;
-  let finalOriginalPrice = unified.originalPrice;
-  if (enrichment?.pricing) {
-    finalPrice = enrichment.pricing.price;
-    finalOriginalPrice = enrichment.pricing.originalPrice;
-  } else if (aiEnrichment?.pricing) {
-    finalPrice = aiEnrichment.pricing.price;
-    finalOriginalPrice = aiEnrichment.pricing.originalPrice;
-  }
+  // Precios: solo los de la fuente (el enriquecimiento no fabrica precios, precios anteriores ni descuentos).
+  const finalPrice = unified.price || 0;
+  const finalOriginalPrice = unified.originalPrice && unified.originalPrice > finalPrice ? unified.originalPrice : undefined;
 
   const allImages = unified.allImages || unified.gallery || [];
   const mainImage = allImages[0] || unified.image;
@@ -1043,7 +1030,7 @@ function buildEnrichedProductForBatch(
     cons: finalCons,
     techSheet,
     specs: mergedSpecs,
-    badge: enrichment?.pricing ? `Oferta ${enrichment.pricing.discountPercentage}%` : undefined,
+    badge: undefined,
     rating: unified.rating,
     reviewsCount: unified.reviewsCount,
     verdict,

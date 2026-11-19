@@ -33,7 +33,7 @@ import {
   sanitizeAsin,
   getAmazonAddToCartUrl,
 } from '../utils/amazon';
-import { enrichProductText, buildRealisticPricing, overlayEnrichedText, enforceMoreProsThanCons, hasTextCredentials, type EnrichedText, type ImageProvider } from './ai';
+import { enrichProductText, overlayEnrichedText, enforceMoreProsThanCons, hasTextCredentials, type EnrichedText, type ImageProvider } from './ai';
 import { enrichProductLocally, type LocalEnrichInput } from './localEnrich';
 import { computeBadge } from './curation';
 import { brandIsMerchant, normalizeBrand, sameSourceId } from './offerIdentity';
@@ -569,17 +569,9 @@ export async function enrichAmazonProductData(
     brandSource === 'provider' ? providerBrand : brandSource === 'ai' ? aiBrand : undefined;
   const finalCategory = enrichment?.category || 'Tecnología';
 
-  // Precios: respetar precio de scraping si existe, si no par realista.
-  let price = normalized.price ?? enrichment?.pricing?.price ?? 0;
-  let originalPrice =
-    normalized.originalPrice ?? enrichment?.pricing?.originalPrice;
-  if (!price || price <= 0) {
-    const realistic = buildRealisticPricing();
-    price = realistic.price;
-    originalPrice = realistic.originalPrice;
-  } else if (!originalPrice || originalPrice <= price) {
-    originalPrice = buildRealisticPricing(price).originalPrice;
-  }
+  // Precios: SOLO los del scraping/API. Sin precio no se inventa uno y sin precio anterior real no hay precio tachado ni descuento.
+  const price = normalized.price && normalized.price > 0 ? normalized.price : 0;
+  const originalPrice = normalized.originalPrice && normalized.originalPrice > price ? normalized.originalPrice : undefined;
 
   const balanced = enforceMoreProsThanCons(
     enrichment?.pros ?? [],

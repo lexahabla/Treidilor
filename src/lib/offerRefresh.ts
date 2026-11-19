@@ -40,6 +40,7 @@ import {
   type PriceSignal,
 } from './offerObservations';
 import { mergePoint } from './priceHistory';
+import { currencyBasisOf } from './currencyTrust';
 import { readLockedFields } from './reimportMerge';
 
 type AnyRecord = Record<string, unknown>;
@@ -492,6 +493,7 @@ async function refreshOne(
   const merchantId = (product.extra as AnyRecord | undefined)?.['ID tienda'];
   const context: OfferContext = {
     currency,
+    currencyBasis: currencyBasisOf(reading.currency, product.currency),
     destination: ctx.destination,
     merchantId: merchantId != null ? String(merchantId) : null,
     variantId: null,

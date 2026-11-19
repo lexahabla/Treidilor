@@ -11,7 +11,7 @@
  *   2) Respaldo cuando la llamada a la IA falla (p. ej. sin créditos).
  */
 
-import { buildRealisticPricing, enforceMoreProsThanCons, mergeWithMinimum, synthesizeTitleLocally, type EnrichedText } from './ai';
+import { enforceMoreProsThanCons, mergeWithMinimum, synthesizeTitleLocally, type EnrichedText } from './ai';
 
 export interface LocalEnrichInput {
   title: string;
@@ -220,15 +220,12 @@ export function enrichProductLocally(input: LocalEnrichInput): EnrichedText {
     // Se conserva tal cual (nunca se "adivina" localmente): es la señal que
     // usa overlayEnrichedText para decidir si la IA puede aportar una marca.
     brand: input.brand || undefined,
-    // Par oferta/original creíble: respeta el precio de oferta conocido
-    // (scrape o escrito a mano) y genera el original con descuento 15–35 %.
+    // Precio conocido tal cual; el precio anterior solo si lo trae la fuente (nunca se fabrica uno).
     pricing:
-      input.originalPrice && input.price && input.originalPrice > input.price
-        ? {
-            price: input.price,
-            originalPrice: input.originalPrice,
-            discountPercentage: Math.round((1 - input.price / input.originalPrice) * 100),
-          }
-        : buildRealisticPricing(input.price),
+      input.price && input.price > 0
+        ? input.originalPrice && input.originalPrice > input.price
+          ? { price: input.price, originalPrice: input.originalPrice, discountPercentage: Math.round((1 - input.price / input.originalPrice) * 100) }
+          : { price: input.price }
+        : undefined,
   };
 }

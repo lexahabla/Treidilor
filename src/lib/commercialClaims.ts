@@ -142,6 +142,8 @@ export function verifiedDiscountOf(product: Any): VerifiedDiscount {
   const verifiedAt = validIso(last.verifiedAt);
   if (!verifiedAt) return { verified: false, pct: null, reason: 'observacion_sin_fecha_de_verificacion' };
   if (String(last.context?.currency ?? 'EUR').toUpperCase() !== 'EUR') return { verified: false, pct: null, reason: 'observacion_en_otra_moneda' };
+  // Una moneda SUPUESTA (ni la fuente ni la ficha la dieron) no verifica nada: no se presenta un descuento sobre un «EUR» asumido.
+  if (last.context?.currencyBasis === 'supuesta') return { verified: false, pct: null, reason: 'moneda_supuesta' };
   const price = Number(product?.price);
   const lastPrice = Number(last.price);
   const previous = Number(last.originalPrice);

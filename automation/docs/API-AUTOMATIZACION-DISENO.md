@@ -59,3 +59,10 @@ Garantías: un token solo sirve para su alcance (matriz probada); `proposals:cre
 - Escribe solo en `automation-drafts.json` (almacén propio, aparte de la cola de propuestas y de los borradores de la portada). `published` es siempre `false`.
 - Contenido: texto plano (≤ 20 KiB), sin HTML, enlaces `http(s)` sin usuario/contraseña, etiquetas cortas; se rechazan secretos (422). Límites: 200 por cliente, 1000 en total, ritmo por minuto del cliente. Cada cliente ve solo lo suyo (404 si es ajeno).
 - Pruebas: `scripts/tests/automation-borradores.test.mjs`. Publicar borradores seguiría siendo otra capacidad, con su propia decisión humana y autorización.
+
+## 11. Moneda y precios auténticos (19/11/2026) — evolución ADITIVA
+
+- `automation-catalog/1` NO cambia: `currency` sigue siendo «EUR» en todas las fichas (contrato congelado). Ese «EUR» es una **suposición** cuando la ficha no guarda moneda.
+- `automation-catalog/2` añade a cada ficha, además de `history`, el bloque `currencyInfo`: `{ value, declared, verified, basis, assumedInV1 }`. `basis`: `fuente` (la lectura de la tienda trajo la moneda), `ficha`, `supuesta`, `legada` (observación antigua sin base) o `sin_lectura`. `verified` solo es `true` con una lectura de la fuente que la confirma.
+- Las lecturas nuevas guardan `context.currencyBasis`. Una lectura de moneda **supuesta** no verifica descuentos ni suma a las lecturas verificadas del Agente 05 (mínimo 3). Las observaciones antiguas conservan su comportamiento.
+- Ningún alta ni enriquecimiento fabrica ya un precio anterior, un descuento o un precio: `buildRealisticPricing` solo devuelve el precio conocido. La presentación usa únicamente descuentos verificados (`shownDiscount`).

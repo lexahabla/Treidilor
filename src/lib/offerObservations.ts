@@ -19,6 +19,8 @@
 
 export interface OfferContext {
   currency: string;
+  /** Base de la moneda (ver currencyTrust.ts): `fuente` (la trajo la lectura), `ficha` o `supuesta` (EUR por defecto: no cuenta como verificada). Ausente en observaciones antiguas. */
+  currencyBasis?: 'fuente' | 'ficha' | 'supuesta';
   /** País/zona de destino de la consulta (p. ej. 'ES'). */
   destination: string;
   merchantId?: string | null;

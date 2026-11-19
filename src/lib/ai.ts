@@ -34,10 +34,10 @@ export const FREE_TEXT_PROVIDERS: TextProvider[] = ['nvidia', 'groq', 'openroute
 export interface EnrichedPricing {
   /** Precio de oferta (el que ve el usuario como precio actual). */
   price: number;
-  /** Precio original tachado; SIEMPRE mayor que `price`. */
-  originalPrice: number;
-  /** Descuento resultante redondeado a entero (15–40). */
-  discountPercentage: number;
+  /** Precio anterior REAL (declarado por la fuente), mayor que `price`; ausente si no existe: nunca se fabrica. */
+  originalPrice?: number;
+  /** Descuento derivado de un precio anterior real; ausente si no hay precio anterior. */
+  discountPercentage?: number;
 }
 
 export interface EnrichedText {
@@ -511,7 +511,7 @@ const TEXT_SYSTEM_PROMPT = [
   '- category: nombre corto de categoría (ej. "Audio & Sonido").',
   '- brand: marca o fabricante del producto (string corto, ej. "Samsung", "Xiaomi", "Anker") SÓLO si se puede deducir con confianza del título/la descripción/la categoría. Si no hay ninguna pista fiable, responde "" (cadena vacía); nunca inventes una marca que el texto no sugiera.',
   '- description: 2 o 3 frases en español de REDACCIÓN TÉCNICA CONCISA, orientadas a decisión de compra. Si se aporta una descripción previa, reescríbela mejorando claridad, precisión y fluidez (sin inventar datos ni superlativos).',
-  '- pricing: objeto { currentPrice, originalPrice } en euros. Si en la entrada ya hay un precio de oferta, consérvalo EXACTAMENTE como currentPrice y genera un originalPrice superior con un descuento realista (entre 15% y 35%, nunca más del 40%). Si no hay ningún precio, propón un par realista para la categoría del producto. Formato: dos decimales terminando en ,99 o ,95. originalPrice SIEMPRE mayor que currentPrice. Descuentos absurdos (>50%) o mínimos (<10%) quedan prohibidos.',
+  '- pricing: objeto { currentPrice } en euros. Conserva EXACTAMENTE el precio de oferta de la entrada como currentPrice; si la entrada no trae ningún precio responde null. NUNCA inventes precios, precios anteriores ni descuentos.',
   'Responde SOLO con JSON válido con claves: title, description, specs, techSheet, pros, cons, verdict, category, brand, pricing.',
 ].join('\n');
 
@@ -799,41 +799,20 @@ const DISCOUNT_POOL = [15, 17, 20, 22, 25, 28, 30, 33, 35];
 const REFERENCE_PRICES = [29.99, 39.99, 49.99, 59.99, 79.99, 99.99, 129.99, 149.99, 199.99];
 
 /**
- * Construye un par oferta/original creíble:
- *   - Si hay precio de oferta de referencia (scraping o escrito a mano),
- *     se respeta y se genera el original por encima con descuento 15–35 %.
- *   - Si no hay precio, se propone un par de mercado para la categoría.
+ * Precio de oferta conocido SIN fabricar nada. Antes esta función inventaba un precio anterior con descuento aleatorio (15–35 %) y, sin precio, un precio de referencia aleatorio: esos valores
+ * se mostraban como precio tachado y ahorro sin existir. Ahora devuelve solo el precio conocido (0 si no hay) y NUNCA un precio anterior ni un descuento. Un precio anterior solo puede venir de la
+ * fuente (API/JSON/alta manual) y se acredita con observaciones verificadas (commercialClaims).
+ * @deprecated mantenida por compatibilidad de importaciones; no genera precios anteriores.
  */
 export function buildRealisticPricing(knownOfferPrice?: number): EnrichedPricing {
-  const discount = DISCOUNT_POOL[Math.floor(Math.random() * DISCOUNT_POOL.length)];
-  const offer =
-    knownOfferPrice && knownOfferPrice > 0
-      ? roundNicePrice(knownOfferPrice)
-      : REFERENCE_PRICES[Math.floor(Math.random() * REFERENCE_PRICES.length)];
-  const original = roundNicePrice(offer / (1 - discount / 100));
-  const realDiscount = Math.max(10, Math.min(40, Math.round((1 - offer / original) * 100)));
-  return { price: offer, originalPrice: original, discountPercentage: realDiscount };
+  return { price: knownOfferPrice && knownOfferPrice > 0 ? knownOfferPrice : 0 };
 }
 
-/** Sanea el par de precios devuelto por el modelo (limita el descuento a 10–40 %). */
+/** Precio actual devuelto por el modelo: se conserva tal cual; el precio anterior y el descuento del modelo se DESCARTAN (no son verificables). */
 function normalizePricing(raw: any): EnrichedPricing | undefined {
   const price = Number(raw?.currentPrice ?? raw?.price);
   if (!Number.isFinite(price) || price <= 0) return undefined;
-
-  const offer = roundNicePrice(price);
-  let original = Number(raw?.originalPrice);
-
-  // Sin original válido: se genera uno creíble sobre la oferta.
-  if (!Number.isFinite(original) || original <= offer) {
-    return buildRealisticPricing(offer);
-  }
-
-  // Descuento máximo creíble: 40 % (recorta originales inflados).
-  const maxOriginal = roundNicePrice(offer / 0.6);
-  if (original > maxOriginal) original = maxOriginal;
-
-  const discountPercentage = Math.round((1 - offer / original) * 100);
-  return { price: offer, originalPrice: original, discountPercentage };
+  return { price };
 }
 
 // ─── Extracción de ficha desde el HTML de una página de producto ─────────────

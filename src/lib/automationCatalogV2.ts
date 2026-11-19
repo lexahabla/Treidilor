@@ -8,6 +8,7 @@
  * ==============================================================================
  */
 import { buildCatalogPage } from './automationCatalog';
+import { currencyInfoOf } from './currencyTrust';
 
 type Any = Record<string, any>;
 export const CATALOG_V2_SCHEMA = 'automation-catalog/2';
@@ -36,5 +37,5 @@ export function historyOf(p: Any, now: Date = new Date()): HistoryBlock {
 export function buildCatalogPageV2(products: Any[], q: Parameters<typeof buildCatalogPage>[1], now: Date = new Date()) {
   const page = buildCatalogPage(products, q);
   const byId = new Map(products.filter((p) => p && typeof p.id === 'string').map((p) => [p.id, p]));
-  return { ...page, products: page.products.map((item: Any) => ({ ...item, history: historyOf(byId.get(item.id) ?? {}, now) })) };
+  return { ...page, products: page.products.map((item: Any) => ({ ...item, history: historyOf(byId.get(item.id) ?? {}, now), currencyInfo: currencyInfoOf(byId.get(item.id) ?? {}) })) };
 }

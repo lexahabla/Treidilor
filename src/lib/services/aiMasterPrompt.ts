@@ -417,16 +417,9 @@ export function parseMasterPromptResponse(raw: string): MasterPromptOutput {
     }
   }
 
-  // Validar pricing: originalPrice > price
-  if (output.pricing.price > 0 && output.pricing.originalPrice <= output.pricing.price) {
-    const discount = output.pricing.discountPercentage || 25;
-    output.pricing.originalPrice = Math.round(output.pricing.price / (1 - discount / 100) * 100) / 100;
-    // Redondear a precio "de tienda"
-    output.pricing.originalPrice = Math.round(output.pricing.originalPrice * 100) / 100;
-    if (output.pricing.originalPrice <= output.pricing.price) {
-      output.pricing.originalPrice = output.pricing.price + 10;
-    }
-  }
+  // El precio anterior y el descuento propuestos por el modelo NO son verificables: se descartan (0 = sin precio anterior). Nunca se fabrica un original.
+  output.pricing.originalPrice = 0;
+  output.pricing.discountPercentage = 0;
 
   return output;
 }
