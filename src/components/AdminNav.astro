@@ -18,6 +18,7 @@ const catalogItems = [
   { id: 'analytics', label: 'Tráfico y ventas', href: '/upayp1b4?section=analytics' },
   { id: 'marketing', label: 'Marketing', href: '/upayp1b4/marketing' },
   { id: 'portada', label: 'Portada', href: '/upayp1b4/portada' },
+  ...(user.role === 'admin' ? [{ id: 'propuestas', label: 'Propuestas', href: '/upayp1b4/propuestas' }] : []),
 ];
 
 const userItems = [

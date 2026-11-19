@@ -1,0 +1,169 @@
+{
+  "active": false,
+  "connections": {
+    "Ejecutar a mano": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Preparar propuestas",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Enviar propuesta": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Resumen",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Preparar propuestas": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Enviar propuesta",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "name": "Treidilor AI · Entregar propuestas (local)",
+  "nodes": [
+    {
+      "id": "6bd0e40d-645e-45c1-a854-36f0105a0946",
+      "name": "Ejecutar a mano",
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ],
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1
+    },
+    {
+      "id": "3d5fdfbc-b6ca-48f8-a392-c5c34d3a0b7c",
+      "name": "Aviso",
+      "parameters": {
+        "content": "TREIDILOR AI · ENTREGA DE PROPUESTAS (LOCAL, INACTIVO).\nEste es el ÚNICO workflow que escribe en Treidilor, y solo una propuesta PENDIENTE en su cola; nunca aplica nada ni toca catálogo, precios ni portada.\nCredencial EXCLUSIVA (Header Auth) «Treidilor propuestas (alcance proposals:create)», distinta de la de lectura. No programar ni activar sin autorización. Solo hosts locales.",
+        "height": 220,
+        "width": 420
+      },
+      "position": [
+        0,
+        -300
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "90e04f33-74bf-4832-a6e5-471e012a49ce",
+      "name": "Preparar propuestas",
+      "parameters": {
+        "jsCode": "// Entrada: items[0].json.proposals = [ { agent, type, title, payload, evidence, risk, ttlDays? } ] (máx. 20). Sin entrada se usa UNA muestra sintética marcada como tal.\nconst CONFIG = {\n  \"entorno\": \"local\",\n  \"baseUrl\": \"http://puente-treidilor:4350\",\n  \"hostsPermitidos\": [\n    \"puente-treidilor:4350\"\n  ],\n  \"ruta\": \"/api/automation/v1/proposals\",\n  \"maxPropuestas\": 20,\n  \"credencial\": \"Treidilor propuestas (alcance proposals:create)\"\n};\nconst host = CONFIG.baseUrl.replace(/^https?:\\/\\//, '').replace(/\\/.*$/, '');\nif (!CONFIG.hostsPermitidos.includes(host) || /treidilor\\.com|tradylor/i.test(CONFIG.baseUrl)) throw new Error('AISLAMIENTO: el destino no está en la lista de hosts locales permitidos');\nconst entrada = $input.first() ? $input.first().json : {};\nlet lista = Array.isArray(entrada.proposals) ? entrada.proposals : null;\nif (lista === null) lista = [{ agent: '05', type: 'precio', title: 'MUESTRA SINTÉTICA · no representa un producto real', payload: { muestra: true }, evidence: [{ kind: 'texto', value: 'propuesta de muestra para probar el flujo' }], risk: 'bajo' }];\nif (lista.length < 1 || lista.length > CONFIG.maxPropuestas) throw new Error('Se esperan de 1 a ' + CONFIG.maxPropuestas + ' propuestas');\n// Clave de idempotencia determinista (FNV-1a de 32 bits ×2 sobre el JSON ordenado): la misma propuesta reenviada no se duplica.\nconst ordenar = (v) => Array.isArray(v) ? v.map(ordenar) : (v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => { o[k] = ordenar(v[k]); return o; }, {}) : v);\nconst fnv = (s, semilla) => { let h = semilla >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(16).padStart(8, '0'); };\nreturn lista.map((p, i) => {\n  const texto = JSON.stringify(ordenar(p));\n  return { json: { index: i, agent: String(p && p.agent || ''), url: CONFIG.baseUrl + CONFIG.ruta, key: 'n8n-' + fnv(texto, 2166136261) + fnv(texto, 2654435761) + '-' + texto.length, body: p } };\n});"
+      },
+      "position": [
+        260,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REEMPLAZAR_AL_IMPORTAR",
+          "name": "Treidilor propuestas (alcance proposals:create)"
+        }
+      },
+      "id": "739c5711-ec05-45f9-aa07-bd6360b17d0a",
+      "maxTries": 3,
+      "name": "Enviar propuesta",
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.key }}"
+            },
+            {
+              "name": "X-Execution-Id",
+              "value": "={{ $execution.id }}"
+            },
+            {
+              "name": "X-Treidilor-Agente",
+              "value": "={{ $json.agent }}"
+            }
+          ]
+        },
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "method": "POST",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchInterval": 1000,
+              "batchSize": 1
+            }
+          },
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 15000
+        },
+        "sendBody": true,
+        "sendHeaders": true,
+        "specifyBody": "json",
+        "url": "={{ $json.url }}"
+      },
+      "position": [
+        520,
+        0
+      ],
+      "retryOnFail": true,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "57df2331-0fb4-4277-a264-74d4d6e32f7f",
+      "name": "Resumen",
+      "parameters": {
+        "jsCode": "// Resume el resultado de cada envío. 401/403/429 → se detiene el análisis y se avisa (token, alcance o límite). No guarda nada.\nconst previos = $('Preparar propuestas').all();\nconst filas = $input.all().map((it, i) => {\n  const r = it.json || {};\n  const estado = Number(r.statusCode ?? r.status ?? 0);\n  let cuerpo = {}; try { cuerpo = typeof r.body === 'string' ? JSON.parse(r.body) : (r.body || {}); } catch (e) { cuerpo = {}; }\n  const resultado = estado === 201 ? 'creada' : estado === 200 ? 'repetida' : estado === 409 ? 'conflicto_idempotencia' : estado === 422 ? 'rechazada_contenido_sensible' : estado >= 400 && estado < 500 ? 'rechazada' : 'error';\n  return { index: i, agent: previos[i] ? previos[i].json.agent : '', estado, resultado, id: cuerpo.proposal ? cuerpo.proposal.id : null, codigo: cuerpo.code || null };\n});\nconst detener = filas.some((f) => [401, 403, 429].includes(f.estado));\nreturn [{ json: { total: filas.length, creadas: filas.filter((f) => f.resultado === 'creada').length, repetidas: filas.filter((f) => f.resultado === 'repetida').length, rechazadas: filas.filter((f) => f.resultado.startsWith('rechazada') || f.resultado === 'conflicto_idempotencia').length, errores: filas.filter((f) => f.resultado === 'error').length, detener, aviso: detener ? 'Token, alcance o límite: revisar la credencial antes de repetir.' : null, filas } }];"
+      },
+      "position": [
+        780,
+        0
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 300,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "timezone": "Europe/Madrid"
+  },
+  "tags": []
+}
