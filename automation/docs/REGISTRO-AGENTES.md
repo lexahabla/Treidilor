@@ -17,22 +17,22 @@
 
 | Id | Agente | Estado | Origen del estado | Etapa (Plan Maestro) | Riesgo ficha | Alcances de la ficha | Canal de invocación hoy |
 |---|---|---|---|---|---|---|---|
-| 00 | Director y coordinador conversacional (absorbe al Coordinador; D1 aprobada) | `planificado` (solo diseño) | documentado | Propuesta F0–F5 (D8 provisional) | Medio | `tasks:*`, `proposals:create`, `catalog:read` (previstos salvo `catalog:read`; se revisarán en D12) | — |
+| 00 | Director y coordinador conversacional (absorbe al Coordinador; D1 aprobada) | `construido_local` (Director 1.1.0 en local; pendiente de firma definitiva; sin despliegue) | repositorio (código y pruebas; 19/11/2026) | Propuesta F0–F5 (D8 provisional) | Medio | `tasks:*`, `proposals:create`, `catalog:read` (previstos salvo `catalog:read`; se revisarán en D12) | — |
 | 01 | Investigador de tendencias y productos | `construido_local` (v0 de reglas) | documentado | 2.0 → 2.5 | Bajo | `catalog:read` (existe) · `research:write`, `proposals:create` (previstos) | workflow local, solo manual |
-| 02 | Investigador de programas de afiliación | `planificado` | documentado | 2.5 | Bajo | `research:write` (previsto) | — |
-| 03 | Importador | `planificado` | documentado | 2.5 | Medio | `import:simulate`, `proposals:create` (previstos) | — |
+| 02 | Investigador de programas de afiliación | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | 2.5 | Bajo | `research:write` (previsto) | — |
+| 03 | Importador | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | 2.5 | Medio | `import:simulate`, `proposals:create` (previstos) | — |
 | 04 | Calidad del catálogo | `operativo` (v0 «detectar», manual y supervisado; línea base `ex-16`; segunda ejecución `ex-18`, 14/11/2026) | **comunicado** (despliegue y cifras; ver `AGENTE-04-CALIDAD.md`) | 2.4 (detectar) → 2.5 (proponer) | Medio | `catalog:read` (existe) · `proposals:create` (previsto) | workflow n8n `Calidad del catálogo — Producción`, solo disparador manual |
-| 05 | Analista de ofertas y precios | `planificado` | documentado | 2.4 → 2.5 | Alto | `catalog:read` (existe) · `proposals:create` (previsto) | — |
-| 06 | Diseñador de categorías, portada e historias | `planificado` | documentado | 2.5 | Medio | `catalog:read` (existe) · `drafts:write` (previsto) | — |
-| 07 | Marketing multicanal y SEO | `planificado` | documentado | Posterior a 2.6 | Medio | `research:write`, `drafts:write` (previstos) | — |
-| 08 | Contenido y recursos visuales | `planificado` | documentado | Posterior a 2.6 | Medio | `drafts:write` (previsto) | — |
-| 09 | Competencia y expertos | `planificado` | documentado | Posterior a 2.5 | Bajo | `research:write` (previsto) | — |
-| 10 | Analítica y conversión | `planificado` | documentado | Posterior a 2.5 | Bajo | `analytics:read` (previsto; solo datos agregados) | — |
-| 11 | Webs nicho | `planificado` | documentado | Posterior a 2.5 | Bajo | `research:write` (previsto) | — |
+| 05 | Analista de ofertas y precios | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | 2.4 → 2.5 | Alto | `catalog:read` (existe) · `proposals:create` (previsto) | — |
+| 06 | Diseñador de categorías, portada e historias | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | 2.5 | Medio | `catalog:read` (existe) · `drafts:write` (previsto) | — |
+| 07 | Marketing multicanal y SEO | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | Posterior a 2.6 | Medio | `research:write`, `drafts:write` (previstos) | — |
+| 08 | Contenido y recursos visuales | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | Posterior a 2.6 | Medio | `drafts:write` (previsto) | — |
+| 09 | Competencia y expertos | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | Posterior a 2.5 | Bajo | `research:write` (previsto) | — |
+| 10 | Analítica y conversión | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | Posterior a 2.5 | Bajo | `analytics:read` (previsto; solo datos agregados) | — |
+| 11 | Webs nicho | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | Posterior a 2.5 | Bajo | `research:write` (previsto) | — |
 | 12 | Auditor General | `operativo` (v0) | **comunicado** en la solicitud del Director; en el repo está validado en local; en producción: **dos ejecuciones manuales correctas** (`ex-13` del 13/11 y `ex-17` del 14/11/2026, tabla con 2 filas; **comunicado por el propietario el 14/11, no verificado por el asistente**), sin publicar ni programar | 2.0 (v0 piloto) | Bajo | solo GET a URLs permitidas (política `urlPolicy`; no usa la API de automatización en modo `publico`) | workflow n8n, solo disparador manual |
-| 13 | Asistente conversacional | `planificado`; **canal** del Agente 00 (D1 aprobada, sin renumerar) | documentado | 2.6 / 2.7 | Medio | `tasks:read`, `proposals:read`, `audit:read` (previstos) | — |
+| 13 | Asistente conversacional | `construido_local` (módulo y pruebas en `automation/director/agentes/`; capacidades registradas; sin n8n) | repositorio (código y pruebas; 19/11/2026) | 2.6 / 2.7 | Medio | `tasks:read`, `proposals:read`, `audit:read` (previstos) | — |
 
-**Contabilidad:** 14 fichas (00–13). El 00 es el coordinador; el 13 es su canal y **no** ofrece capacidades delegables propias.
+**Contabilidad:** 14 fichas (00–13). Corrección del 19/11/2026: las filas 00 y 02–13 figuraban como «planificado» pero el repositorio ya contiene sus módulos, pruebas y capacidades registradas (`registro-agentes.v1.json`: 33 capacidades registradas en 01–12, con disponibilidad `lectura_f1`, `propuesta_f1`, `simulacion_local`, `requiere_f3` o `planificada`); solo 04 y 12 tienen workflow de n8n y ejecución real (manual). Los demás se ejecutan dentro del Director (F1) y NO tienen workflow ni cola donde dejar sus propuestas. El 00 es el coordinador; el 13 es su canal y **no** ofrece capacidades delegables propias.
 
 ## 3. Fichas de capacidad de los agentes con datos reales (12 y 04)
 Formato `capacidad/1` (campos en `PROTOCOLO-AGENTES.md` §2). Niveles según `MATRIZ-PERMISOS.md`.

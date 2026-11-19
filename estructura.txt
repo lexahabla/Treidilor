@@ -912,3 +912,8 @@ scripts/tests/automation-recuperacion-cola.test.mjs
 scripts/tests/automation-adaptador-agentes.test.mjs
 scripts/tests/automation-compat-director.test.mjs
 scripts/tests/automation-n8n-local.test.mjs
+automation/fuentes/entrada.mjs
+automation/fuentes/afiliacion.mjs
+automation/fuentes/competencia.mjs
+automation/fuentes/nichos.mjs
+scripts/tests/fuentes-agentes.test.mjs

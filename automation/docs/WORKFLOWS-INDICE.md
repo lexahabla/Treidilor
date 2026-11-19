@@ -14,6 +14,8 @@ Estos JSON los **genera** `scripts/automation/build-workflows.mjs` a partir del 
 | **12** Auditor General | `auditor-general.produccion.json` | «Auditor General v0 (produccion)»: lo mismo contra `https://treidilor.com`. 14 nodos. | Desplegado, manual y sin publicar ni programar (**comunicado**): `ex-13` y `ex-17`. **Nunca ejecutar en pruebas.** | `automation/workflows/` |
 | **12** Auditor General (auxiliar) | `auditor-instantaneas-crear-tabla.json` | «Auditor · crear tabla de instantáneas»: crea una sola vez la Data Table `auditor_general_instantaneas`. 3 nodos. | Usado en el despliegue (comunicado). | `automation/workflows/` |
 
+| **Común** Entrega de propuestas (local, inactivo) | `workflows-propuestas/propuestas-entregar.local.json` | Entrega propuestas ya construidas a `POST /api/automation/v1/proposals` (credencial EXCLUSIVA `proposals:create`; 1 por segundo, 3 intentos, solo hosts locales). Único workflow que escribe, y solo en la cola de propuestas | Generado y comprobado por `scripts/automation/build-workflow-propuestas.mjs` (fuera de `build-workflows.mjs` y de `lint-workflows.mjs`, que no se han tocado). Sin ejecutar en n8n | Carpeta propia `automation/workflows-propuestas/` |
+
 `compartidos/`: ningún workflow es compartido entre agentes. `pendientes-clasificar/`: ninguno sin clasificar. Base de la correspondencia: nombre y contenido de cada JSON, `AGENTS.md`, `AGENTE-04-CALIDAD.md`, `AGENTE-12-VALIDACION-PRODUCCION.md` y, para el 01, la ficha del registro (invocación «workflow local, solo manual») y `automation/lib/researcher.mjs`; la documentación no nombra expresamente al 01 con este workflow, así que esa asignación es la menos explícita.
 
 ## Estado de la reorganización en subcarpetas: NO realizada (bloqueada)
