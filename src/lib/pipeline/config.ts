@@ -128,7 +128,7 @@ export const SUBCATEGORY_KEYWORDS: Record<string, string[]> = {
  * la inferencia global (comportamiento anterior).
  */
 export const ROOT_SUBCATEGORIES: Record<string, string[]> = {
-  'informatica-oficina': ['Portátiles', 'Monitores', 'Teclados', 'Ratones', 'Almacenamiento'],
+  'informatica': ['Portátiles', 'Monitores', 'Teclados', 'Ratones', 'Almacenamiento'],
   'audio-sonido': ['Auriculares', 'Altavoces'],
   'smartwatches': ['Smartwatches'],
   'movil-accesorios': ['Cargadores', 'Power Banks'],

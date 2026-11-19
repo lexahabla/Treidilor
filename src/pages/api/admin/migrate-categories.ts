@@ -47,7 +47,7 @@ import { requireAdminAuth } from '../../../lib/adminAuth';
 export const prerender = false;
 
 /** Raíz usada cuando ningún producto encaja y no tiene categoría válida. */
-const FALLBACK_ROOT_ID = 'informatica-oficina';
+const FALLBACK_ROOT_ID = 'informatica';
 
 interface MigrateReport {
   success: boolean;
