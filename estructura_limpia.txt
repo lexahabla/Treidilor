@@ -869,3 +869,13 @@ scripts/automation/sonda-exterior-e3.mjs
 scripts/automation/verificar-arbol-paquete.mjs
 scripts/automation/verificar-confianza.mjs
 scripts/automation/verificar-firma-paquete.mjs
+scripts/tests/automation-red-detectada.test.mjs
+scripts/catalog-diagnostics.mjs
+scripts/tests/category-proposals.test.mjs
+scripts/tests/price-status.test.mjs
+src/lib/categoryProposals.ts
+src/lib/priceStatus.ts
+scripts/extract-diagnostic-minimal.mjs
+scripts/compare-informes-calidad.mjs
+scripts/tests/category-id-informatica.test.mjs
+scripts/tests/agente04-extraccion-comparacion.test.mjs

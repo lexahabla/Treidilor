@@ -6,6 +6,7 @@
  */
 import { ratingSupport, verifiedAtOf, captureDateOf, verifiedDiscountOf } from './commercialClaims';
 import { stockOf } from './stock';
+import { detectNetworkId } from './productNetwork';
 
 type Any = Record<string, any>;
 
@@ -45,6 +46,12 @@ const money = (v: unknown): number | null => {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
 };
 
+/** Red del producto para el feed: la explícita tal cual (contrato `automation-catalog/1`, sin cambios) y, si falta, la que la web ya deduce
+ *  (`detectNetworkId`: crossMerchant, dominio del enlace, ASIN, alias del comercio). Evita que fichas con red deducible lleguen sin red al Agente 04 (`~`). */
+export function networkOf(p: Any): string | null {
+  return text(p.network, 30) ?? text(detectNetworkId(p), 30);
+}
+
 export function projectProduct(p: Any): AutomationProduct {
   const support = ratingSupport(p);
   const discount = verifiedDiscountOf(p);
@@ -55,7 +62,7 @@ export function projectProduct(p: Any): AutomationProduct {
     category: text(p.category, 80),
     categoryId: text(p.category_id, 80),
     subcategoryId: text(p.subcategory_id, 80),
-    network: text(p.network, 30),
+    network: networkOf(p),
     merchant: text(p.merchant, 80),
     price: money(p.price),
     currency: 'EUR',
@@ -119,7 +126,7 @@ const fold = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g
 export function buildCatalogPage(products: Any[], q: CatalogQuery) {
   let list = products.filter((p) => p && typeof p.id === 'string' && p.id);
   if (q.category) list = list.filter((p) => fold(p.category) === fold(q.category));
-  if (q.network) list = list.filter((p) => fold(p.network) === fold(q.network));
+  if (q.network) list = list.filter((p) => fold(networkOf(p)) === fold(q.network));
   list = [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); // orden estable por id
   const total = list.length;
   const totalPages = Math.ceil(total / q.limit);

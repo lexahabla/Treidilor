@@ -743,7 +743,7 @@ Respuesta:
   "dryRun": false,
   "backupDir": "/app/data/backups/categories-2026-10-21T18-56-13-073Z",
   "rootsInstalled": ["Informática y Oficina", "Audio y Sonido", "..."],
-  "roots": [{ "id": "informatica-oficina", "name": "Informática y Oficina", "icon": "💻" }],
+  "roots": [{ "id": "informatica", "name": "Informática y Oficina", "icon": "💻" }],
   "rootCategoriesRemoved": [],
   "subcategoriesRemoved": [],
   "productsReassigned": 12,
@@ -754,7 +754,7 @@ Respuesta:
     { "id": "p_123", "title": "Chaleco de cuero para moto", "currentCategory": "Accesorios" }
   ],
   "manualApplied": ["p_123 -> audio-sonido"],
-  "categoryCounts": { "audio-sonido": 23, "informatica-oficina": 32 },
+  "categoryCounts": { "audio-sonido": 23, "informatica": 32 },
   "durationMs": 42
 }
 ```
