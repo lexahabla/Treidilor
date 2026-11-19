@@ -47,6 +47,12 @@ export interface MetricasPeriodo {
   contactos: number;
   conversionPct: number;
   aov: number;
+  /** Sesiones DISTINTAS con una compra confirmada / sesiones. Solo compras atribuibles a una sesión conocida; 0 si no hay compras. */
+  conversionCompraPct?: number;
+  /** Sesiones distintas que hicieron al menos un clic de salida a tienda. */
+  sesionesConSalida?: number;
+  /** Clics de salida sin sessionId ni visitorId (p. ej. los registrados por /api/redirect en el servidor): cuentan como `salidas`, pero NO como conversión de ninguna sesión. */
+  clicsSinSesion?: number;
 }
 
 export interface FuenteMes {
@@ -280,6 +286,9 @@ export function computeMetricas(events: AnalyticsEvent[]): MetricasPeriodo {
   const duracionPorSesion = new Map<string, number>();
   const rebotePorSesion = new Map<string, { paginas: number; durMs: number }>();
   const conversiones = new Set<string>();
+  const compradores = new Set<string>();
+  const salientes = new Set<string>();
+  let clicsSinSesion = 0;
 
   let visitas = 0;
   let salidas = 0;
@@ -302,11 +311,14 @@ export function computeMetricas(events: AnalyticsEvent[]): MetricasPeriodo {
       }
     } else if (event.type === 'outbound_click') {
       salidas += 1;
-      conversiones.add(event.sessionId ?? event.visitorId ?? `${event.type}:${event.createdAt}`);
+      // Sin sessionId ni visitorId NO es una sesión distinta: antes cada clic se contaba como una «conversión» propia (de ahí porcentajes > 100 %).
+      const clave = event.sessionId ?? event.visitorId;
+      if (clave) { conversiones.add(clave); salientes.add(clave); } else clicsSinSesion += 1;
     } else if (event.type === 'cart_add') carritos += 1;
     else if (event.type === 'purchase') {
       compras += 1;
-      conversiones.add(event.sessionId ?? event.visitorId ?? `${event.type}:${event.createdAt}`);
+      const claveCompra = event.sessionId ?? event.visitorId;
+      if (claveCompra) { conversiones.add(claveCompra); compradores.add(claveCompra); }
       if (typeof event.amount === 'number' && event.amount > 0) {
         ingresos += event.amount;
         pedidosConImporte += 1;
@@ -324,6 +336,8 @@ export function computeMetricas(events: AnalyticsEvent[]): MetricasPeriodo {
     }
   }
 
+  // Solo cuentan las claves que corresponden a una sesión o visitante realmente observados (el numerador nunca supera al denominador).
+  const conocidas = (claves: Set<string>): number => { let n = 0; for (const k of claves) if (sesiones.has(k) || visitantes.has(k)) n += 1; return n; };
   // Sin sessionId (beacons antiguos / middleware) contamos las visitas como sesiones.
   const totalSesiones = sesiones.size || visitas;
   const paginasTotales = [...paginasPorSesion.values()].reduce((sum, n) => sum + n, 0) || visitas;
@@ -350,7 +364,10 @@ export function computeMetricas(events: AnalyticsEvent[]): MetricasPeriodo {
     compras,
     contactos,
     // Sesiones/visitantes que hicieron clic de salida o compra (sin doble conteo).
-    conversionPct: totalSesiones ? redondear((conversiones.size / totalSesiones) * 100) : 0,
+    conversionPct: totalSesiones ? Math.min(100, redondear((conocidas(conversiones) / totalSesiones) * 100)) : 0,
+    conversionCompraPct: totalSesiones ? Math.min(100, redondear((conocidas(compradores) / totalSesiones) * 100)) : 0,
+    sesionesConSalida: conocidas(salientes),
+    clicsSinSesion,
     aov: pedidosConImporte ? redondear(ingresos / pedidosConImporte, 2) : 0,
   };
 }

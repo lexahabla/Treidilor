@@ -19,6 +19,7 @@ import { matchDeletedProduct } from '../deletedIdentity';
 import { readProductsFromFile, type Product } from '../productStore';
 import { canonicalProductUrl, cleanTitleKey, extractSourceId } from '../curation';
 import { sameSourceId } from '../offerIdentity';
+import { merchantName } from '../merchantName';
 import { readLockedFields, TRACKING_EXTRA_KEYS } from '../reimportMerge';
 import { extractAsinFromUrl, getAmazonAddToCartUrl } from '../../utils/amazon';
 import type { PipelineInput, PipelineProduct, StageResult } from './types';
@@ -120,7 +121,7 @@ export function runStageIngest(
     price: Number(data.price) || 0,
     image: String(data.image ?? '').trim(),
     category: String(data.category ?? 'Tecnología').trim(),
-    merchant: String(data.merchant ?? 'Comercio Externo').trim(),
+    merchant: merchantName(data.merchant, 'Comercio Externo'),
     affiliateUrl,
     asin,
     sourceId: data.sourceId ? String(data.sourceId).trim() : undefined,

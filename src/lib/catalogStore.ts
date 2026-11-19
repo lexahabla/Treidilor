@@ -15,6 +15,7 @@ import type { Product } from '../data/products';
 import { dataFile } from './paths';
 import { readJsonArrayFile, writeJsonArrayFile } from './jsonStore';
 import { readDeletedIds } from './deletedProducts';
+import { merchantName } from './merchantName';
 import { extractAsinFromUrl, getAmazonAddToCartUrl } from '../utils/amazon';
 
 const DATA_FILE_PATH = dataFile('products.json');
@@ -114,7 +115,7 @@ export function upsertCatalogProduct(raw: N8nContractPayload): CatalogSaveResult
     originalPrice: data.originalPrice ? Number(data.originalPrice) : undefined,
     image: String(data.image ?? 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?q=80&w=800&auto=format&fit=crop').trim(),
     category: String(data.category ?? 'Tecnología').trim(),
-    merchant: String(data.merchant ?? 'Comercio Externo').trim(),
+    merchant: merchantName(data.merchant, 'Comercio Externo'),
     affiliateUrl: String(data.affiliateUrl).trim(),
     buyNowUrl: (() => {
       if (data.buyNowUrl) return String(data.buyNowUrl).trim();

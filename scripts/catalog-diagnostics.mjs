@@ -21,6 +21,7 @@ const { DEFAULT_CATEGORIES } = await import('../src/lib/categories.ts');
 const { detectNetworkId } = await import('../src/lib/productNetwork.ts');
 const { proposeCategories, summarizeProposals } = await import('../src/lib/categoryProposals.ts');
 const { summarizePriceStatus, priceStatusOf } = await import('../src/lib/priceStatus.ts');
+const { summarizeCatalogIntegrity } = await import('../src/lib/catalogIntegrity.ts');
 
 const bruto = JSON.parse(fs.readFileSync(entrada, 'utf8'));
 // Admite la lista de productos de una copia o el JSON de la extracción mínima `{ productos, categorias }` (con la taxonomía incluida).
@@ -54,10 +55,13 @@ const categoriasRes = { sinCategoria: propuestas.length, porConfianza: summarize
 const precios = { porEstado: summarizePriceStatus(productos, ahora), maxAgeDays: 30 };
 const aRefrescar = productos.filter((p) => priceStatusOf(p, ahora).needsRefresh).length;
 
-const informe = { generadoEn: new Date().toISOString(), entrada: path.basename(entrada), avisos, redes, categorias: { ...categoriasRes, propuestas }, precios: { ...precios, necesitanRefresco: aRefrescar } };
+// Integridad de las fichas GUARDADAS (origen incompleto, comercio malformado, variantes de categoría, etiquetas, precios extremos): solo recuentos y propuestas, nada aplicado.
+const integridad = summarizeCatalogIntegrity(productos);
+const informe = { generadoEn: new Date().toISOString(), entrada: path.basename(entrada), avisos, integridad, redes, categorias: { ...categoriasRes, propuestas }, precios: { ...precios, necesitanRefresco: aRefrescar } };
 console.log(`Fichas: ${productos.length}`);
 console.log(`REDES (C4): sin red antes ${redes.antes_sin_red} → después ${redes.despues_sin_red} (recuperadas ${redes.recuperadas}; señales ${JSON.stringify(porSenal)})`);
 console.log(`CATEGORÍAS (C1): ${categoriasRes.sinCategoria} fichas sin categoría · ${JSON.stringify(categoriasRes.porConfianza)}`);
+console.log(`INTEGRIDAD: sin red ${integridad.sinRedExplicita.count} · sin moneda ${integridad.sinMoneda.count} · sin disponibilidad ${integridad.sinDisponibilidad.count} · comercio malformado ${integridad.comercioMalformado.count} (reparables ${integridad.reparacionesComercio.length}) · categoría sin id ${integridad.categoriaSinId.count} · sin etiquetas ${integridad.sinEtiquetas.count} · precios extremos ${integridad.preciosExtremos.length} (a revisar ${integridad.preciosExtremos.filter((x) => x.veredicto === 'revisar').length})`);
 console.log(`PRECIOS (C2): ${JSON.stringify(precios.porEstado)} · necesitan refresco ${aRefrescar}`);
 for (const a of avisos) console.log(`AVISO: ${a}`);
 if (opc('out')) fs.writeFileSync(opc('out'), `${JSON.stringify(informe, null, 1)}\n`, { flag: 'wx' });

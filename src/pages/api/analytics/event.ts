@@ -9,6 +9,7 @@
  */
 import type { APIRoute } from 'astro';
 import { clientIpFrom, trackEvent, type TipoEvento } from '../../../lib/analytics';
+import { isAutomatedUserAgent } from '../../../lib/trafficFilter';
 
 export const prerender = false;
 
@@ -60,6 +61,9 @@ export const POST: APIRoute = async ({ request }) => {
       typeof payload.amount === 'number' && Number.isFinite(payload.amount) && payload.amount > 0
         ? Math.round(payload.amount * 100) / 100
         : undefined;
+
+    // Tráfico automatizado (rastreadores, monitores, navegadores sin interfaz): se acepta la petición pero NO se registra como visita.
+    if (isAutomatedUserAgent(request.headers.get('user-agent'))) return json({ success: true, ignored: 'automatizado' }, 202);
 
     // Cola en memoria + persistencia diferida: respuesta inmediata.
     trackEvent(

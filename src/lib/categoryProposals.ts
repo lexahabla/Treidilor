@@ -34,6 +34,14 @@ const fold = (s: unknown): string => String(s ?? '').normalize('NFD').replace(/[
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const W_PATH = 4; const W_TITLE = 2; const W_DESC = 1;
 
+/**
+ * Palabras GENÉRICAS de accesorio: nunca bastan por sí solas para decidir una categoría (un «adaptador» o un «cable» no es un portátil ni un reloj). Se ignoran como evidencia.
+ */
+const GENERIC_WORDS = new Set(['adaptador', 'cable', 'cargador', 'otg', 'usb', 'conector', 'hub']);
+/** Sustantivo principal de ACCESORIO en el título: en estas fichas los dispositivos nombrados tras «para / compatible con» indican compatibilidad, no el tipo de producto. */
+const ACCESSORY_HEAD = /(?<![a-z0-9])(adaptador|cable|cargador|otg|hub|funda|protector|soporte|correa|base de carga|dock|repuesto|conector)(?:s|es)?(?![a-z0-9])/;
+export const isAccessoryTitle = (title: unknown): boolean => ACCESSORY_HEAD.test(fold(title));
+
 const hasCategory = (p: Any): boolean => String(p.category ?? '').trim() !== '' || String(p.category_id ?? '').trim() !== '';
 
 /** Textos de categoría guardados dentro de `extra` (claves «categor*», «crumb*», «path*»), con profundidad y longitud acotadas. */
@@ -66,7 +74,8 @@ interface Scored { category: Category; score: number; path: number; hits: string
 function scoreRoots(roots: Category[], texts: { path: string; title: string; desc: string }): Scored[] {
   return roots.map((category) => {
     const kws = keywordsOf(category);
-    const p = distinctMatches(texts.path, kws); const t = distinctMatches(texts.title, kws); const d = distinctMatches(texts.desc, kws);
+    const strong = (text: string) => distinctMatches(text, kws).filter((k) => !GENERIC_WORDS.has(k));
+    const p = strong(texts.path); const t = strong(texts.title); const d = strong(texts.desc);
     return { category, score: p.length * W_PATH + t.length * W_TITLE + d.length * W_DESC, path: p.length, hits: [...new Set([...p, ...t, ...d])].slice(0, 4) };
   }).filter((s) => s.score > 0).sort((a, b) => b.score - a.score || (a.category.id < b.category.id ? -1 : 1));
 }
@@ -91,10 +100,13 @@ export function proposeCategories(products: Any[], categories: Category[], opts:
   for (const p of products) {
     if (!p || typeof p !== 'object' || hasCategory(p)) continue;
     const id = String(p.id ?? ''); const title = String(p.title ?? p.title_short ?? '').slice(0, 120);
-    const tags = Array.isArray(p.tags) ? p.tags.filter((t: unknown) => typeof t === 'string').join(' ') : '';
+    // El campo real del modelo es `normalized_tags` (`tags` solo existe en datos antiguos): se leen ambos.
+    const tags = [p.tags, p.normalized_tags].filter(Array.isArray).flat().filter((t: unknown) => typeof t === 'string').join(' ');
+    const accessory = isAccessoryTitle(p.title ?? p.title_short);
     const texts = { path: pathTexts(p.extra).join(' | '), title: `${p.title ?? ''} ${p.title_short ?? ''} ${p.brand ?? ''} ${tags}`, desc: String(p.description ?? '').slice(0, 400) };
     const scored = scoreRoots(roots, texts);
     const evidence: string[] = [];
+    if (accessory) evidence.push('ficha de accesorio: las palabras genéricas (adaptador, cable, cargador…) no cuentan y los dispositivos nombrados indican compatibilidad: sin ruta de categoría, como mucho confianza baja y nunca subcategoría de dispositivo');
     const top = scored[0]; const second = scored[1];
     const candidates = scored.slice(0, 3).map((s) => ({ categoryId: s.category.id, name: s.category.name, score: s.score }));
     if (top) evidence.push(`${top.path ? 'ruta de categoría y ' : ''}palabras clave de «${top.category.name}»: ${top.hits.join(', ')}`);
@@ -106,7 +118,7 @@ export function proposeCategories(products: Any[], categories: Category[], opts:
 
     const result = (confidence: Confidence, root: Category | null, score: number): CategoryProposal => {
       let sub: Category | undefined;
-      if (root) { const kids = categories.filter((c) => c.parentId === root.id); const subs = scoreSubs(kids, texts); if (subs.length && (subs.length === 1 || subs[0].score > subs[1].score)) sub = subs[0].category; }
+      if (root) { const kids = categories.filter((c) => c.parentId === root.id); const subs = accessory ? [] : scoreSubs(kids, texts); if (subs.length && (subs.length === 1 || subs[0].score > subs[1].score)) sub = subs[0].category; }
       return { id, title, confidence, score, candidates, evidence, proposal: root ? { categoryId: root.id, name: root.name, subcategoryId: sub?.id ?? null, subcategoryName: sub?.name ?? null } : null };
     };
 
@@ -123,6 +135,8 @@ export function proposeCategories(products: Any[], categories: Category[], opts:
     const margin = top.score - (second?.score ?? 0);
     const corroborated = Boolean(neighbour && neighbour.id === top.category.id);
     let level: Confidence = top.path > 0 && margin >= W_PATH ? 'alta' : top.score >= 6 && margin >= 3 ? 'alta' : top.score >= 3 && margin >= 1 ? 'media' : 'baja';
+    // Un accesorio con solo evidencia de compatibilidad (sin ruta de categoría) no pasa de «baja»: «macbook» o «laptop» en un adaptador OTG no lo convierten en un portátil.
+    if (accessory && top.path === 0 && level !== 'baja') level = 'baja';
     if (corroborated && level === 'baja') level = 'media'; else if (corroborated && level === 'media') level = 'alta';
     out.push(result(level, top.category, top.score));
   }

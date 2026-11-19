@@ -2,7 +2,6 @@ import type { APIRoute } from 'astro';
 import { requireAdminAuth } from '../../../lib/adminAuth';
 import { suggestCategory, resolveCategoryIds } from '../../../lib/categories';
 import {
-  buildRealisticPricing,
   enforceMoreProsThanCons,
   enrichProductText,
   generateProductImage,
@@ -18,6 +17,8 @@ import { MAX_PRODUCT_IMAGES } from '../../../lib/imageQuality';
 import { enrichProductLocally } from '../../../lib/localEnrich';
 import { diffEditorialFields, lockFields } from '../../../lib/reimportMerge';
 import { brandIsMerchant } from '../../../lib/offerIdentity';
+import { merchantName } from '../../../lib/merchantName';
+import { completeOriginFields, missingOriginFields, ORIGIN_FIELD_LABELS } from '../../../lib/productOriginFields';
 import { findDuplicateProduct, readProductsFromFile, slugify, upsertProduct, writeProductsToFile, type Product } from '../../../lib/productStore';
 import { deletionBlockMessage, matchDeletedProduct } from '../../../lib/deletedIdentity';
 import { conflictsMessage, FORM_EDIT_FIELDS, resolveFormEdit, type FormConflict } from '../../../lib/formConflicts';
@@ -56,8 +57,9 @@ export const prerender = false;
 const DEFAULT_IMAGE =
   'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?q=80&w=800&auto=format&fit=crop';
 
-function detectMerchant(url?: string, explicit?: string): string {
-  const given = String(explicit ?? '').trim();
+function detectMerchant(url?: string, explicit?: unknown): string {
+  // `merchantName` evita «[object Object]» cuando el origen entrega un objeto (vendedor) en vez de texto.
+  const given = merchantName(explicit);
   if (given) return given;
   if (!url) return 'Comercio Externo';
   try {
@@ -393,29 +395,20 @@ export const POST: APIRoute = async ({ request }) => {
     }
 
     // ------------------------------------------------------------------
-    // Precios: par oferta + original tachado con descuento realista (15–35 %)
-    //   - Sin oferta conocida → se usa el par generado (IA o local).
-    //   - Con oferta (manual o scrape) → se respeta y sólo se completa el
-    //     original tachado si falta o no es mayor que la oferta.
+    // Precios: SOLO datos reales. El precio y el precio anterior vienen de la fuente (API, JSON o alta manual); el enriquecimiento (IA o local) no fabrica
+    // precios anteriores ni descuentos ni rellena un precio que falta. Un precio anterior que no sea mayor que el actual se descarta.
     // ------------------------------------------------------------------
-    if (enrichment?.pricing) {
-      const { price: enrichedOffer, originalPrice: enrichedOriginal } = enrichment.pricing;
-      if (!base.price || base.price <= 0) {
-        base.price = enrichedOffer;
-        base.originalPrice = enrichedOriginal;
-      } else if (!base.originalPrice || base.originalPrice <= base.price) {
-        base.originalPrice =
-          enrichedOriginal > base.price
-            ? enrichedOriginal
-            : buildRealisticPricing(base.price).originalPrice;
-      }
-    }
+    if (base.originalPrice !== undefined && !(base.originalPrice > (base.price || 0))) base.originalPrice = undefined;
 
     if (!base.category && !keepUncategorized) {
       const suggestion = suggestCategory(`${base.title} ${base.description}`.toLowerCase());
       base.category = suggestion?.category.name || 'Tecnología';
     }
     if (!base.fulfillmentProvider) base.fulfillmentProvider = resolveFulfillment(base.merchant);
+    // Campos de origen: la red se DEDUCE (misma lógica que C4); moneda y disponibilidad NO se inventan: si la fuente no los dio, se declaran.
+    completeOriginFields(base);
+    const faltanDeOrigen = missingOriginFields(base);
+    if (faltanDeOrigen.length) warnings.push(`Datos que el origen no proporcionó (no se inventan): ${faltanDeOrigen.map((f) => ORIGIN_FIELD_LABELS[f]).join(', ')}.`);
 
     // Etiqueta destacada automática basada en datos técnicos e análisis IA.
     // Sólo se calcula si el usuario no proporcionó una badge explícita.
