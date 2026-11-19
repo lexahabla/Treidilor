@@ -120,5 +120,5 @@ test('ESTÁTICO · la página es solo para administradores, no se cachea, no usa
   const nav = fs.readFileSync(new URL('src/components/AdminNav.astro', raiz), 'utf8'); assert.match(nav, /user\.role === 'admin' \? \[\{ id: 'propuestas'/);
   const ruta = fs.readFileSync(new URL('src/pages/api/admin/automation-proposals.ts', raiz), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(ruta, /productStore|writeProducts|upsert|catalogStore|offerRefresh|homeLayout|categories['"]|writeFileSync|appendFileSync/i);
-  assert.deepEqual([...ruta.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../../../lib/adminAuth', '../../../lib/alertsHttp', '../../../lib/automationApi', '../../../lib/automationProposals', 'astro'].sort());
+  assert.deepEqual([...ruta.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort(), ['../../../lib/adminAuth', '../../../lib/alertsHttp', '../../../lib/automationApi', '../../../lib/automationApply', '../../../lib/automationProposals', 'astro'].sort());
 });

@@ -145,6 +145,54 @@ const enabled = featureEnabled('proposals');
         });
       }
 
+      function changesTable(list) {
+        var t = el('table', 'prop-changes');
+        var head = el('tr'); ['Campo', 'Antes', 'Después'].forEach(function (h) { head.appendChild(el('th', '', h)); }); t.appendChild(head);
+        list.forEach(function (c) { var tr = el('tr'); tr.appendChild(el('td', '', c.campo)); tr.appendChild(el('td', '', JSON.stringify(c.antes))); tr.appendChild(el('td', '', JSON.stringify(c.despues))); t.appendChild(tr); });
+        return t;
+      }
+
+      function applicationSection(p, data) {
+        var box = el('div', 'prop-apply');
+        box.appendChild(el('h3', 'prop-h3', 'Aplicación (segunda acción, solo simulación)'));
+        if (p.application) {
+          box.appendChild(el('p', 'prop-muted', 'Aplicación SIMULADA registrada por ' + p.application.by.name + ' el ' + fmt(p.application.at) + ' con el ejecutor ' + p.application.executor + '. No se modificó ningún dato comercial.'));
+          box.appendChild(changesTable(p.application.changes));
+          return box;
+        }
+        if (!data.applyEnabled) { box.appendChild(el('p', 'prop-muted', 'La aplicación de propuestas está desactivada (AUTOMATION_APPLY_ENABLED). Aprobar no ha cambiado nada.')); return box; }
+        if (!data.executor) { box.appendChild(el('p', 'prop-muted', 'El tipo «' + p.type + '» no tiene un ejecutor autorizado: esta propuesta no se puede aplicar.')); return box; }
+        box.appendChild(el('p', 'prop-warn', 'Ejecutor ' + data.executor.id + ' (permiso: ' + data.executor.permission + '). Es una SIMULACIÓN: calcula el cambio y su inverso, y deja constancia, pero no escribe en el catálogo.'));
+        var out = el('div', 'prop-preview');
+        var pv = el('button', 'prop-btn', 'Previsualizar el cambio'); pv.type = 'button';
+        pv.addEventListener('click', function () {
+          pv.disabled = true;
+          api('/api/admin/automation-proposals', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Automation-Admin': '1' }, body: JSON.stringify({ action: 'preview', id: p.id }) }).then(function (res) {
+            pv.disabled = false;
+            if (res.stop) return;
+            out.replaceChildren();
+            if (!res.ok) { showAlert('error', res.data.message || 'No se pudo previsualizar.'); return; }
+            out.appendChild(el('p', 'prop-muted', 'Cambio previsto (y su inverso al deshacerlo):'));
+            out.appendChild(changesTable(res.data.changes));
+            (res.data.warnings || []).forEach(function (w) { out.appendChild(el('p', 'prop-warn', w)); });
+            var go = el('button', 'prop-btn is-ok', 'Aplicar (simulación)'); go.type = 'button';
+            go.addEventListener('click', function () {
+              if (!window.confirm('Registrar la aplicación SIMULADA de esta propuesta? No modifica datos comerciales.')) return;
+              go.disabled = true;
+              api('/api/admin/automation-proposals', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Automation-Admin': '1' }, body: JSON.stringify({ action: 'apply', id: p.id, previewToken: res.data.previewToken, confirm: true }) }).then(function (r2) {
+                if (r2.stop) return;
+                if (!r2.ok) { showAlert('error', r2.data.message || 'No se pudo aplicar.'); go.disabled = false; if (r2.status === 409) loadDetail(p.id); return; }
+                showAlert('success', r2.data.notice || 'Aplicación simulada registrada.');
+                loadDetail(p.id);
+              }).catch(function () { showAlert('error', 'Error de conexión con el servidor.'); go.disabled = false; });
+            });
+            out.appendChild(go);
+          }).catch(function () { pv.disabled = false; showAlert('error', 'Error de conexión con el servidor.'); });
+        });
+        box.appendChild(pv); box.appendChild(out);
+        return box;
+      }
+
       async function loadDetail(id) {
         var r = await api('/api/admin/automation-proposals?id=' + encodeURIComponent(id));
         if (r.stop) return;
@@ -182,6 +230,7 @@ const enabled = featureEnabled('proposals');
           var box = el('div', 'prop-decided');
           box.textContent = 'Decisión: ' + p.decision.state + ' por ' + p.decision.by.name + ' el ' + fmt(p.decision.at) + (p.decision.note ? ' — «' + p.decision.note + '»' : '') + '. Es definitiva y no se ha aplicado ningún cambio.';
           detail.appendChild(box);
+          if (p.state === 'aprobada') detail.appendChild(applicationSection(p, r.data));
         } else if (p.state === 'pendiente') {
           var form = el('div', 'prop-decide');
           form.appendChild(el('p', 'prop-warn', 'Aprobar NO aplica nada: solo deja constancia de que has revisado y aceptas esta propuesta. La decisión es única y no se puede cambiar.'));
@@ -266,5 +315,8 @@ const enabled = featureEnabled('proposals');
   .prop-btn.is-ok { background: rgba(16, 185, 129, .18); color: #6ee7b7; border-color: rgba(16, 185, 129, .4); }
   .prop-btn.is-no { background: rgba(239, 68, 68, .14); color: #fca5a5; border-color: rgba(239, 68, 68, .4); }
   .prop-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .prop-changes { width: 100%; border-collapse: collapse; font-size: .78rem; margin: .5rem 0; }
+  .prop-changes th, .prop-changes td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid rgba(255, 255, 255, .06); color: var(--color-text-main); word-break: break-word; }
+  .prop-apply { margin-top: .5rem; }
   .prop-decided { margin-top: 1rem; padding: .85rem 1rem; border-radius: var(--border-radius-sm); border: 1px solid var(--color-border); color: var(--color-text-muted); font-size: .84rem; }
 </style>

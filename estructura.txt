@@ -577,3 +577,5 @@ src/pages/api/automation/v2/catalog.ts
 src/pages/api/admin/automation-proposals.ts
 src/pages/upayp1b4/propuestas.astro
 scripts/tests/automation-propuestas-panel.test.mjs
+src/lib/automationApply.ts
+scripts/tests/automation-aplicacion.test.mjs

@@ -33,7 +33,9 @@ export const LIMITS = Object.freeze({ title: 200, payloadBytes: 32 * 1024, evide
 
 export interface Evidence { kind: EvidenceKind; value: string; at?: string }
 export interface Decision { state: DecisionState; by: { id: string; name: string }; at: string; note: string | null }
-export interface HistoryEvent { at: string; event: 'creada' | DecisionState; by: string; note?: string | null }
+export interface HistoryEvent { at: string; event: 'creada' | DecisionState | 'aplicacion_simulada'; by: string; note?: string | null }
+/** Registro de una aplicación. Hoy SOLO existe la SIMULADA (no escribe nada fuera de este almacén); una aplicación real exigiría ejecutores con reversión verificable. */
+export interface Application { mode: 'simulada'; executor: string; previewToken: string; targetKey: string; at: string; by: { id: string; name: string }; changes: Array<{ campo: string; antes: unknown; despues: unknown }>; inverse: Array<{ campo: string; antes: unknown; despues: unknown }> }
 export interface Proposal {
   id: string;
   clientId: string;
@@ -46,6 +48,8 @@ export interface Proposal {
   /** `pendiente` hasta que una persona decide; después `aprobada` o `rechazada`. */
   state: 'pendiente' | DecisionState;
   decision: Decision | null;
+  /** Aplicación (simulada) de una propuesta aprobada; null mientras no se haya aplicado. */
+  application: Application | null;
   history: HistoryEvent[];
   createdAt: string;
   expiresAt: string;
@@ -56,7 +60,7 @@ export interface Proposal {
   applied: false;
 }
 /** Vista para el agente que la creó: su estado y la fecha de decisión, sin la identidad del responsable ni la nota. */
-export type PublicProposal = Omit<Proposal, 'idempotencyKey' | 'payloadSha256' | 'state' | 'decision' | 'history'> & { state: 'pendiente' | 'caducada' | DecisionState; decidedAt: string | null };
+export type PublicProposal = Omit<Proposal, 'idempotencyKey' | 'payloadSha256' | 'state' | 'decision' | 'history' | 'application'> & { state: 'pendiente' | 'caducada' | DecisionState; decidedAt: string | null };
 /** Vista para el panel del propietario (completa, con cliente, decisión e historial). */
 export type AdminProposal = Omit<Proposal, 'idempotencyKey' | 'payloadSha256' | 'state'> & { state: 'pendiente' | 'caducada' | DecisionState; payloadSha256: string };
 
@@ -76,7 +80,7 @@ function readStore(): Read {
   try {
     const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (doc && doc.schemaVersion === 1 && Array.isArray(doc.proposals) && doc.proposals.every((p: any) => p && typeof p.id === 'string' && typeof p.clientId === 'string' && typeof p.idempotencyKey === 'string')) {
-      for (const p of doc.proposals) { p.decision ??= null; p.history ??= []; }
+      for (const p of doc.proposals) { p.decision ??= null; p.application ??= null; p.history ??= []; }
       return { status: 'ok', doc };
     }
   } catch { /* ilegible */ }
@@ -150,7 +154,7 @@ const effectiveState = (p: Proposal, now: number): 'pendiente' | 'caducada' | De
 const isPending = (p: Proposal, now: number): boolean => !p.decision && Date.parse(p.expiresAt) > now;
 
 const publicView = (p: Proposal, now: number): PublicProposal => {
-  const { idempotencyKey: _k, payloadSha256: _h, decision, history: _hist, state: _s, ...rest } = p;
+  const { idempotencyKey: _k, payloadSha256: _h, decision, history: _hist, state: _s, application: _a, ...rest } = p;
   return { ...rest, state: effectiveState(p, now), decidedAt: decision ? decision.at : null };
 };
 const adminView = (p: Proposal, now: number): AdminProposal => {
@@ -181,7 +185,7 @@ export function createProposal(clientId: string, raw: unknown, meta: CreateMeta,
   if (read.doc.proposals.filter((p) => isPending(p, t)).length >= LIMITS.maxTotal) return fail(429, 'cola_llena', 'La cola de propuestas está llena; el propietario debe revisarla.');
   const proposal: Proposal = {
     id: `pr_${crypto.randomBytes(8).toString('hex')}`, clientId, agent: v.value.agent, type: v.value.type, title: v.value.title, payload: v.value.payload, evidence: v.value.evidence, risk: v.value.risk,
-    state: 'pendiente', decision: null, history: [{ at: now.toISOString(), event: 'creada', by: `cliente:${clientId}` }], createdAt: now.toISOString(), expiresAt: new Date(t + v.value.ttlDays * 86_400_000).toISOString(),
+    state: 'pendiente', decision: null, application: null, history: [{ at: now.toISOString(), event: 'creada', by: `cliente:${clientId}` }], createdAt: now.toISOString(), expiresAt: new Date(t + v.value.ttlDays * 86_400_000).toISOString(),
     idempotencyKey: key, executionId, payloadSha256: hash, applied: false,
   };
   // Se conservan las decididas (trazabilidad) y las no caducadas o caducadas hace menos de 30 días; con tope global.
@@ -254,4 +258,27 @@ export function decideProposal(id: string, decision: unknown, actor: Actor, note
   p.history.push({ at: now.toISOString(), event: decision as DecisionState, by: `usuario:${actor.id.slice(0, 80)}`, note: text });
   writeStore(read.doc);
   return { ok: true, decided: true, proposal: adminView(p, t) };
+}
+
+/* ───────────────────────── Acceso para la aplicación (solo este almacén) ───────────────────────── */
+
+/** Datos de las propuestas necesarios para decidir una aplicación (vista completa, sin clave de idempotencia). */
+export function readProposalRaw(id: string): { ok: true; proposal: Proposal; others: Proposal[] } | Fail {
+  const read = readStore();
+  if (read.status !== 'ok') return fail(423, 'almacen_ilegible', 'El archivo de propuestas está dañado y no se sobrescribe.');
+  const p = ID_RE.test(id) ? read.doc.proposals.find((x) => x.id === id) : undefined;
+  return p ? { ok: true, proposal: p, others: read.doc.proposals.filter((x) => x.id !== id) } : fail(404, 'no_encontrada', 'Propuesta no encontrada.');
+}
+
+/** Guarda el registro de una aplicación SIMULADA en el almacén de propuestas (única escritura de la aplicación). */
+export function saveApplication(id: string, application: Application, now: Date): { ok: true; proposal: AdminProposal } | Fail {
+  const read = readStore();
+  if (read.status !== 'ok') return fail(423, 'almacen_ilegible', 'El archivo de propuestas está dañado y no se sobrescribe.');
+  const p = ID_RE.test(id) ? read.doc.proposals.find((x) => x.id === id) : undefined;
+  if (!p) return fail(404, 'no_encontrada', 'Propuesta no encontrada.');
+  if (p.application) return fail(409, 'ya_aplicada', 'Esta propuesta ya tiene una aplicación registrada.');
+  p.application = application;
+  p.history.push({ at: now.toISOString(), event: 'aplicacion_simulada', by: `usuario:${application.by.id.slice(0, 80)}` });
+  writeStore(read.doc);
+  return { ok: true, proposal: adminView(p, now.getTime()) };
 }

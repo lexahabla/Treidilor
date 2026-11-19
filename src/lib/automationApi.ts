@@ -29,8 +29,8 @@ export type AutomationScope = (typeof AUTOMATION_SCOPES)[number];
 /** Alcances que no pueden combinarse con ningún otro: obligan a una credencial propia (el que propone o simula no lee, y quien lee no propone). */
 export const EXCLUSIVE_SCOPES: readonly AutomationScope[] = ['proposals:create', 'import:simulate'];
 
-export type AutomationFeature = 'proposals' | 'importSimulate' | 'readV2';
-const FEATURE_ENV: Record<AutomationFeature, string> = { proposals: 'AUTOMATION_PROPOSALS_ENABLED', importSimulate: 'AUTOMATION_IMPORT_SIMULATE_ENABLED', readV2: 'AUTOMATION_READ_V2_ENABLED' };
+export type AutomationFeature = 'proposals' | 'importSimulate' | 'readV2' | 'apply';
+const FEATURE_ENV: Record<AutomationFeature, string> = { proposals: 'AUTOMATION_PROPOSALS_ENABLED', importSimulate: 'AUTOMATION_IMPORT_SIMULATE_ENABLED', readV2: 'AUTOMATION_READ_V2_ENABLED', apply: 'AUTOMATION_APPLY_ENABLED' };
 /** Interruptores INDEPENDIENTES (solo el valor exacto «true»; todos apagados por defecto y siempre subordinados a `AUTOMATION_API_ENABLED`). */
 export function featureEnabled(feature: AutomationFeature): boolean {
   return automationEnabled() && process.env[FEATURE_ENV[feature]] === 'true';
