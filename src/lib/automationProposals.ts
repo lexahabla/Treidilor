@@ -18,6 +18,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { dataFile } from './paths';
 
 export const PROPOSAL_TYPES = ['correccion_catalogo', 'categoria', 'precio', 'portada', 'borrador_ficha', 'borrador_historia', 'campana', 'investigacion', 'importacion', 'otro'] as const;
@@ -87,8 +88,18 @@ function readStore(): Read {
   return { status: 'corrupt' };
 }
 
+/** Temporales huérfanos de una escritura interrumpida (`…json.<pid>.tmp`): se ignoran al leer y se limpian al escribir si tienen más de una hora. */
+function tmpFiles(): string[] {
+  try {
+    const dir = path.dirname(storePath());
+    const base = path.basename(storePath());
+    return fs.readdirSync(dir).filter((n) => n.startsWith(`${base}.`) && n.endsWith('.tmp')).map((n) => path.join(dir, n));
+  } catch { return []; }
+}
+
 function writeStore(doc: StoreDoc): void {
   const file = storePath();
+  for (const t of tmpFiles()) { try { if (Date.now() - fs.statSync(t).mtimeMs > 3_600_000) fs.rmSync(t, { force: true }); } catch { /* limpieza opcional */ } }
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(doc)}\n`, { mode: 0o600 });
   try { if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`); } catch { /* copia opcional */ }
@@ -281,4 +292,40 @@ export function saveApplication(id: string, application: Application, now: Date)
   p.history.push({ at: now.toISOString(), event: 'aplicacion_simulada', by: `usuario:${application.by.id.slice(0, 80)}` });
   writeStore(read.doc);
   return { ok: true, proposal: adminView(p, now.getTime()) };
+}
+
+/* ───────────────────────── Salud y recuperación del almacén ───────────────────────── */
+
+const validDoc = (txt: string): StoreDoc | null => {
+  try {
+    const d = JSON.parse(txt);
+    return d && d.schemaVersion === 1 && Array.isArray(d.proposals) && d.proposals.every((p: any) => p && typeof p.id === 'string' && typeof p.clientId === 'string' && typeof p.idempotencyKey === 'string') ? d : null;
+  } catch { return null; }
+};
+
+export interface StoreHealth { state: 'ausente' | 'ok' | 'dañado'; backup: 'valida' | 'ausente' | 'dañada'; orphanTmp: number }
+export function storeHealth(): StoreHealth {
+  const file = storePath();
+  const state = fs.existsSync(file) ? (validDoc(fs.readFileSync(file, 'utf8')) ? 'ok' : 'dañado') : 'ausente';
+  const backup = fs.existsSync(`${file}.bak`) ? (validDoc(fs.readFileSync(`${file}.bak`, 'utf8')) ? 'valida' : 'dañada') : 'ausente';
+  return { state, backup, orphanTmp: tmpFiles().length };
+}
+
+/**
+ * Recupera el almacén DAÑADO desde su copia `.bak` si esta es válida: conserva el archivo dañado como `…corrupt-<fecha>` (nunca se destruye ni se sobrescribe una copia existente) y
+ * restaura con escritura atómica. Con el almacén sano o sin copia válida no cambia nada. Las claves de idempotencia y las decisiones restauradas evitan duplicados al reanudar.
+ */
+export function restoreFromBackup(now: Date = new Date()): { ok: true; restored: number; corruptCopy: string } | Fail {
+  const h = storeHealth();
+  if (h.state !== 'dañado') return fail(409, 'sin_necesidad', 'El almacén de propuestas no está dañado: no hay nada que recuperar.');
+  const file = storePath();
+  const bak = h.backup === 'valida' ? validDoc(fs.readFileSync(`${file}.bak`, 'utf8')) : null;
+  if (!bak) return fail(409, 'sin_copia_valida', 'No hay una copia de seguridad válida: no se ha cambiado nada. Revisa el archivo a mano.');
+  const corrupt = `${file}.corrupt-${now.toISOString().replace(/[:.]/g, '-')}`;
+  if (fs.existsSync(corrupt)) return fail(409, 'copia_danada_existente', 'Ya existe una copia del archivo dañado con esa fecha; reintenta.');
+  fs.copyFileSync(file, corrupt);
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(bak)}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  return { ok: true, restored: bak.proposals.length, corruptCopy: path.basename(corrupt) };
 }

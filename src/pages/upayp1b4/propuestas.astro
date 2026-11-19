@@ -16,6 +16,7 @@ if (sessionUser.role !== 'admin') return Astro.redirect('/upayp1b4/perfil');
 Astro.response.headers.set('Cache-Control', 'no-store');
 
 const enabled = featureEnabled('proposals');
+const isMaster = Boolean(sessionUser.master);
 ---
 
 <Layout title="Propuestas de los agentes | Admin Treidilor" description="Revisa y decide las propuestas que dejan los agentes de Treidilor AI.">
@@ -41,7 +42,8 @@ const enabled = featureEnabled('proposals');
 
     {enabled && (
       <>
-        <div id="propAlert" class="prop-alert" hidden role="status"></div>
+        <div id="propAlert" class="prop-alert" hidden role="status" data-master={isMaster ? '1' : '0'}></div>
+        <div id="propRecover" hidden><button type="button" class="prop-btn" id="propRecoverBtn">Recuperar desde la copia de seguridad</button></div>
         <div class="prop-tabs" id="propTabs" role="tablist" aria-label="Estado de las propuestas">
           <button type="button" class="prop-tab is-active" role="tab" data-state="pendiente">Pendientes <span class="prop-count" data-count="pendiente">0</span></button>
           <button type="button" class="prop-tab" role="tab" data-state="aprobada">Aprobadas <span class="prop-count" data-count="aprobada">0</span></button>
@@ -116,7 +118,12 @@ const enabled = featureEnabled('proposals');
         var q = '?state=' + encodeURIComponent(state) + (agentSel.value ? '&agent=' + encodeURIComponent(agentSel.value) : '');
         var r = await api('/api/admin/automation-proposals' + q);
         if (r.stop) return;
-        if (!r.ok) { showAlert('error', r.data.message || 'No se pudo cargar la lista.'); rows.replaceChildren(); return; }
+        if (!r.ok) {
+          showAlert('error', r.data.message || 'No se pudo cargar la lista.'); rows.replaceChildren();
+          document.getElementById('propRecover').hidden = !(r.status === 423 && alertBox.dataset.master === '1');
+          return;
+        }
+        document.getElementById('propRecover').hidden = true;
         alertBox.hidden = true;
         Object.keys(r.data.counts || {}).forEach(function (k) {
           var c = document.querySelector('[data-count="' + k + '"]');
@@ -268,6 +275,14 @@ const enabled = featureEnabled('proposals');
         loadList();
       });
       agentSel.addEventListener('change', function () { loadList(); });
+      document.getElementById('propRecoverBtn').addEventListener('click', function () {
+        if (!window.confirm('Recuperar el almacén de propuestas desde su copia de seguridad? El archivo dañado se conserva aparte.')) return;
+        api('/api/admin/automation-proposals', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Automation-Admin': '1' }, body: JSON.stringify({ action: 'recover' }) }).then(function (res) {
+          if (res.stop) return;
+          showAlert(res.ok ? 'success' : 'error', res.ok ? (res.data.notice || 'Almacén recuperado.') : (res.data.message || 'No se pudo recuperar.'));
+          loadList();
+        });
+      });
       loadList();
     })();
   </script>

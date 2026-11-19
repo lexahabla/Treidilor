@@ -17,7 +17,7 @@ import { getSessionUser, requireAdminAuth } from '../../../lib/adminAuth';
 import { sameOrigin } from '../../../lib/alertsHttp';
 import { audit, automationJson, disabledResponse, featureEnabled, listClients } from '../../../lib/automationApi';
 import { applyProposal, executorInfo, previewProposal } from '../../../lib/automationApply';
-import { DECISIONS, decideProposal, getProposalAdmin, listProposalsAdmin } from '../../../lib/automationProposals';
+import { DECISIONS, decideProposal, getProposalAdmin, listProposalsAdmin, restoreFromBackup, storeHealth } from '../../../lib/automationProposals';
 
 export const prerender = false;
 
@@ -35,7 +35,8 @@ export const GET: APIRoute = ({ request }) => {
   const unauthorized = requireAdminAuth(request);
   if (unauthorized) return unauthorized;
   const sp = new URL(request.url).searchParams;
-  if ([...sp.keys()].some((k) => !['state', 'agent', 'limit', 'id'].includes(k))) return err(400, 'parametros_no_validos', 'Parámetros no permitidos.');
+  if ([...sp.keys()].some((k) => !['state', 'agent', 'limit', 'id', 'health'].includes(k))) return err(400, 'parametros_no_validos', 'Parámetros no permitidos.');
+  if (sp.get('health') !== null) return automationJson(200, { success: true, schema: 'automation-proposal-store-health/1', health: storeHealth() });
   const id = sp.get('id');
   if (id !== null) {
     const r = getProposalAdmin(id);
@@ -57,6 +58,15 @@ export const POST: APIRoute = async ({ request }) => {
   let body: Record<string, unknown>;
   try { body = JSON.parse(raw); if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('no objeto'); } catch { return err(400, 'json_no_valido', 'JSON no válido.'); }
   const permitidos = new Set(['action', 'id', 'decision', 'note', 'previewToken', 'confirm']);
+  if (body.action === 'recover') {
+    const u0 = getSessionUser(request);
+    if (!u0) return err(401, 'no_autorizado', 'Sesión no válida.');
+    if (!u0.master) return err(403, 'permiso_insuficiente', 'La recuperación del almacén solo la puede hacer el administrador principal.');
+    if (Object.keys(body).some((k) => k !== 'action')) return err(400, 'campos_no_permitidos', 'La recuperación no admite más campos.');
+    const rec = restoreFromBackup();
+    audit({ event: 'recuperacion_cola', scope: 'panel', method: 'POST', path: '/api/admin/automation-proposals', status: rec.ok ? 200 : rec.status, detail: `usuario=${u0.id} ${rec.ok ? `restauradas=${rec.restored} copia=${rec.corruptCopy}` : `rechazada=${rec.code}`}` });
+    return rec.ok ? automationJson(200, { success: true, restored: rec.restored, corruptCopy: rec.corruptCopy, notice: 'Almacén recuperado desde la copia. El archivo dañado se conserva aparte.' }) : err(rec.status, rec.code, rec.message);
+  }
   if (Object.keys(body).some((k) => !permitidos.has(k))) return err(400, 'campos_no_permitidos', 'Campos no permitidos (el responsable es siempre el usuario de la sesión).');
   if (body.action === 'preview' || body.action === 'apply') {
     if (!featureEnabled('apply')) return err(403, 'aplicacion_desactivada', 'La aplicación de propuestas está desactivada (AUTOMATION_APPLY_ENABLED).');
