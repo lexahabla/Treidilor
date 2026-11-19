@@ -917,3 +917,12 @@ automation/fuentes/afiliacion.mjs
 automation/fuentes/competencia.mjs
 automation/fuentes/nichos.mjs
 scripts/tests/fuentes-agentes.test.mjs
+src/lib/automationDrafts.ts
+src/pages/api/automation/v1/drafts/index.ts
+src/pages/api/automation/v1/drafts/[id].ts
+scripts/tests/automation-borradores.test.mjs
+automation/fuentes/procedencia.mjs
+scripts/automation/validar-fuentes-reales.mjs
+scripts/tests/automation-procedencia.test.mjs
+scripts/analizar-datos-reales.mjs
+scripts/tests/analizar-datos-reales.test.mjs

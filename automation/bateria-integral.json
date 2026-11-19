@@ -39,11 +39,15 @@
     { "id": "X05", "agente": "00,12", "area": "auditoria", "grupo": "nueva", "rama": "director", "que": "Compatibilidad Director/Auditor: el Director lee los informes 04/12 y la cola/panel no altera sus contratos (`automation-catalog/1`, `informe-calidad/1`, `informe-agente/1`)", "archivos": ["scripts/tests/automation-compat-director.test.mjs"] },
     { "id": "X06", "agente": "*", "area": "permisos", "grupo": "nueva", "rama": "web", "que": "Matriz de permisos completa con TODOS los alcances, interruptores y roles (admin/master/usuario común) en una sola tabla generada y comprobada", "archivos": ["scripts/automation/matriz-permisos.mjs", "scripts/tests/automation-matriz-permisos.test.mjs"] },
 
+    { "id": "X07", "agente": "07,08", "area": "propuestas", "grupo": "nueva", "rama": "web", "que": "D05 · borradores: alcance exclusivo `drafts:write`, interruptor propio apagado, crear y consultar (nunca publicar), aislamiento, idempotencia, límites, secretos y HTML rechazados, sin escritura comercial", "archivos": ["scripts/tests/automation-borradores.test.mjs"] },
+    { "id": "X08", "agente": "02,09,11", "area": "agentes", "grupo": "nueva", "rama": "web", "que": "D02 · validación de procedencia de las entradas reales (real vs sintético, fuente y fecha obligatorias, nada inventado) sobre los adaptadores existentes", "archivos": ["scripts/tests/automation-procedencia.test.mjs"] },
+    { "id": "X09", "agente": "04,05,06,10", "area": "agentes", "grupo": "nueva", "rama": "web", "que": "Analizador único de datos reales (extraccion-min.json, datos-d03-d04.json, ex-16/ex-18): faltantes exactos sin rellenar, solo lectura", "archivos": ["scripts/tests/analizar-datos-reales.test.mjs"] },
+
     { "id": "D01", "agente": "01", "area": "agentes", "grupo": "aplazada", "rama": "web", "que": "Tendencias reales (fuentes externas) — no hay fuentes ni credenciales" },
     { "id": "D02", "agente": "02,09,11", "area": "agentes", "grupo": "aplazada", "rama": "web", "que": "Programas, observaciones y nichos con datos REALES aportados por el propietario" },
     { "id": "D03", "agente": "05", "area": "agentes", "grupo": "aplazada", "rama": "web", "que": "Caídas de precio con observaciones reales del catálogo de producción (feed v2 con datos reales)" },
     { "id": "D04", "agente": "06,10", "area": "agentes", "grupo": "aplazada", "rama": "web", "que": "Portada y analítica reales de producción (lectura con datos reales)" },
-    { "id": "D05", "agente": "07,08", "area": "agentes", "grupo": "aplazada", "rama": "web", "que": "Publicación de borradores/campañas: requiere `drafts:write`, aún inexistente" },
+    { "id": "D05", "agente": "07,08", "area": "agentes", "grupo": "aplazada", "rama": "web", "que": "Publicación de borradores/campañas: la capacidad de CREAR y consultar borradores (`drafts:write`) ya existe en local (X07); la PUBLICACIÓN sigue aplazada y sin autorización" },
     { "id": "D06", "agente": "04", "area": "agentes", "grupo": "aplazada", "rama": "agente-04", "que": "Diagnóstico real de C1–C4 y comparación ex-16/ex-18 con la extracción mínima del VPS" },
 
     { "id": "S01", "agente": "*", "area": "rutas", "grupo": "despliegue", "rama": "web", "que": "Desplegar las rutas y el panel de propuestas y encender sus interruptores en producción" },
