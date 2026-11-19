@@ -21,9 +21,9 @@ test('DISPONIBILIDAD · todo archivo de la rama «web» existe; las pruebas nuev
   }
 });
 
-test('EJECUCIÓN · el plan y la verificación no ejecutan nada y devuelven 0; las `nueva` sin archivo se listan como pendientes (X02–X06)', () => {
+test('EJECUCIÓN · el plan y la verificación no ejecutan nada y devuelven 0; las `nueva` sin archivo se listan como pendientes (ninguna tras X02–X06)', () => {
   const silencio = console.log; console.log = () => {};
   try { assert.equal(B.main([]), 0); assert.equal(B.main(['--verificar']), 0); } finally { console.log = silencio; }
   const pendientes = m.pruebas.filter((p) => p.grupo === 'nueva' && !(p.archivos ?? []).length).map((p) => p.id);
-  assert.deepEqual(pendientes, ['X02', 'X03', 'X04', 'X05', 'X06']);
+  assert.deepEqual(pendientes, []);
 });

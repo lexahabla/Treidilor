@@ -583,3 +583,11 @@ automation/bateria-integral.json
 scripts/automation/bateria-integral.mjs
 scripts/tests/bateria-integral.test.mjs
 scripts/tests/automation-e2e-propuestas.test.mjs
+automation/lib/propuestasDesdeInforme.mjs
+scripts/automation/matriz-permisos.mjs
+scripts/automation/prueba-n8n-propuestas.mjs
+scripts/tests/automation-matriz-permisos.test.mjs
+scripts/tests/automation-recuperacion-cola.test.mjs
+scripts/tests/automation-adaptador-agentes.test.mjs
+scripts/tests/automation-compat-director.test.mjs
+scripts/tests/automation-n8n-local.test.mjs
