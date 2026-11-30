@@ -27,7 +27,12 @@ import { dataFile } from './paths';
 
 export type AiProviderId = 'openai' | 'anthropic' | 'groq' | 'nvidia' | 'openrouter' | 'gemini';
 
+/** Otras claves de SERVICIO que reutilizan este mismo almacén (no son proveedores de IA: no salen en la lista del panel de IA ni se prueban allí). */
+export type ServiceKeyId = 'tavily';
+
 export interface AiKeysFile {
+  /** Búsqueda web de la investigación de los agentes (Tavily). */
+  tavily?: string;
   openai?: string;
   anthropic?: string;
   groq?: string;
@@ -38,7 +43,8 @@ export interface AiKeysFile {
 }
 
 /** Mapa env → proveedor: permite que `env()` en ai.ts haga fallback aquí. */
-const ENV_TO_PROVIDER: Record<string, AiProviderId> = {
+const ENV_TO_PROVIDER: Record<string, AiProviderId | ServiceKeyId> = {
+  TAVILY_API_KEY: 'tavily',
   OPENAI_API_KEY: 'openai',
   ANTHROPIC_API_KEY: 'anthropic',
   GROQ_API_KEY: 'groq',
@@ -99,7 +105,7 @@ export function storedKeyForEnv(envName: string): string {
 }
 
 /** Clave efectiva (env con prioridad, si no la guardada en el panel). */
-export function effectiveKey(provider: AiProviderId): string {
+export function effectiveKey(provider: AiProviderId | ServiceKeyId): string {
   const envName = (Object.entries(ENV_TO_PROVIDER).find(([, p]) => p === provider) || [''])[0];
   const fromEnv = envName ? (process.env[envName] || '') : '';
   if (fromEnv) return fromEnv;
@@ -117,4 +123,20 @@ export function maskKey(key: string): string {
 /** ¿Tiene clave (por env o por almacén)? Sólo devuelve boolean, nunca la clave. */
 export function hasKeyFor(provider: AiProviderId): boolean {
   return Boolean(effectiveKey(provider));
+}
+
+
+/** Guarda o elimina una clave de SERVICIO (no de IA) en el mismo almacén. Solo la usan el panel de administración y el configurador local. */
+export function saveServiceKey(id: ServiceKeyId, key: string): void {
+  const keys = readAiKeys();
+  keys[id] = key.trim();
+  keys.updatedAt = new Date().toISOString();
+  writeKeysFile(keys);
+}
+
+export function deleteServiceKey(id: ServiceKeyId): void {
+  const keys = readAiKeys();
+  delete keys[id];
+  keys.updatedAt = new Date().toISOString();
+  writeKeysFile(keys);
 }
