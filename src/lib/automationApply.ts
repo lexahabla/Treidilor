@@ -16,13 +16,15 @@ import crypto from 'node:crypto';
 import { getCatalogProducts } from './catalog';
 import { getCategories } from './categories';
 import { canonicalJson, readProposalRaw, saveApplication, type AdminProposal, type Application, type Fail, type Proposal, type ProposalType } from './automationProposals';
+import { indiceCatalogo } from './abastecimiento/candidatos';
+import { leerCandidatosGuardados } from './abastecimiento/almacen';
 
 type Any = Record<string, any>;
 export const APPLY_WINDOW_DAYS = 7;
 export interface Change { campo: string; antes: unknown; despues: unknown }
 export interface ExecutorInfo { id: string; type: ProposalType; permission: 'admin' | 'master'; simulation: true; writes: false }
 export interface Actor { id: string; name: string; master: boolean }
-export interface ApplyDeps { products: () => Any[]; categories: () => Any[]; now?: Date }
+export interface ApplyDeps { products: () => Any[]; categories: () => Any[]; now?: Date; /** Candidatos de abastecimiento (por defecto, `abastecimiento-candidatos.json`). */ candidatos?: () => Any[] }
 
 const fail = (status: number, code: string, message: string): Fail => ({ ok: false, status, code, message });
 const sha = (v: unknown): string => crypto.createHash('sha256').update(typeof v === 'string' ? v : canonicalJson(v)).digest('hex');
@@ -79,6 +81,29 @@ const EXECUTORS: Executor[] = [
       if ((p[campo] ?? null) !== (antes ?? null)) return fail(409, 'datos_cambiaron', `El valor actual de «${campo}» ya no es el que vio el agente.`);
       if (despues === p[campo]) return fail(409, 'sin_cambio', 'El valor propuesto es igual al actual.');
       return { ok: true, changes: [{ campo, antes: p[campo] ?? null, despues }], inverse: [{ campo, antes: despues, despues: p[campo] ?? null }], warnings: [], dataVersion: sha({ id: p.id, campo, v: p[campo] ?? null }), targetKey: `correccion:${p.id}:${campo}` };
+    },
+  },
+  {
+    // `importar_lote` (abastecimiento): SIMULACIÓN, como el resto. Comprueba que cada candidato propuesto sigue siendo VÁLIDO y que no
+    // está ya en el catálogo (identidad fuerte red + id), y devuelve las altas y su inverso. NO escribe: la importación real sólo la
+    // hace el lote diario (`abastecimiento/lotes.ts`) con sus propios interruptores (CATALOG_AUTOIMPORT_ENABLED + política).
+    id: 'importar_lote', type: 'importacion', permission: 'master', simulation: true, writes: false,
+    run(payload, deps) {
+      const { candidatos } = payload as Any;
+      if (!Array.isArray(candidatos) || candidatos.length < 1 || candidatos.length > 50 || !candidatos.every((c) => text(c, 160))) return fail(400, 'payload_no_valido', 'Indica de 1 a 50 claves de candidato (red:id:mercado).');
+      const claves = [...new Set(candidatos as string[])].sort();
+      const lista = deps.candidatos ? deps.candidatos() : (leerCandidatosGuardados()?.candidatos ?? []);
+      const porClave = new Map(lista.map((c: Any) => [c.clave, c]));
+      const enCatalogo = indiceCatalogo(deps.products() as never);
+      const changes: Change[] = [];
+      for (const clave of claves) {
+        const c = porClave.get(clave);
+        if (!c) return fail(404, 'candidato_no_encontrado', `El candidato ${clave} ya no está entre los descubiertos.`);
+        if (c.estado !== 'valido') return fail(409, 'datos_cambiaron', `El candidato ${clave} ya no es válido (${c.estado}).`);
+        if (enCatalogo.has(`${c.red}:${c.sourceId}`)) return fail(409, 'ya_en_catalogo', `El candidato ${clave} ya está en el catálogo.`);
+        changes.push({ campo: `alta:${clave}`, antes: null, despues: { titulo: c.titulo, precio: c.precio, moneda: c.moneda, red: c.red, mercado: c.mercado, categoriaId: c.clasificacion?.categoriaId ?? null } });
+      }
+      return { ok: true, changes, inverse: changes.map((c) => ({ campo: c.campo, antes: c.despues, despues: null })), warnings: ['Simulación: la importación real la hace el lote diario con sus interruptores.'], dataVersion: sha({ claves, c: claves.map((k) => porClave.get(k)) }), targetKey: `importacion:${sha(claves).slice(0, 16)}` };
     },
   },
 ];

@@ -927,10 +927,10 @@ export const POST: APIRoute = async ({ request, url }) => {
   const dryRun = url.searchParams.get('dryRun') === '1';
   const enrich = url.searchParams.get('enrich') !== '0';
 
-  // Cuerpo opcional: { background?: boolean, concurrency?: number }
-  let body: { background?: boolean; concurrency?: number } | null = null;
+  // Cuerpo opcional: { background?: boolean, concurrency?: number, resume?: boolean }
+  let body: { background?: boolean; concurrency?: number; resume?: boolean } | null = null;
   try {
-    body = (await request.json()) as { background?: boolean; concurrency?: number } | null;
+    body = (await request.json()) as { background?: boolean; concurrency?: number; resume?: boolean } | null;
   } catch {
     // Sin cuerpo o cuerpo no JSON: se ignora, modo síncrono por defecto.
   }
@@ -942,6 +942,8 @@ export const POST: APIRoute = async ({ request, url }) => {
       enrich,
       dryRun,
       concurrency: body.concurrency,
+      // Reanudar un trabajo interrumpido desde el último tramo confirmado (sin volver a consultar las redes).
+      resume: body.resume === true,
     });
     if (!started.ok) {
       return new Response(
