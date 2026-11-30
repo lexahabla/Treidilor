@@ -80,11 +80,12 @@ export const NETWORKS: NetworkDefinition[] = [
     name: 'CJ Affiliate',
     region: 'Global',
     color: '#00af66',
-    description: 'Commission Junction: product search API, deep links y métricas de conversión por anunciante.',
+    description: 'Commission Junction: product search API (GraphQL), deep links y anunciantes unidos.',
     docUrl: 'https://developers.cj.com/',
     fields: [
       { key: 'websiteId', label: 'Website ID (PID)', secret: false, required: true },
       { key: 'apiToken', label: 'Personal Access Token', secret: true, required: true },
+      { key: 'companyId', label: 'Company ID (CID) del publisher', secret: false, required: true },
     ],
   },
   {
@@ -93,10 +94,12 @@ export const NETWORKS: NetworkDefinition[] = [
     region: 'Europa / LatAm',
     color: '#ff5b24',
     description: 'Red fuerte en UE y LatAm: feeds de producto, cupones y deeplinks con comisiones por acción.',
-    docUrl: 'https://developers.admitad.com/',
+    docUrl: 'https://developers.mitgo.com/',
     fields: [
-      { key: 'websiteId', label: 'Website ID', secret: false, required: true },
-      { key: 'apiToken', label: 'API Token (Bearer)', secret: true, required: true },
+      { key: 'websiteId', label: 'Website ID (espacio publicitario, w_id)', secret: false, required: true },
+      { key: 'clientId', label: 'Client ID', secret: false, required: false, placeholder: 'Obligatorio si no hay API Token' },
+      { key: 'clientSecret', label: 'Client Secret', secret: true, required: false, placeholder: 'Obligatorio si no hay API Token' },
+      { key: 'apiToken', label: 'API Token (Bearer, opcional)', secret: true, required: false, placeholder: 'Opcional: token ya emitido' },
     ],
   },
   {

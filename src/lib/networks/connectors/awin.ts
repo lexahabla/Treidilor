@@ -10,9 +10,24 @@
  *     activo (texto o comprimido en .gz) y mapeo de cada fila al contrato canónico
  *     CanonicalAffiliateProduct: precio, descuento, comisión estimada, deep link de
  *     afiliado, anunciante (vendedor) y marca.
- * Si la API de feeds no responde se devuelve un respaldo canónico `estimated: true`
- * (la UI lo muestra como estimado y searchCatalogBatch lo excluye del catálogo real).
+ * Si la API de feeds no responde se devuelve `[]` y el motivo queda en
+ * networks/estado.ts (antes: filas de respaldo `estimated: true`).
  * search() delega en searchCanonical() para que no existan dos normalizadores.
+ *
+ * Añadidos (Grupo 2, abastecimiento internacional):
+ *  - listarProgramasAwin(): GET /publishers/{id}/programmes?relationship=joined
+ *    [&countryCode=XX] (Publisher API, token en cabecera Authorization Bearer).
+ *    https://help.awin.com/developers/apidocs/get-program-information-for-publisher-by-relationship-and-optionally-filter-by-country
+ *  - listarFeedsProductoAwin(): lista de feeds de producto del publisher
+ *    https://productdata.awin.com/datafeed/list/apikey/{clave} (CSV con
+ *    anunciante, estado de membresía, nº de productos y URL de descarga).
+ *    https://wiki.awin.com/index.php/Product_Feed_List_Download
+ *    (columnas exactas NO verificadas con una descarga real: se leen por alias).
+ *  - categoriaOrigen neutral: categoría del anunciante (`merchant_category`) o
+ *    de Awin (`category_name`); si el feed no trae ninguna → `null` y
+ *    `category: 'Sin categoría'` (nunca el literal «Awin»).
+ *  - diagnosticarFeedAwin(): cobertura del feed (anunciantes, categorías,
+ *    columnas, recuentos) para el panel. Funciona con AWIN_FEED_URL.
  * ==============================================================================
  */
 
@@ -27,12 +42,14 @@ import {
   type NetworkConnector,
 } from './base';
 import { getMergedCredentialValues, setNetworkStatus } from '../credentials';
+import { MERCADO_POR_DEFECTO, normalizarMercado } from '../mercados';
+import { registrarEstado, sinSecretos } from '../estado';
 import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../types';
 
 const AWIN_API_BASE = 'https://api.awin.com';
-/** Landing usada como enlace de respaldo cuando no hay feed disponible. */
-const AWIN_FALLBACK_URL = 'https://pub.awin.com/';
-const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?q=80&w=800&auto=format&fit=crop';
+const AWIN_PRODUCTDATA_BASE = 'https://productdata.awin.com';
+/** Categoría neutra cuando el feed no declara ninguna (antes: «Awin»). */
+export const AWIN_SIN_CATEGORIA = 'Sin categoría';
 
 /** Bytes máximos decodificados por feed (suficientes para miles de filas). */
 const FEED_MAX_BYTES = 4 * 1024 * 1024;
@@ -59,6 +76,10 @@ interface AwinFeed {
   title: string;
   url: string;
   active: boolean;
+  /** La URL ya lleva la clave (Create-a-Feed o lista de feeds): no se añade otra. */
+  claveIncluida?: boolean;
+  anuncianteId?: string;
+  anunciante?: string;
 }
 
 /** Añade la clave de API del feed de producto a la URL si está disponible. */
@@ -155,7 +176,7 @@ function splitLine(line: string, delimiter: string): string[] {
 }
 
 /** Convierte el texto de un feed (CSV/TSV) en filas con cabeceras normalizadas. */
-function parseFeedText(text: string): FeedRow[] {
+export function parseFeedText(text: string): FeedRow[] {
   const lines = text.split(/\r?\n/);
   // Si el feed quedó cortado por el tope de bytes, la última línea está incompleta
   if (lines.length && lines[lines.length - 1].trim() !== '') lines.pop();
@@ -212,7 +233,7 @@ async function* remainingChunks(
  * plano y gzip (extensión `.gz`, habitual en los feeds de Awin): en ese caso
  * se descomprime en streaming y se corta en el mismo tope.
  */
-async function readFeedText(response: Response, maxBytes: number): Promise<string> {
+export async function readFeedText(response: Response, maxBytes: number): Promise<string> {
   const body = response.body;
   if (!body) {
     const text = await response.text().catch(() => '');
@@ -262,15 +283,40 @@ async function readFeedText(response: Response, maxBytes: number): Promise<strin
     }
     return decoder.decode(concatBytes(collected));
   } catch (error) {
-    console.warn('[AwinConnector] No se pudo leer el feed completo:', error instanceof Error ? error.message : error);
+    console.warn('[AwinConnector] No se pudo leer el feed completo:', sinSecretos(error instanceof Error ? error.message : error));
     return decoder.decode(concatBytes(collected));
   } finally {
     await reader.cancel().catch(() => undefined);
   }
 }
 
-/** Lista de feeds de producto del publisher (API Publisher de Awin). */
+/**
+ * Feeds de producto del publisher. Con `productFeedApiKey` usa la lista oficial
+ * de feeds (productdata.awin.com, sólo anunciantes unidos); si no, el endpoint
+ * histórico /publishers/{id}/product-feeds (NO verificado en la documentación
+ * pública actual; se conserva por compatibilidad).
+ */
 async function fetchFeeds(creds: AwinCreds): Promise<AwinFeed[]> {
+  if (creds.productFeedApiKey) {
+    const lista = await listarFeedsProductoAwin();
+    if (lista.ok) {
+      return lista.feeds
+        .filter((feed) => feed.unido)
+        .map((feed) => ({
+          id: feed.feedId || feed.anuncianteId || feed.nombre,
+          title: feed.nombre || feed.anunciante || 'Feed de producto',
+          url: feed.url,
+          active: true,
+          claveIncluida: true,
+          anuncianteId: feed.anuncianteId || undefined,
+          anunciante: feed.anunciante || undefined,
+        }));
+    }
+  }
+  return fetchFeedsPublisherApi(creds);
+}
+
+async function fetchFeedsPublisherApi(creds: AwinCreds): Promise<AwinFeed[]> {
   const response = await fetchWithTimeout(
     `${AWIN_API_BASE}/publishers/${encodeURIComponent(creds.publisherId)}/product-feeds`,
     { headers: { Authorization: `Bearer ${creds.apiToken}`, Accept: 'application/json' } },
@@ -317,7 +363,7 @@ async function loadFeedRows(
 
   // Cuando la URL del feed ya trae la clave embebida (modo Create-a-Feed
   // directo) no se añade el parámetro awin_product_feed_api_key de nuevo.
-  const feedUrl = applyApiKey ? appendFeedApiKey(feed.url, productFeedApiKey) : feed.url;
+  const feedUrl = applyApiKey && !feed.claveIncluida ? appendFeedApiKey(feed.url, productFeedApiKey) : feed.url;
   const response = await fetchWithTimeout(feedUrl, {}, 20000);
   if (!response.ok) {
     throw new ConnectorError('awin', `Feed «${feed.title}»: HTTP ${response.status}.`);
@@ -354,9 +400,13 @@ const FEED_ALIASES = {
   currency: ['currency', 'currency_iso', 'currency_code', 'aw_currency'],
   merchantName: ['merchant_name', 'advertiser_name', 'shop_name', 'store_name', 'programme_name'],
   merchantId: ['merchant_id', 'advertiser_id', 'aw_merchant_id', 'programme_id'],
-  brand: ['brand', 'product_brand', 'merchant_brand', 'manufacturer'],
-  category: ['category_name', 'category', 'primary_category', 'category_hierarchy', 'product_category', 'google_product_category', 'product_type'],
-  subCategory: ['sub_category_name', 'sub_category', 'subcategory', 'secondary_category', 'product_type'],
+  brand: ['brand_name', 'brand', 'product_brand', 'merchant_brand', 'manufacturer'],
+  /** Categoría del ANUNCIANTE (la más fiel al producto) antes que la taxonomía de Awin. */
+  category: [
+    'merchant_category', 'merchant_product_category_path', 'category_name', 'category', 'primary_category',
+    'category_hierarchy', 'product_category', 'google_product_category', 'google_product_category_name', 'product_type',
+  ],
+  subCategory: ['merchant_product_second_category', 'sub_category_name', 'sub_category', 'subcategory', 'secondary_category'],
   deliveryCost: ['delivery_cost', 'shipping_cost', 'postage', 'shipping'],
   deliveryTime: ['delivery_time', 'shipping_time', 'lead_time', 'delivery'],
   epc: ['epc'],
@@ -457,7 +507,7 @@ function pickFeedImages(row: FeedRow): { main: string; extra: string[] } {
  * Mapea una fila del feed de Awin a CanonicalAffiliateProduct.
  * Devuelve `null` cuando la fila no trae lo mínimo (título + enlace).
  */
-function mapFeedRow(row: FeedRow, feed: AwinFeed, syncedAt: string): CanonicalAffiliateProduct | null {
+function mapFeedRow(row: FeedRow, feed: AwinFeed, syncedAt: string, mercado: string = MERCADO_POR_DEFECTO): CanonicalAffiliateProduct | null {
   const title = pick(row, ...FEED_ALIASES.title);
   const affiliateUrl = pick(row, ...FEED_ALIASES.affiliateUrl);
   const directUrl = pick(row, ...FEED_ALIASES.directUrl) || affiliateUrl;
@@ -488,7 +538,9 @@ function mapFeedRow(row: FeedRow, feed: AwinFeed, syncedAt: string): CanonicalAf
     .split(/\s*[|>»/]\s*/)
     .map((part) => part.trim())
     .filter(Boolean);
-  const category = hierarchy[0] || 'Awin';
+  // Sin categoría declarada → neutra (nunca «Awin»); categoriaOrigen queda null
+  const categoriaOrigen = hierarchy.length ? hierarchy.join(' > ') : null;
+  const category = hierarchy[0] || AWIN_SIN_CATEGORIA;
   const subCategory = pick(row, ...FEED_ALIASES.subCategory)
     || (hierarchy.length > 1 ? hierarchy[hierarchy.length - 1] : undefined);
 
@@ -514,7 +566,7 @@ function mapFeedRow(row: FeedRow, feed: AwinFeed, syncedAt: string): CanonicalAf
     technicalSpecs['Estado'] = conditionEs[rawCondition.toLowerCase()] ?? rawCondition;
   }
 
-  const merchantName = pick(row, ...FEED_ALIASES.merchantName) || feed.title || 'Awin';
+  const merchantName = pick(row, ...FEED_ALIASES.merchantName) || feed.anunciante || feed.title || 'Awin';
   const feedMerchantId = /^\d+$/.test(feed.id) ? feed.id : undefined;
 
   return {
@@ -544,8 +596,19 @@ function mapFeedRow(row: FeedRow, feed: AwinFeed, syncedAt: string): CanonicalAf
     extraImages: images.extra,
     technicalSpecs,
     guarantee: pick(row, ...FEED_ALIASES.guarantee) || undefined,
+    mercado,
+    marketplaceOrigen: 'awin',
+    // El feed no declara países de envío: desconocido
+    envioAMercado: null,
+    anunciante: merchantName,
+    categoriaOrigen,
     syncedAt,
   };
+}
+
+/** Exportado para pruebas: mapea una fila ya normalizada. */
+export function mapearFilaAwin(row: Record<string, string>, mercado: string = MERCADO_POR_DEFECTO): CanonicalAffiliateProduct | null {
+  return mapFeedRow(row, { id: 'prueba', title: '', url: '', active: true }, new Date().toISOString(), mercado);
 }
 
 function matchesParams(product: CanonicalAffiliateProduct, params: UnifiedSearchParams): boolean {
@@ -564,57 +627,278 @@ function matchesParams(product: CanonicalAffiliateProduct, params: UnifiedSearch
   return true;
 }
 
-/* ---------------- Respaldo canónico (feed no disponible) ---------------- */
+/* ---------------- Programas unidos y lista de feeds (Publisher API) ---------------- */
 
-const FALLBACK_CATEGORIES = ['Tecnología', 'Audio & Sonido', 'Informática & Laptops', 'Hogar Inteligente', 'Gaming & Accesorios'];
+export interface ProgramaAwin {
+  id: string;
+  nombre: string;
+  pais: string | null;
+  region: string | null;
+  moneda: string | null;
+  sector: string | null;
+  estado: string | null;
+  estadoEnlace: string | null;
+  dominios: string[];
+  urlWeb: string | null;
+}
+
+export interface ResultadoProgramasAwin {
+  ok: boolean;
+  motivo: string;
+  programas: ProgramaAwin[];
+}
 
 /**
- * Datos de ejemplo válidos `CanonicalAffiliateProduct` para no dejar la tabla
- * de afiliados del panel sin filas cuando la API de feeds de Awin no responde.
- * Van marcados `estimated: true`: la UI los muestra como estimados y
- * `searchCatalogBatch` los excluye de la caché real.
+ * Programas (anunciantes) del publisher por relación (`joined` por defecto) y
+ * país opcional. Requiere Publisher ID + API Token: con sólo AWIN_FEED_URL
+ * devuelve `ok: false` con el motivo (no inventa programas).
+ * El token va en la cabecera Authorization (Bearer), nunca en la URL.
  */
-function fallbackCanonicalProducts(params: UnifiedSearchParams, publisherId: string): CanonicalAffiliateProduct[] {
-  const count = Math.min(Math.max(params.limit ?? 8, 1), 10);
-  const term = (params.query || params.category || 'producto').slice(0, 60);
-  const syncedAt = new Date().toISOString();
+export async function listarProgramasAwin(
+  opciones: { relacion?: 'joined' | 'pending' | 'suspended' | 'rejected' | 'notjoined'; pais?: string } = {},
+): Promise<ResultadoProgramasAwin> {
+  const creds = getMergedCredentialValues('awin');
+  const publisherId = String(creds.publisherId ?? '').trim();
+  const apiToken = String(creds.apiToken ?? '').trim();
+  if (!publisherId || !apiToken) {
+    return { ok: false, motivo: 'Faltan Publisher ID y API Token de Awin: sin ellos no se pueden listar los programas unidos.', programas: [] };
+  }
+  const url = new URL(`${AWIN_API_BASE}/publishers/${encodeURIComponent(publisherId)}/programmes`);
+  url.searchParams.set('relationship', opciones.relacion ?? 'joined');
+  if (opciones.pais) url.searchParams.set('countryCode', normalizarMercado(opciones.pais));
+  try {
+    const response = await fetchWithTimeout(url.toString(), {
+      headers: { Authorization: `Bearer ${apiToken}`, Accept: 'application/json' },
+    }, 12000);
+    if (!response.ok) {
+      const motivo = response.status === 401 || response.status === 403
+        ? `Awin rechazó el API Token (HTTP ${response.status}).`
+        : `Awin /programmes respondió HTTP ${response.status}.`;
+      return { ok: false, motivo, programas: [] };
+    }
+    const payload = (await response.json().catch(() => null)) as unknown;
+    const lista = Array.isArray(payload) ? payload : [];
+    const programas: ProgramaAwin[] = lista
+      .filter((p): p is Record<string, unknown> => Boolean(p) && typeof p === 'object')
+      .map((p) => {
+        const region = (p.primaryRegion ?? {}) as { name?: unknown; countryCode?: unknown };
+        const dominios = Array.isArray(p.validDomains)
+          ? (p.validDomains as Array<{ domain?: unknown }>).map((d) => firstString(d?.domain)).filter(Boolean)
+          : [];
+        return {
+          id: firstString(p.id),
+          nombre: firstString(p.name),
+          pais: firstString(region.countryCode).toUpperCase() || null,
+          region: firstString(region.name) || null,
+          moneda: firstString(p.currencyCode).toUpperCase() || null,
+          sector: firstString(p.primarySector) || null,
+          estado: firstString(p.status) || null,
+          estadoEnlace: firstString(p.linkStatus) || null,
+          dominios,
+          urlWeb: firstString(p.displayUrl) || null,
+        };
+      })
+      .filter((p) => p.id && p.nombre);
+    return { ok: true, motivo: `${programas.length} programas (${opciones.relacion ?? 'joined'}).`, programas };
+  } catch (error) {
+    return { ok: false, motivo: `No se pudo contactar con la Publisher API de Awin: ${sinSecretos(error instanceof Error ? error.message : error)}`, programas: [] };
+  }
+}
 
-  return Array.from({ length: count }, (_, index) => {
-    const price = Math.round((24.99 + index * 12.5 + term.length * 0.8) * 100) / 100;
-    const originalPrice = Math.round(price * 1.2 * 100) / 100;
-    const discountPercentage = Math.round(((originalPrice - price) / originalPrice) * 10000) / 100;
-    const commissionRate = 5;
-    const affiliateUrl = `${AWIN_FALLBACK_URL}?publisherId=${encodeURIComponent(publisherId)}`;
+export interface FeedProductoAwin {
+  anuncianteId: string;
+  anunciante: string;
+  region: string;
+  membresia: string;
+  /** Membresía activa/unida según la lista de feeds. */
+  unido: boolean;
+  feedId: string;
+  nombre: string;
+  idioma: string;
+  vertical: string;
+  productos: number | null;
+  ultimaImportacion: string;
+  /** URL de descarga (lleva la clave): SOLO uso interno en servidor. */
+  url: string;
+}
 
-    return {
-      network: 'awin',
-      externalId: `awin-fallback-${syncedAt}-${index}`,
-      affiliateUrl,
-      directUrl: AWIN_FALLBACK_URL,
-      title: `${term.charAt(0).toUpperCase()}${term.slice(1)} — referencia destacada ${index + 1} (Awin)`,
-      description: `Resultado de respaldo mientras el feed de Awin no está disponible. Sincroniza los product-feeds de la Publisher API para datos reales de «${term}».`,
-      price,
-      originalPrice,
-      currency: 'EUR',
-      discountPercentage,
-      inStock: true,
-      commissionRate,
-      estimatedCommission: Math.round(price * (commissionRate / 100) * 100) / 100,
-      category: params.category || FALLBACK_CATEGORIES[index % FALLBACK_CATEGORIES.length],
-      merchantName: 'Awin',
-      rating: Math.round((3.7 + (index % 13) / 10) * 10) / 10,
-      reviewCount: 60 + index * 64,
-      sales: 40 + ((index * 9) % 60),
-      mainImage: FALLBACK_IMAGE,
-      extraImages: [],
-      technicalSpecs: {
-        'Días de envío': '5',
-        'Aviso': 'Respaldo automático: feed de Awin no disponible.',
-      },
-      estimated: true,
-      syncedAt,
-    } satisfies CanonicalAffiliateProduct;
-  });
+/**
+ * Lista de feeds de producto del publisher (productdata.awin.com). Requiere
+ * la «Product Feed API Key» (distinta del token de la Publisher API).
+ * Las columnas se leen por alias normalizados (minúsculas, `_`).
+ */
+export async function listarFeedsProductoAwin(): Promise<{ ok: boolean; motivo: string; feeds: FeedProductoAwin[] }> {
+  const creds = getMergedCredentialValues('awin');
+  const clave = String(creds.productFeedApiKey ?? '').trim();
+  if (!clave) {
+    return { ok: false, motivo: 'Falta la Product Feed API Key de Awin (AWIN_PRODUCT_FEED_API_KEY).', feeds: [] };
+  }
+  try {
+    const response = await fetchWithTimeout(`${AWIN_PRODUCTDATA_BASE}/datafeed/list/apikey/${encodeURIComponent(clave)}`, {}, 15000);
+    if (!response.ok) {
+      return { ok: false, motivo: `La lista de feeds de Awin respondió HTTP ${response.status}.`, feeds: [] };
+    }
+    const filas = parseFeedText(await readFeedText(response, 2 * 1024 * 1024));
+    const feeds = filas
+      .map((fila): FeedProductoAwin => {
+        const membresia = pick(fila, 'membership_status', 'status', 'membership');
+        const productos = toNumber(pick(fila, 'no_of_products', 'number_of_products', 'products', 'product_count'));
+        return {
+          anuncianteId: pick(fila, 'advertiser_id', 'merchant_id'),
+          anunciante: pick(fila, 'advertiser_name', 'merchant_name'),
+          region: pick(fila, 'primary_region', 'region'),
+          membresia,
+          unido: /active|joined/i.test(membresia) && !/not|inactive/i.test(membresia),
+          feedId: pick(fila, 'feed_id', 'id'),
+          nombre: pick(fila, 'feed_name', 'name'),
+          idioma: pick(fila, 'language'),
+          vertical: pick(fila, 'vertical'),
+          productos: productos ?? null,
+          ultimaImportacion: pick(fila, 'last_imported', 'last_updated'),
+          url: pick(fila, 'url', 'download_url', 'feed_url'),
+        };
+      })
+      .filter((feed) => /^https?:\/\//i.test(feed.url));
+    return { ok: true, motivo: `${feeds.length} feeds (${feeds.filter((f) => f.unido).length} de anunciantes unidos).`, feeds };
+  } catch (error) {
+    return { ok: false, motivo: `No se pudo descargar la lista de feeds de Awin: ${sinSecretos(error instanceof Error ? error.message : error)}`, feeds: [] };
+  }
+}
+
+/* ---------------- Diagnóstico de cobertura del feed (panel) ---------------- */
+
+export interface DiagnosticoAnuncianteAwin {
+  id: string | null;
+  nombre: string;
+  productos: number;
+  sinCategoria: number;
+  categorias: Array<{ nombre: string; productos: number }>;
+  monedas: string[];
+}
+
+export interface DiagnosticoFeedAwin {
+  ok: boolean;
+  origen: 'feed_directo' | 'lista_feeds' | 'publisher_api' | 'sin_configurar';
+  feeds: number;
+  filas: number;
+  productosValidos: number;
+  filasDescartadas: number;
+  columnas: string[];
+  columnasCategoria: string[];
+  sinCategoria: number;
+  anunciantes: DiagnosticoAnuncianteAwin[];
+  avisos: string[];
+  generadoEn: string;
+}
+
+const MAX_CATEGORIAS_POR_ANUNCIANTE = 25;
+
+/**
+ * Diagnóstico PURO de un conjunto de filas de feed (sin red). Explica qué
+ * anunciantes y categorías cubre el feed y por qué faltan categorías.
+ */
+export function diagnosticarFilasAwin(rows: Array<Record<string, string>>, feeds = 1): Omit<DiagnosticoFeedAwin, 'origen' | 'ok'> {
+  const columnas = [...new Set(rows.flatMap((row) => Object.keys(row)))].sort();
+  const columnasCategoria = FEED_ALIASES.category.filter((c) => columnas.includes(c));
+  const porAnunciante = new Map<string, { id: string | null; nombre: string; productos: number; sinCategoria: number; categorias: Map<string, number>; monedas: Set<string> }>();
+  let validos = 0;
+  let sinCategoria = 0;
+  for (const row of rows) {
+    const producto = mapearFilaAwin(row);
+    if (!producto) continue;
+    validos += 1;
+    const nombre = producto.anunciante || 'Anunciante sin nombre';
+    const clave = producto.merchantId || nombre;
+    let entrada = porAnunciante.get(clave);
+    if (!entrada) {
+      entrada = { id: producto.merchantId ?? null, nombre, productos: 0, sinCategoria: 0, categorias: new Map(), monedas: new Set() };
+      porAnunciante.set(clave, entrada);
+    }
+    entrada.productos += 1;
+    entrada.monedas.add(producto.currency);
+    if (producto.categoriaOrigen) {
+      entrada.categorias.set(producto.categoriaOrigen, (entrada.categorias.get(producto.categoriaOrigen) ?? 0) + 1);
+    } else {
+      entrada.sinCategoria += 1;
+      sinCategoria += 1;
+    }
+  }
+  const anunciantes = [...porAnunciante.values()]
+    .sort((a, b) => b.productos - a.productos)
+    .map((a) => ({
+      id: a.id,
+      nombre: a.nombre,
+      productos: a.productos,
+      sinCategoria: a.sinCategoria,
+      categorias: [...a.categorias.entries()]
+        .sort((x, y) => y[1] - x[1])
+        .slice(0, MAX_CATEGORIAS_POR_ANUNCIANTE)
+        .map(([nombreCat, productos]) => ({ nombre: nombreCat, productos })),
+      monedas: [...a.monedas],
+    }));
+
+  const avisos: string[] = [];
+  if (!rows.length) avisos.push('El feed no tiene filas: revisa que la URL de Create-a-Feed siga activa.');
+  if (rows.length && !columnasCategoria.length) {
+    avisos.push('El feed no incluye ninguna columna de categoría (merchant_category / category_name): añádelas en Create-a-Feed para clasificar sin adivinar.');
+  }
+  for (const a of anunciantes) {
+    if (a.sinCategoria === a.productos && a.productos > 0) {
+      avisos.push(`«${a.nombre}»: ${a.productos} productos sin categoría de origen (se clasificarán sólo por título).`);
+    }
+  }
+  if (anunciantes.length && anunciantes.length < 5) {
+    avisos.push(`El feed sólo cubre ${anunciantes.length} anunciante(s). Para ampliar la cobertura hay que unirse a más programas en Awin y añadirlos al feed.`);
+  }
+  return {
+    feeds,
+    filas: rows.length,
+    productosValidos: validos,
+    filasDescartadas: rows.length - validos,
+    columnas,
+    columnasCategoria,
+    sinCategoria,
+    anunciantes,
+    avisos,
+    generadoEn: new Date().toISOString(),
+  };
+}
+
+/**
+ * Diagnóstico de cobertura con las credenciales actuales (AWIN_FEED_URL o
+ * lista de feeds). Descarga (con caché de 15 min) y NO escribe nada. Nunca
+ * incluye URLs ni claves en la respuesta.
+ */
+export async function diagnosticarFeedAwin(): Promise<DiagnosticoFeedAwin> {
+  const creds = resolveCreds();
+  const vacio = diagnosticarFilasAwin([], 0);
+  if (!creds) {
+    return { ...vacio, ok: false, origen: 'sin_configurar', avisos: ['Awin no está configurado (ni AWIN_FEED_URL ni Publisher ID + API Token).'] };
+  }
+  let feeds: AwinFeed[];
+  let origen: DiagnosticoFeedAwin['origen'];
+  try {
+    if (creds.feedUrl) {
+      feeds = [{ id: 'direct-feed', title: 'Feed directo (Create-a-Feed)', url: creds.feedUrl, active: true, claveIncluida: true }];
+      origen = 'feed_directo';
+    } else {
+      feeds = await fetchFeeds(creds);
+      origen = creds.productFeedApiKey ? 'lista_feeds' : 'publisher_api';
+    }
+  } catch (error) {
+    return { ...vacio, ok: false, origen: creds.productFeedApiKey ? 'lista_feeds' : 'publisher_api', avisos: [sinSecretos(error instanceof Error ? error.message : error)] };
+  }
+  const filas: FeedRow[] = [];
+  const avisos: string[] = [];
+  for (const feed of feeds) {
+    try {
+      filas.push(...(await loadFeedRows(feed, creds.productFeedApiKey, !creds.feedUrl)));
+    } catch (error) {
+      avisos.push(sinSecretos(error instanceof Error ? error.message : error));
+    }
+  }
+  const diag = diagnosticarFilasAwin(filas, feeds.length);
+  return { ...diag, ok: filas.length > 0, origen, avisos: [...avisos, ...diag.avisos] };
 }
 
 /* ---------------- Conector ---------------- */
@@ -641,11 +925,11 @@ export class AwinConnector implements NetworkConnector {
           return { ok: true, message };
         }
         const detail = await response.text().catch(() => '');
-        const message = `El feed directo respondió HTTP ${response.status}: ${detail.slice(0, 150)}`;
+        const message = `El feed directo respondió HTTP ${response.status}: ${sinSecretos(detail.slice(0, 150))}`;
         setNetworkStatus(this.networkId, 'error', message);
         return { ok: false, message };
       } catch (err) {
-        const message = `No se pudo acceder al feed directo de Awin: ${err instanceof Error ? err.message : String(err)}`;
+        const message = `No se pudo acceder al feed directo de Awin: ${sinSecretos(err instanceof Error ? err.message : String(err))}`;
         setNetworkStatus(this.networkId, 'error', message);
         return { ok: false, message };
       }
@@ -738,7 +1022,9 @@ export class AwinConnector implements NetworkConnector {
    */
   async searchCanonical(params: UnifiedSearchParams): Promise<CanonicalAffiliateProduct[]> {
     const creds = resolveCreds();
+    const mercado = normalizarMercado(params.mercado ?? MERCADO_POR_DEFECTO);
     if (!creds) {
+      registrarEstado(this.networkId, 'sin_configurar', 'Faltan Publisher ID + API Token o AWIN_FEED_URL.', { mercado });
       throw new ConnectorError(this.networkId, 'Awin no está conectado. Añade sus credenciales primero.');
     }
 
@@ -758,16 +1044,22 @@ export class AwinConnector implements NetworkConnector {
           title: 'Feed directo (Create-a-Feed)',
           url: creds.feedUrl,
           active: true,
+          claveIncluida: true,
         },
       ];
     } else {
       try {
         feeds = await fetchFeeds(creds);
       } catch (error) {
-        console.warn('[AwinConnector] product-feeds no disponible:', error instanceof Error ? error.message : error);
-        return fallbackCanonicalProducts(params, creds.publisherId);
+        const motivo = error instanceof Error ? error.message : 'product-feeds no disponible';
+        console.warn('[AwinConnector] product-feeds no disponible:', sinSecretos(motivo));
+        registrarEstado(this.networkId, 'error', motivo, { mercado });
+        return [];
       }
-      if (!feeds.length) return fallbackCanonicalProducts(params, creds.publisherId);
+      if (!feeds.length) {
+        registrarEstado(this.networkId, 'sin_resultados', 'Awin no devolvió feeds de anunciantes unidos.', { mercado });
+        return [];
+      }
     }
 
     // Anunciantes activos primero; como mucho 3 feeds por búsqueda
@@ -783,13 +1075,14 @@ export class AwinConnector implements NetworkConnector {
         // Si es feed directo, la URL ya trae la clave: no se añade de nuevo.
         rows = await loadFeedRows(feed, creds.productFeedApiKey, !creds.feedUrl);
       } catch (error) {
-        console.warn('[AwinConnector] Feed no descargado:', error instanceof Error ? error.message : error);
+        console.warn('[AwinConnector] Feed no descargado:', sinSecretos(error instanceof Error ? error.message : error));
+        registrarEstado(this.networkId, 'error', error instanceof Error ? error.message : 'Feed no descargado', { mercado });
         continue;
       }
 
       for (const row of rows) {
         if (matched.length >= limit) break;
-        const product = mapFeedRow(row, feed, syncedAt);
+        const product = mapFeedRow(row, feed, syncedAt, mercado);
         if (!product || seen.has(product.externalId)) continue;
         if (!matchesParams(product, params)) continue;
         seen.add(product.externalId);
@@ -799,6 +1092,9 @@ export class AwinConnector implements NetworkConnector {
 
     if (matched.length === 0) {
       console.warn('[AwinConnector] No se obtuvieron productos reales del/los feed(s). Revisa que AWIN_FEED_URL apunte a un feed de productos válido.');
+      registrarEstado(this.networkId, 'sin_resultados', 'Los feeds no tienen productos que coincidan con la búsqueda.', { mercado, total: 0 });
+    } else {
+      registrarEstado(this.networkId, 'ok', `${matched.length} productos de feeds de Awin.`, { mercado, total: matched.length });
     }
 
     return matched;
@@ -812,13 +1108,13 @@ export class AwinConnector implements NetworkConnector {
     try {
       // Delega en la ruta canónica (mismo mapeo que usa el pipeline de catálogo)
       const canonical = await this.searchCanonical(params);
-      // Sin resultados reales → muestra estimada para no dejar la UI vacía
-      if (!canonical.length) return sampleProducts(this.networkId, params, 23);
+      // Sin resultados reales → vacío; muestra sólo si la UI la pide (muestrasUI)
+      if (!canonical.length) return params.muestrasUI ? sampleProducts(this.networkId, params, 23) : [];
       return canonical.map(canonicalToUnified);
     } catch (error) {
       if (error instanceof ConnectorError) throw error;
-      console.error('[AwinConnector] Error en búsqueda:', error);
-      return sampleProducts(this.networkId, params, 23);
+      console.error('[AwinConnector] Error en búsqueda:', sinSecretos(error instanceof Error ? error.message : error));
+      return params.muestrasUI ? sampleProducts(this.networkId, params, 23) : [];
     }
   }
 }

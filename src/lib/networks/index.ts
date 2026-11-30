@@ -19,6 +19,8 @@ import { AwinConnector } from './connectors/awin';
 import { EbayConnector } from './connectors/ebay';
 import { AliExpressConnector } from './connectors/aliexpress';
 import { GenericConnector } from './connectors/generic';
+import { CjConnector } from './connectors/cj';
+import { AdmitadConnector } from './connectors/admitad';
 import type {
   NetworkSearchResult,
   NetworkView,
@@ -27,13 +29,18 @@ import type {
   UnifiedSearchResponse,
 } from './types';
 
-/** Mapa de conectores reales; el resto usa el conector genérico de arranque. */
+/** Mapa de conectores reales; el resto usa el conector genérico (sin productos). */
 const CONNECTORS: Record<string, NetworkConnector> = {
   amazon: new AmazonConnector(),
   awin: new AwinConnector(),
   ebay: new EbayConnector(),
   aliexpress: new AliExpressConnector(),
+  cj: new CjConnector(),
+  admitad: new AdmitadConnector(),
 };
+
+export { buscarConEstado, listarEstados, obtenerEstado } from './estado';
+export { resumenMercados } from './mercados';
 
 export function getConnector(networkId: string): NetworkConnector | null {
   if (!getAllNetworks().some((network) => network.id === networkId)) return null;
@@ -97,7 +104,10 @@ export async function unifiedSearch(params: UnifiedSearchParams): Promise<Unifie
     };
   });
 
-  const merged = byNetwork.flatMap((entry) => entry.products);
+  // Las filas de muestra (estimated) sólo pasan si la UI las pide (muestrasUI)
+  const merged = byNetwork
+    .flatMap((entry) => entry.products)
+    .filter((product) => params.muestrasUI === true || !product.estimated);
   const filtered = merged.filter((product) => matchesFilters(product, params));
   const sorted = sortResults(filtered, params.sortBy);
   const limited = params.limit ? sorted.slice(0, params.limit) : sorted;

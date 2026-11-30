@@ -11,16 +11,27 @@
  * CustomerReviews). Si faltan credenciales o la llamada falla, search()
  * sigue devolviendo la muestra estimada de siempre (UI intacta).
  *
- * Modo fallback anti-503: si PA-API responde 503 o una página HTML de
- * bloqueo, search() y searchCanonical() no lanzan excepción: registran el
- * aviso controlado y devuelven datos de respaldo marcados `estimated: true`
- * (nunca se ingieren en el catálogo real, filtra searchCatalogBatch).
+ * Bloqueo anti-503: si PA-API responde 503 o una página HTML de bloqueo,
+ * searchCanonical() devuelve `[]` y deja el estado `bloqueado` en
+ * networks/estado.ts (antes devolvía filas de respaldo `estimated: true`,
+ * que build-catalog podía ingerir porque llama a searchCanonical directamente).
+ * search() sólo devuelve muestras si la UI lo pide (`muestrasUI: true`).
+ *
+ * MERCADO: Treidilor opera EXCLUSIVAMENTE Amazon.es (host
+ * webservices.amazon.es, región eu-west-1, Marketplace www.amazon.es; el
+ * scraper de lib/scraperMarket.ts usa tld `es`). Cualquier otro
+ * `params.mercado` devuelve `[]` con estado `mercado_no_soportado`: cada
+ * tienda de Amazon exige su propia cuenta de Afiliados/PA-API y revisar sus
+ * condiciones antes de habilitarla (ver lib/networks/mercados.ts). No se
+ * amplía el scraping a otros países.
  * ==============================================================================
  */
 
 import { createHash, createHmac } from 'node:crypto';
 import { ConnectorError, canonicalToUnified, fetchWithTimeout, sampleProducts, type NetworkConnector } from './base';
 import { getCredentialValues, setNetworkStatus } from '../credentials';
+import { MERCADO_POR_DEFECTO, mercadoAmazon, normalizarMercado } from '../mercados';
+import { registrarEstado } from '../estado';
 import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../types';
 import {
   AMAZON_RESOURCES,
@@ -188,67 +199,6 @@ export class AmazonBlockedError extends ConnectorError {
   }
 }
 
-/* ---------------- Respuesta de respaldo (fallback canónico) ---------------- */
-
-const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?q=80&w=800&auto=format&fit=crop';
-const FALLBACK_CATEGORIES = [
-  'Tecnología',
-  'Informática & Laptops',
-  'Audio & Sonido',
-  'Hogar Inteligente',
-  'Gaming & Accesorios',
-];
-
-/**
- * Datos de ejemplo válidos `CanonicalAffiliateProduct` para no dejar la tabla
- * de afiliados del panel sin filas ni con celdas vacías cuando PA-API
- * bloquea la IP. Van marcados `estimated: true`: la UI los muestra como
- * estimados y `searchCatalogBatch` los excluye de la caché real.
- */
-function fallbackCanonicalProducts(params: UnifiedSearchParams, creds: AmazonCreds | null): CanonicalAffiliateProduct[] {
-  const count = Math.min(Math.max(params.limit ?? 8, 1), 10);
-  const term = (params.query || params.category || 'producto').slice(0, 60);
-  const syncedAt = new Date().toISOString();
-  const tag = creds?.trackingId ?? '';
-
-  return Array.from({ length: count }, (_, index) => {
-    const price = Math.round((29.99 + index * 13.5 + term.length * 0.9) * 100) / 100;
-    const originalPrice = Math.round(price * 1.15 * 100) / 100;
-    const discountPercentage = Math.round(((originalPrice - price) / originalPrice) * 10000) / 100;
-    const commissionRate = 4;
-    const searchUrl = `https://www.amazon.es/s?k=${encodeURIComponent(term)}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`;
-
-    return {
-      network: 'amazon',
-      externalId: `amazon-fallback-${syncedAt}-${index}`,
-      affiliateUrl: searchUrl,
-      directUrl: searchUrl,
-      title: `${term.charAt(0).toUpperCase()}${term.slice(1)} — referencia destacada ${index + 1} (Amazon)`,
-      description: `Resultado de respaldo mientras PA-API está bloqueado (HTTP 503). Consulta la API oficial de Amazon para datos reales de «${term}».`,
-      price,
-      originalPrice,
-      currency: 'EUR',
-      discountPercentage,
-      inStock: true,
-      commissionRate,
-      estimatedCommission: Math.round(price * (commissionRate / 100) * 100) / 100,
-      category: params.category || FALLBACK_CATEGORIES[index % FALLBACK_CATEGORIES.length],
-      merchantName: 'Amazon.es',
-      rating: Math.round((3.8 + (index % 12) / 10) * 10) / 10,
-      reviewCount: 120 + index * 87,
-      sales: 50 + ((index * 7) % 50),
-      mainImage: FALLBACK_IMAGE,
-      extraImages: [],
-      technicalSpecs: {
-        'Días de envío': '3',
-        'Aviso': 'Respaldo automático: PA-API bloqueado (503).',
-      },
-      estimated: true,
-      syncedAt,
-    } satisfies CanonicalAffiliateProduct;
-  });
-}
-
 /* ---------------- Petición SearchItems ---------------- */
 
 function buildRequestBody(params: UnifiedSearchParams, partnerTag: string): AmazonSearchItemsRequest {
@@ -391,8 +341,21 @@ export class AmazonConnector implements NetworkConnector {
 
   /** Búsqueda/sincronización al contrato canónico (pipeline). */
   async searchCanonical(params: UnifiedSearchParams): Promise<CanonicalAffiliateProduct[]> {
+    const pais = normalizarMercado(params.mercado ?? MERCADO_POR_DEFECTO);
+    const tienda = mercadoAmazon(pais);
+    if (!tienda?.habilitado) {
+      registrarEstado(
+        this.networkId,
+        'mercado_no_soportado',
+        `Amazon sólo está habilitado para Amazon.es. ${tienda ? tienda.marketplace : `El país ${pais}`} requiere cuenta de Afiliados propia y revisión de condiciones antes de activarse.`,
+        { mercado: pais },
+      );
+      return [];
+    }
+
     const creds = resolveCreds();
     if (!creds) {
+      registrarEstado(this.networkId, 'sin_configurar', 'Faltan Access Key, Secret Key o Tracking ID de PA-API.', { mercado: pais });
       throw new ConnectorError(this.networkId, 'Amazon no está conectado. Añade sus credenciales primero.');
     }
 
@@ -400,32 +363,46 @@ export class AmazonConnector implements NetworkConnector {
     try {
       items = await searchItemsRaw(params, creds);
     } catch (error) {
-      // IP bloqueada / PA-API caído: no interrumpir el panel → respaldo canónico
+      // IP bloqueada / PA-API caído: lista vacía + estado (nunca filas de respaldo)
       if (error instanceof AmazonBlockedError) {
-        console.warn('[Amazon Connector] IP bloqueada o servicio no disponible (503). Activando modo de respaldo seguro.');
-        return fallbackCanonicalProducts(params, creds);
+        console.warn('[Amazon Connector] PA-API bloqueado o no disponible (503): sin productos.');
+        registrarEstado(this.networkId, 'bloqueado', error.message, { mercado: pais });
+        return [];
       }
+      registrarEstado(this.networkId, 'error', error instanceof Error ? error.message : 'Error de PA-API.', { mercado: pais });
       throw error;
     }
 
     const adapter = new AmazonProductAdapter(creds.trackingId);
-    return adapter.adapt(items);
+    const productos = adapter.adapt(items).map((producto) => ({
+      ...producto,
+      mercado: pais,
+      marketplaceOrigen: tienda.marketplace,
+      // PA-API no garantiza el envío de vendedores externos: desconocido
+      envioAMercado: producto.envioAMercado ?? null,
+    }));
+    registrarEstado(this.networkId, productos.length ? 'ok' : 'sin_resultados', `${productos.length} productos de ${tienda.marketplace}.`, { mercado: pais, total: productos.length });
+    return productos;
   }
 
   async search(params: UnifiedSearchParams): Promise<UnifiedProduct[]> {
     const creds = resolveCreds();
-    // Sin credenciales: muestra estimada (comportamiento histórico de la UI)
-    if (!creds) return sampleProducts(this.networkId, params, 11);
+    // Muestras SOLO si la UI las pide explícitamente (muestrasUI); si no, vacío.
+    const muestra = (): UnifiedProduct[] => (params.muestrasUI ? sampleProducts(this.networkId, params, 11) : []);
+    if (!creds) {
+      registrarEstado(this.networkId, 'sin_configurar', 'Faltan Access Key, Secret Key o Tracking ID de PA-API.', { mercado: params.mercado });
+      return muestra();
+    }
 
     try {
       const canonical = await this.searchCanonical(params);
-      if (!canonical.length) return sampleProducts(this.networkId, params, 11);
+      if (!canonical.length) return muestra();
       return canonical.map(canonicalToUnified);
     } catch (error) {
       if (error instanceof ConnectorError) {
         // PA-API rechazado (sin suscripción válida, etc.): no romper la UI
-        console.warn('[AmazonConnector] PA-API no disponible, usando muestra estimada:', error.message);
-        return sampleProducts(this.networkId, params, 11);
+        console.warn('[AmazonConnector] PA-API no disponible:', error.message);
+        return muestra();
       }
       throw error;
     }

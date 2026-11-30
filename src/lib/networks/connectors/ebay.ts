@@ -6,7 +6,19 @@
  *
  * Flujo OAuth client-credentials implementado en validate(): intercambia
  * Client ID/Secret por un token de aplicación.
- * Búsqueda Browse API (/item_summary/search) con headers correctos para España.
+ * Búsqueda Browse API (/item_summary/search) por MERCADO (país del comprador):
+ *   - `X-EBAY-C-MARKETPLACE-ID` con el id oficial (`EBAY_ES`, `EBAY_DE`…). El
+ *     valor histórico `EBAY-ES` (con guion) NO es un id válido de la Browse API
+ *     y eBay cae al marketplace por defecto (EBAY_US): probable causa de los
+ *     resultados foráneos (eBay.de) que aparecían en la caché.
+ *     https://developer.ebay.com/api-docs/buy/ref-marketplace-supported.html
+ *   - filtro `deliveryCountry:<país>`: sólo anuncios que envían al comprador;
+ *     `itemLocationCountry:<país>` opcional (params.paisOrigen).
+ *     https://developer.ebay.com/api-docs/buy/ref-buy-browse-filters.html
+ *   - `X-EBAY-C-ENDUSERCTX`: contextualLocation codificado + affiliateCampaignId
+ *     (eBay devuelve entonces `itemAffiliateWebUrl` con el tracking EPN).
+ * Cada producto conserva mercado, marketplace de origen, país del artículo,
+ * moneda y vendedor. Sin mercado → ES (comportamiento por defecto).
  * Usa EbayProductAdapter para normalizar la respuesta al contrato canónico
  * (CanonicalAffiliateProduct → UnifiedProduct vía canonicalToUnified).
  * ==============================================================================
@@ -14,11 +26,38 @@
 
 import { ConnectorError, canonicalToUnified, fetchWithTimeout, sampleProducts, type NetworkConnector } from './base';
 import { getCredentialValues, setNetworkStatus } from '../credentials';
+import { MERCADO_POR_DEFECTO, mercadoEbay, normalizarMercado, type MercadoEbay } from '../mercados';
+import { registrarEstado } from '../estado';
 import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../types';
 import { EbayProductAdapter, type EbayItemSummary, type EbaySearchResponse } from './adapters/ebayProductAdapter';
 
 const EBAY_OAUTH_URL = 'https://api.ebay.com/identity/v1/oauth2/token';
 const EBAY_BROWSE_SEARCH_URL = 'https://api.ebay.com/buy/browse/v1/item_summary/search';
+
+/**
+ * Cabeceras oficiales de la Browse API para un mercado. Exportada para pruebas.
+ * `X-EBAY-C-ENDUSERCTX` admite varios pares separados por coma; el valor de
+ * contextualLocation va codificado (`country%3DES`), como en la documentación.
+ */
+export function cabecerasEbay(token: string, mercado: MercadoEbay, campaignId?: string): Record<string, string> {
+  const contexto = [`contextualLocation=${encodeURIComponent(`country=${mercado.pais}`)}`];
+  if (campaignId) contexto.push(`affiliateCampaignId=${campaignId}`);
+  return {
+    Authorization: `Bearer ${token}`,
+    'Content-Language': mercado.idioma,
+    'Accept-Language': mercado.idioma,
+    'X-EBAY-C-MARKETPLACE-ID': mercado.marketplaceId,
+    'X-EBAY-C-ENDUSERCTX': contexto.join(','),
+  };
+}
+
+/** Filtros Browse API del mercado (deliveryCountry siempre; itemLocationCountry y FIXED_PRICE opcionales). */
+export function filtrosEbay(params: UnifiedSearchParams, mercado: MercadoEbay): string {
+  const filtros = [`deliveryCountry:${mercado.pais}`];
+  if (params.paisOrigen) filtros.push(`itemLocationCountry:${normalizarMercado(params.paisOrigen)}`);
+  if (params.inStockOnly) filtros.push('buyingOptions:{FIXED_PRICE}');
+  return filtros.join(',');
+}
 
 export class EbayConnector implements NetworkConnector {
   readonly networkId = 'ebay';
@@ -92,7 +131,7 @@ export class EbayConnector implements NetworkConnector {
    * Precio y disponibilidad actuales de UN artículo (Browse API `getItem` / `get_item_by_legacy_id`). Lo usa el servicio de actualización de
    * ofertas (opt-in con OFFER_REFRESH_EXTRA_SOURCES). Devuelve null si eBay no encuentra el artículo.
    */
-  async getItemSnapshot(itemId: string): Promise<{ price?: number; currency?: string; inStock?: boolean | null; shippingCost?: number | null; title?: string } | null> {
+  async getItemSnapshot(itemId: string, pais: string = MERCADO_POR_DEFECTO): Promise<{ price?: number; currency?: string; inStock?: boolean | null; shippingCost?: number | null; title?: string } | null> {
     const token = await this.getAccessToken();
     const restful = /^v1\|\d+\|\d+$/.test(itemId);
     const url = restful
@@ -100,7 +139,7 @@ export class EbayConnector implements NetworkConnector {
       : `https://api.ebay.com/buy/browse/v1/item/get_item_by_legacy_id?legacy_item_id=${encodeURIComponent(itemId)}`;
     const response = await fetchWithTimeout(
       url,
-      { headers: { Authorization: `Bearer ${token}`, 'Content-Language': 'es-ES', 'X-EBAY-C-MARKETPLACE-ID': 'EBAY-ES', 'X-EBAY-C-ENDUSERCTX': 'contextualLocation=country=ES' } },
+      { headers: cabecerasEbay(token, mercadoEbay(pais) ?? mercadoEbay(MERCADO_POR_DEFECTO)!) },
       15000,
     );
     if (response.status === 404) return null;
@@ -127,7 +166,7 @@ export class EbayConnector implements NetworkConnector {
   }
 
   /** Consulta la Browse API y devuelve los itemSummaries crudos de eBay. */
-  private async fetchItemSummaries(params: UnifiedSearchParams): Promise<EbayItemSummary[]> {
+  private async fetchItemSummaries(params: UnifiedSearchParams, mercado: MercadoEbay): Promise<EbayItemSummary[]> {
     const creds = getCredentialValues(this.networkId);
     if (!creds) {
       throw new ConnectorError(this.networkId, 'eBay Partner Network no está conectado. Añade sus credenciales primero.');
@@ -142,10 +181,8 @@ export class EbayConnector implements NetworkConnector {
     if (params.category) url.searchParams.set('category_ids', params.category);
     url.searchParams.set('limit', String(limit));
 
-    // Filtros - solo los soportados por eBay Browse API
-    if (params.inStockOnly) {
-      url.searchParams.set('filter', 'buyingOptions:{FIXED_PRICE}');
-    }
+    // Filtros oficiales: envío al país del comprador (+ origen / precio fijo)
+    url.searchParams.set('filter', filtrosEbay(params, mercado));
 
     // Ordenación
     if (params.sortBy === 'price_asc') {
@@ -162,19 +199,10 @@ export class EbayConnector implements NetworkConnector {
       url.searchParams.set('offset', String((params.page - 1) * limit));
     }
 
-    // Headers correctos para marketplace España
+    // Cabeceras oficiales del marketplace del mercado pedido
     const response = await fetchWithTimeout(
       url.toString(),
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Language': 'es-ES',
-          // Marketplace ID correcto para España (formato con guion)
-          'X-EBAY-C-MARKETPLACE-ID': 'EBAY-ES',
-          // Contexto de usuario final para resultados localizados en España
-          'X-EBAY-C-ENDUSERCTX': 'contextualLocation=country=ES',
-        },
-      },
+      { headers: cabecerasEbay(token, mercado, creds.campaignId) },
       15000,
     );
 
@@ -192,17 +220,16 @@ export class EbayConnector implements NetworkConnector {
       // Delega en la ruta canónica (mismo mapeo que usa el pipeline de catálogo)
       const canonical = await this.searchCanonical(params);
 
-      // Si no hay resultados reales, devolver productos de muestra (estimated: true)
+      // Sin resultados reales → vacío. Muestra SOLO si la UI la pide (muestrasUI).
       if (canonical.length === 0) {
-        return sampleProducts(this.networkId, params, 37);
+        return params.muestrasUI ? sampleProducts(this.networkId, params, 37) : [];
       }
 
       return canonical.map(canonicalToUnified);
     } catch (error) {
       if (error instanceof ConnectorError) throw error;
-      console.error('[EbayConnector] Error en búsqueda:', error);
-      // Fallback a productos de muestra en caso de error inesperado
-      return sampleProducts(this.networkId, params, 37);
+      console.error('[EbayConnector] Error en búsqueda:', error instanceof Error ? error.message : 'error');
+      return params.muestrasUI ? sampleProducts(this.networkId, params, 37) : [];
     }
   }
 
@@ -218,10 +245,53 @@ export class EbayConnector implements NetworkConnector {
    * envío «Envío estándar eBay (3-5 días)» cuando no hay fechas estimadas.
    */
   async searchCanonical(params: UnifiedSearchParams): Promise<CanonicalAffiliateProduct[]> {
-    const items = await this.fetchItemSummaries(params);
+    const pais = normalizarMercado(params.mercado ?? MERCADO_POR_DEFECTO);
+    const mercado = mercadoEbay(pais);
+    if (!mercado) {
+      registrarEstado(this.networkId, 'mercado_no_soportado', `eBay no tiene marketplace para ${pais}.`, { mercado: pais });
+      return [];
+    }
+    let items: EbayItemSummary[];
+    try {
+      items = await this.fetchItemSummaries(params, mercado);
+    } catch (error) {
+      const motivo = error instanceof Error ? error.message : 'Error en la Browse API.';
+      registrarEstado(this.networkId, /no está conectado|Faltan credenciales/.test(motivo) ? 'sin_configurar' : 'error', motivo, { mercado: pais });
+      throw error;
+    }
     const creds = getCredentialValues(this.networkId);
     const campaignId = creds?.campaignId ?? '';
     const adapter = new EbayProductAdapter(campaignId, params);
-    return adapter.adaptCanonical(items);
+    const porId = new Map(items.map((item) => [item.itemId ?? item.legacyItemId ?? '', item]));
+    const productos = adapter
+      .adaptCanonical(items)
+      .map((producto) => anotarMercadoEbay(producto, porId.get(producto.externalId), mercado));
+    registrarEstado(this.networkId, productos.length ? 'ok' : 'sin_resultados', `${productos.length} anuncios de ${mercado.marketplaceId}.`, { mercado: pais, total: productos.length });
+    return productos;
   }
+}
+/**
+ * Añade mercado y origen a un producto canónico de eBay. Con el filtro
+ * `deliveryCountry` aplicado, eBay sólo devuelve anuncios que envían al país
+ * del comprador; si aun así el anuncio declara `shipToLocations` de otros
+ * países y no el del mercado, se deja como desconocido (no se inventa).
+ */
+export function anotarMercadoEbay(
+  producto: CanonicalAffiliateProduct,
+  item: EbayItemSummary | undefined,
+  mercado: MercadoEbay,
+): CanonicalAffiliateProduct {
+  const paisArticulo = item?.itemLocation?.country?.toUpperCase() || undefined;
+  const envios = (item?.shippingOptions ?? [])
+    .map((o) => o.shipToLocations?.countryCode?.toUpperCase())
+    .filter((c): c is string => Boolean(c));
+  const envioAMercado = envios.length && !envios.includes(mercado.pais) ? null : true;
+  return {
+    ...producto,
+    mercado: mercado.pais,
+    marketplaceOrigen: mercado.marketplaceId,
+    paisOrigen: paisArticulo,
+    envioAMercado,
+    categoriaOrigen: item?.categories?.[0]?.categoryName?.trim() || null,
+  };
 }

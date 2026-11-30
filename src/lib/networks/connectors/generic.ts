@@ -2,16 +2,14 @@
  * ==============================================================================
  * TREIDILOR - CONECTOR GENÉRICO
  * ==============================================================================
- * Conector de arranque para el resto de redes registradas (AliExpress, CJ,
- * Admitad, Tradedoubler, Kwanko, Etsy, Webgains, Partnerize, Rakuten...).
- * Comprueba que los campos obligatorios tengan valor y devuelve resultados de
- * muestra marcados como `estimated` hasta que se implemente la API oficial.
- *
- * `searchCanonical()` traduce siempre esas entradas de prueba al contrato
- * estricto `CanonicalAffiliateProduct` (con fallbacks seguros en cada campo),
- * de modo que el 100 % de los conectores declara la ruta canónica; al ir
- * marcadas `estimated: true`, `searchCatalogBatch` las excluye del catálogo
- * real. `search()` delega en ese método (único normalizador).
+ * Conector para las redes registradas SIN API oficial cableada (Tradedoubler,
+ * Kwanko, Etsy, Webgains, Partnerize, Rakuten y afiliados creados en el panel).
+ * Comprueba que los campos obligatorios tengan valor, pero NO busca productos:
+ *  - `searchCanonical()` devuelve SIEMPRE `[]` + estado `sin_conector`
+ *    (antes devolvía muestras que build-catalog podía ingerir).
+ *  - `search()` sólo devuelve filas de muestra (`estimated: true`) si la UI las
+ *    pide con `muestrasUI: true`; por defecto, `[]`.
+ * CJ y Admitad ya tienen conector real (connectors/cj.ts, connectors/admitad.ts).
  *
  * Para promover una red a conector real: crea connectors/<id>.ts con su clase
  * y sustitúyela en CONNECTORS (src/lib/networks/index.ts).
@@ -19,6 +17,7 @@
  */
 
 import { ConnectorError, canonicalToUnified, sampleProducts, type NetworkConnector } from './base';
+import { registrarEstado } from '../estado';
 import { getCredentialValues, setNetworkStatus } from '../credentials';
 import { getNetworkDefinition } from '../registry';
 import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../types';
@@ -110,37 +109,36 @@ export class GenericConnector implements NetworkConnector {
       return { ok: false, message };
     }
 
-    const message = 'Credenciales completas. La validación contra la API oficial se implementará en la fase 2.';
-    setNetworkStatus(this.networkId, 'connected', message);
-    return { ok: true, message };
+    // Sin API oficial cableada no se puede verificar nada: se dice tal cual.
+    const message = 'Credenciales guardadas, pero esta red no tiene conector oficial: no se validan contra su API ni se importan productos.';
+    setNetworkStatus(this.networkId, 'pending', message);
+    registrarEstado(this.networkId, 'sin_conector', message);
+    return { ok: false, message };
   }
 
   async search(params: UnifiedSearchParams): Promise<UnifiedProduct[]> {
-    const seed = seedOf(this.networkId);
-    try {
-      // Delega en la ruta canónica: mismo contrato que usa el pipeline de catálogo
-      const canonical = await this.searchCanonical(params);
-      if (!canonical.length) return sampleProducts(this.networkId, params, seed);
-      return canonical.map(canonicalToUnified);
-    } catch (error) {
-      if (error instanceof ConnectorError) throw error;
-      console.warn(`[GenericConnector:${this.networkId}] Error en búsqueda:`, error);
-      return sampleProducts(this.networkId, params, seed);
-    }
+    const canonical = await this.searchCanonical(params);
+    if (canonical.length) return canonical.map(canonicalToUnified);
+    // SOLO UI: muestras marcadas `estimated` si el llamante las pide explícitamente
+    return params.muestrasUI ? sampleProducts(this.networkId, params, seedOf(this.networkId)) : [];
+  }
+
+  /** Muestras canónicas para maquetar (SOLO UI, `estimated: true`). Nunca en catálogo. */
+  muestrasCanonicasUI(params: UnifiedSearchParams): CanonicalAffiliateProduct[] {
+    return sampleProducts(this.networkId, params, seedOf(this.networkId)).map(sampleToCanonical);
   }
 
   /**
-   * Entradas genéricas/de prueba al contrato canónico estricto. Siempre devuelve
-   * objetos completos `CanonicalAffiliateProduct` (fallbacks seguros) y nunca
-   * datos reales: van `estimated: true`, por lo que `searchCatalogBatch` no los
-   * ingiere en el catálogo. Falta de credenciales → ConnectorError, igual que
-   * antes en search().
+   * Ruta de catálogo: sin API oficial NO hay productos reales → `[]` + estado.
+   * Falta de credenciales → ConnectorError (como antes).
    */
   async searchCanonical(params: UnifiedSearchParams): Promise<CanonicalAffiliateProduct[]> {
     const creds = getCredentialValues(this.networkId);
     if (!creds) {
+      registrarEstado(this.networkId, 'sin_configurar', 'La red no tiene credenciales.', { mercado: params.mercado });
       throw new ConnectorError(this.networkId, `${this.networkId} no está conectado. Añade sus credenciales primero.`);
     }
-    return sampleProducts(this.networkId, params, seedOf(this.networkId)).map(sampleToCanonical);
+    registrarEstado(this.networkId, 'sin_conector', 'Red sin conector oficial: no se importan productos.', { mercado: params.mercado, total: 0 });
+    return [];
   }
 }

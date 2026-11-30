@@ -3,9 +3,11 @@
  * TREIDILOR - CONECTOR BASE
  * ==============================================================================
  * Contrato que cumple cada conector de red. Los conectores reales llaman a las
- * APIs oficiales (PA-API 5.0, Browse API, Awin Publisher API...); cuando la red
- * no tiene credenciales o la API aún no está cableada, devuelven datos de
- * muestra claramente marcados con `estimated: true` para no bloquear la UI.
+ * APIs oficiales (PA-API 5.0, Browse API, Awin Publisher API, CJ GraphQL,
+ * Admitad...). Sin credenciales o con la API caída, la ruta de catálogo
+ * (`searchCanonical`) devuelve `[]` y deja el motivo en `networks/estado.ts`.
+ * Las filas de muestra (`estimated: true`) sólo existen en `search()` y sólo
+ * si el llamante pide `muestrasUI: true` (maquetación del panel).
  * ==============================================================================
  */
 
@@ -103,6 +105,13 @@ export function canonicalToUnified(product: CanonicalAffiliateProduct): UnifiedP
       ? Object.entries(product.technicalSpecs).map(([k, v]) => `${k}: ${v}`).join(' · ')
       : null,
     'Sincronizado': product.syncedAt,
+    // Mercado y origen (Grupo 2): sólo aparecen cuando el conector los declara
+    'Mercado': product.mercado || null,
+    'Marketplace de origen': product.marketplaceOrigen || null,
+    'País de origen': product.paisOrigen || null,
+    'Envía al mercado': product.envioAMercado === true ? 'Sí' : product.envioAMercado === false ? 'No' : null,
+    'Anunciante': product.anunciante || null,
+    'Categoría de origen': product.categoriaOrigen || null,
   };
 
   const extra: Record<string, string | number | boolean | null> = { ...passthrough };
@@ -362,7 +371,14 @@ const CATALOG_MODELS = [
   'unidad reacondicionada',
 ];
 
-/** Genera productos de muestra normalizados para maquetar la UI antes de cablear la API real. */
+/**
+ * Genera productos de muestra normalizados para maquetar la UI.
+ *
+ * SOLO UI: los conectores únicamente la usan desde `search()` cuando el
+ * llamante pide `muestrasUI: true`. Todas las filas van `estimated: true`;
+ * `searchCanonical()` nunca la devuelve y `searchCatalogBatch()`,
+ * `buscarConEstado()` y `unifiedSearch()` descartan cualquier `estimated`.
+ */
 export function sampleProducts(networkId: string, params: UnifiedSearchParams, base: number): UnifiedProduct[] {
   const term = (params.query || 'producto').slice(0, 40);
   // Sin query = recorrido de catálogo completo: se devuelven más referencias

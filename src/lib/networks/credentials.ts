@@ -115,6 +115,17 @@ const ENV_CREDENTIALS: Record<string, Record<string, string>> = {
     productFeedApiKey: 'AWIN_PRODUCT_FEED_API_KEY',
     feedUrl: 'AWIN_FEED_URL',
   },
+  cj: {
+    websiteId: 'CJ_WEBSITE_ID',
+    apiToken: 'CJ_API_TOKEN',
+    companyId: 'CJ_COMPANY_ID',
+  },
+  admitad: {
+    websiteId: 'ADMITAD_WEBSITE_ID',
+    clientId: 'ADMITAD_CLIENT_ID',
+    clientSecret: 'ADMITAD_CLIENT_SECRET',
+    apiToken: 'ADMITAD_API_TOKEN',
+  },
 };
 
 function envCredential(name: string): string {

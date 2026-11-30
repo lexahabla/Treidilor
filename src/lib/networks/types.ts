@@ -149,6 +149,20 @@ export interface CanonicalAffiliateProduct {
    */
   firstSeenAt?: string;
 
+  /* ---- Mercado y origen (opcionales: no rompen cachés ni llamantes) ---- */
+  /** País ISO-3166 alfa-2 del mercado de venta consultado (ES por defecto). */
+  mercado?: string;
+  /** Marketplace/sitio de origen de la oferta (p. ej. `EBAY_DE`, `www.amazon.es`, `aliexpress`). */
+  marketplaceOrigen?: string;
+  /** País donde está el artículo/vendedor cuando la red lo informa (eBay `itemLocation.country`). */
+  paisOrigen?: string;
+  /** ¿Envía al país del mercado? `true` confirmado, `false` no, `null` desconocido. */
+  envioAMercado?: boolean | null;
+  /** Anunciante/programa (Awin, CJ, Admitad) cuando difiere de la tienda. */
+  anunciante?: string;
+  /** Categoría tal y como la declara el origen (sin inventar). `null` si no la declara. */
+  categoriaOrigen?: string | null;
+
   syncedAt: string;
 }
 
@@ -166,6 +180,20 @@ export interface UnifiedSearchParams {
   limit?: number;
   /** Página de resultados (AliExpress TOP admite page_no; las demás redes lo ignoran). */
   page?: number;
+  /**
+   * País ISO-3166 alfa-2 del comprador/mercado de venta. Sin valor = `ES`
+   * (comportamiento histórico). Cada conector lo traduce a su parámetro
+   * oficial (eBay marketplace + deliveryCountry, AliExpress ship_to_country…).
+   */
+  mercado?: string;
+  /** eBay: filtra por país donde está el artículo (`itemLocationCountry`). */
+  paisOrigen?: string;
+  /**
+   * SOLO UI: si es `true`, `search()` puede devolver filas de muestra
+   * (`estimated: true`) cuando la red no tiene datos. Nunca se usa en catálogo
+   * ni automatización; por defecto, sin datos reales → lista vacía.
+   */
+  muestrasUI?: boolean;
 }
 
 /** Resultado por red (incluye errores parciales) */

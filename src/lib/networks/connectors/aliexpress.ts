@@ -9,12 +9,20 @@
  *
  * Firma: HMAC-SHA256 del string method+sorted(params) con el App Secret.
  * Gateway: https://api-sg.aliexpress.com/sync
+ *
+ * Mercado (país del comprador): `params.mercado` se traduce a los parámetros
+ * oficiales `ship_to_country`, `target_currency` y `target_language`
+ * (ver lib/networks/mercados.ts). Sin mercado → ES/EUR/ES (como siempre).
+ * Con `ship_to_country` la API sólo devuelve productos enviables a ese país,
+ * así que `envioAMercado` queda `true`.
  * ==============================================================================
  */
 
 import { createHmac } from 'node:crypto';
 import { ConnectorError, canonicalToUnified, fetchWithTimeout, type NetworkConnector } from './base';
 import { getMergedCredentialValues, setNetworkStatus } from '../credentials';
+import { MERCADO_POR_DEFECTO, mercadoAliExpress, type MercadoAliExpress } from '../mercados';
+import { registrarEstado } from '../estado';
 import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../types';
 
 function gateways(): string[] {
@@ -292,17 +300,25 @@ function mapProduct(item: AliProduct, currency: string): UnifiedProduct | null {
   };
 }
 
+/** Parámetros de negocio de product.query para un mercado (exportado para pruebas). */
+export function parametrosMercadoAliExpress(mercado: MercadoAliExpress): Record<string, string> {
+  return {
+    target_currency: mercado.moneda,
+    target_language: mercado.idioma,
+    ship_to_country: mercado.shipToCountry,
+  };
+}
+
 async function queryRaw(
   creds: Record<string, string>,
   keywords: string,
   pageSize: number,
   page = 1,
+  mercado: MercadoAliExpress = mercadoAliExpress(MERCADO_POR_DEFECTO),
 ): Promise<AliProduct[]> {
   const payload = await callApi('aliexpress.affiliate.product.query', creds, {
     keywords: keywords || 'best seller',
-    target_currency: 'EUR',
-    target_language: 'ES',
-    ship_to_country: 'ES',
+    ...parametrosMercadoAliExpress(mercado),
     page_size: String(Math.min(Math.max(pageSize, 1), 50)),
     page_no: String(Math.max(1, page)),
     sort: 'LAST_VOLUME_DESC',
@@ -329,7 +345,7 @@ async function queryProducts(
  * - Descuento: `discount` de la API o calculado contra el precio original.
  * - Valoración: `evaluate_rate` viene en % (0-100) y se normaliza a escala 5 ★.
  */
-function mapCanonicalProduct(item: AliProduct, currency: string): CanonicalAffiliateProduct | null {
+function mapCanonicalProduct(item: AliProduct, currency: string, mercado?: MercadoAliExpress): CanonicalAffiliateProduct | null {
   const title = text(item.product_title);
   const directUrl = text(item.product_detail_url);
   const promotionLink = text(item.promotion_link);
@@ -395,6 +411,15 @@ function mapCanonicalProduct(item: AliProduct, currency: string): CanonicalAffil
     mainImage,
     extraImages,
     technicalSpecs: Object.keys(technicalSpecs).length ? technicalSpecs : undefined,
+    ...(mercado
+      ? {
+          mercado: mercado.pais,
+          marketplaceOrigen: 'aliexpress',
+          // ship_to_country en la petición: la API sólo devuelve lo enviable allí
+          envioAMercado: true,
+          categoriaOrigen: text(item.second_level_category_name) || text(item.first_level_category_name) || null,
+        }
+      : {}),
     syncedAt: new Date().toISOString(),
   };
 }
@@ -404,10 +429,11 @@ async function queryCanonicalProducts(
   keywords: string,
   pageSize: number,
   page = 1,
+  mercado: MercadoAliExpress = mercadoAliExpress(MERCADO_POR_DEFECTO),
 ): Promise<CanonicalAffiliateProduct[]> {
-  const currency = 'EUR';
-  return (await queryRaw(creds, keywords, pageSize, page))
-    .map((item) => mapCanonicalProduct(item, currency))
+  const currency = mercado.moneda;
+  return (await queryRaw(creds, keywords, pageSize, page, mercado))
+    .map((item) => mapCanonicalProduct(item, currency, mercado))
     .filter((item): item is CanonicalAffiliateProduct => item !== null);
 }
 
@@ -471,19 +497,30 @@ export class AliExpressConnector implements NetworkConnector {
   /** Búsqueda al contrato canónico (pipeline). Mapea precios, descuento y rating /5 ★. */
   async searchCanonical(params: UnifiedSearchParams): Promise<CanonicalAffiliateProduct[]> {
     const creds = resolveCreds();
+    const mercado = mercadoAliExpress(params.mercado ?? MERCADO_POR_DEFECTO);
     if (!creds?.appKey || !creds?.appSecret) {
+      registrarEstado(this.networkId, 'sin_configurar', 'Faltan ALIEXPRESS_APP_KEY o ALIEXPRESS_APP_SECRET.', { mercado: mercado.pais });
       throw new ConnectorError(this.networkId, 'AliExpress no está conectado. Añade sus credenciales primero.');
     }
 
     const limit = Math.min(params.limit ?? 20, 50);
-    if (params.query) return queryCanonicalProducts(creds, params.query, limit, params.page ?? 1);
+    if (params.query) {
+      try {
+        const lote = await queryCanonicalProducts(creds, params.query, limit, params.page ?? 1, mercado);
+        registrarEstado(this.networkId, lote.length ? 'ok' : 'sin_resultados', `${lote.length} productos (envío a ${mercado.pais}).`, { mercado: mercado.pais, total: lote.length });
+        return lote;
+      } catch (error) {
+        registrarEstado(this.networkId, 'error', error instanceof Error ? error.message : 'Error de AliExpress.', { mercado: mercado.pais });
+        throw error;
+      }
+    }
 
     const seen = new Set<string>();
     const merged: CanonicalAffiliateProduct[] = [];
     for (const keyword of CATALOG_KEYWORDS) {
       if (merged.length >= limit) break;
       try {
-        const batch = await queryCanonicalProducts(creds, keyword, 10);
+        const batch = await queryCanonicalProducts(creds, keyword, 10, 1, mercado);
         for (const product of batch) {
           if (seen.has(product.externalId)) continue;
           seen.add(product.externalId);
@@ -491,9 +528,13 @@ export class AliExpressConnector implements NetworkConnector {
           if (merged.length >= limit) break;
         }
       } catch (error) {
-        if (!merged.length && keyword === CATALOG_KEYWORDS[0]) throw error;
+        if (!merged.length && keyword === CATALOG_KEYWORDS[0]) {
+          registrarEstado(this.networkId, 'error', error instanceof Error ? error.message : 'Error de AliExpress.', { mercado: mercado.pais });
+          throw error;
+        }
       }
     }
+    registrarEstado(this.networkId, merged.length ? 'ok' : 'sin_resultados', `${merged.length} productos (envío a ${mercado.pais}).`, { mercado: mercado.pais, total: merged.length });
     return merged;
   }
 }
