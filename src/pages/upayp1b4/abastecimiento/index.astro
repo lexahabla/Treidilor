@@ -1,0 +1,56 @@
+---
+/**
+ * TREIDILOR — Panel «Abastecimiento» (sólo lectura, sólo administradores).
+ * Muestra el embudo de productos descubiertos en las redes de afiliación hasta su publicación,
+ * la cobertura por categoría/país, proveedores, lotes automáticos y la evolución del catálogo.
+ * Datos: src/components/admin/abastecimiento/datos.ts (lectura tolerante de la carpeta de datos).
+ */
+export const prerender = false;
+
+import Layout from '../../../layouts/Layout.astro';
+import AdminNav from '../../../components/AdminNav.astro';
+import AdminSectionHeader from '../../../components/admin/AdminSectionHeader.astro';
+import AdminUserMenu from '../../../components/AdminUserMenu.astro';
+import PanelAbastecimiento from '../../../components/admin/abastecimiento/PanelAbastecimiento.astro';
+import { leerDatosAbastecimiento, type NodoTaxonomiaMin } from '../../../components/admin/abastecimiento/datos';
+import { getSessionUser } from '../../../lib/adminAuth';
+
+const sessionUser = getSessionUser(Astro.request);
+if (!sessionUser) return Astro.redirect('/upayp1b4');
+if (sessionUser.role !== 'admin') return Astro.redirect('/upayp1b4/perfil');
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+// Taxonomía del Grupo 1 (src/lib/taxonomia/arbol.ts) si ya está en la rama: el glob devuelve {}
+// cuando no existe, y entonces las categorías heredadas se cuentan aparte (sin inventar asignaciones).
+const modulosTaxonomia = import.meta.glob('../../../lib/taxonomia/arbol.ts', { eager: true }) as Record<string, { TAXONOMIA?: NodoTaxonomiaMin[] }>;
+const taxonomia = Object.values(modulosTaxonomia)[0]?.TAXONOMIA ?? null;
+
+const resumen = leerDatosAbastecimiento({ taxonomia });
+---
+
+<Layout
+  title="Abastecimiento | Admin Treidilor"
+  description="Panel de abastecimiento de Treidilor: productos descubiertos, importados y publicados, cobertura y lotes."
+>
+  <Fragment slot="header-end">
+    <AdminUserMenu user={sessionUser} active="abastecimiento" />
+  </Fragment>
+  <div class="admin-module-wrapper">
+    <AdminSectionHeader
+      crumbs={[{ label: 'Panel de administración', href: '/upayp1b4' }, { label: 'Catálogo' }]}
+      headingLevel={1}
+      title="Abastecimiento"
+      subtitle="Del descubrimiento en las redes de afiliación a la publicación en la web: embudo, descartes, revisión, cobertura, proveedores y lotes automáticos. Sólo lectura."
+    />
+
+    <AdminNav context="catalogo" active="abastecimiento" user={sessionUser} />
+
+    <PanelAbastecimiento resumen={resumen} />
+  </div>
+</Layout>
+
+<style>
+  .admin-module-wrapper { display: flex; flex-direction: column; gap: 30px; max-width: var(--max-width); margin: 0 auto; padding: 2.5rem 1.25rem 5rem; }
+  @media (max-width: 640px) { .admin-module-wrapper { padding: 1.5rem 0.75rem 4rem; gap: 20px; } }
+</style>

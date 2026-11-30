@@ -1,0 +1,360 @@
+---
+/**
+ * TREIDILOR — Panel de abastecimiento (sólo lectura).
+ * Bloques plegables independientes (BloquePlegable) y tablas con límite inicial de 10 filas
+ * («Mostrar 10 más / todas / menos», src/utils/limitadorFilas.ts). Sin datos → estado vacío
+ * explícito; nunca cifras de ejemplo. La autopublicación se muestra DESACTIVADA salvo que la
+ * política diga expresamente lo contrario.
+ */
+import BloquePlegable from '../BloquePlegable.astro';
+import {
+  formatoFecha, formatoNumero, ETIQUETA_FUENTE, ETIQUETA_REVERSION, ARCHIVOS,
+  type ResumenAbastecimiento, type NombreFuente,
+} from './datos';
+
+export interface Props {
+  resumen: ResumenAbastecimiento;
+}
+
+const { resumen: r } = Astro.props;
+const t = r.totales;
+const origen = r.origenEmbudo === 'candidatos'
+  ? 'Cifras del archivo de candidatos del abastecimiento.'
+  : r.origenEmbudo === 'cache'
+    ? 'Aún no hay archivo de candidatos: «descubiertos» sale de la caché de las redes y «importados/publicados» del catálogo real. «Válidos» y «descartados» no se pueden saber todavía.'
+    : 'No hay candidatos ni caché de productos descubiertos.';
+
+const tarjetas = [
+  { etq: 'Descubiertos', valor: t.descubiertos, ayuda: 'Productos encontrados en las redes de afiliación (todos los estados).' },
+  { etq: 'Válidos para importar', valor: t.validos, ayuda: 'Pasaron la validación (incluye los ya importados y publicados).' },
+  { etq: 'Importados', valor: t.importados, ayuda: 'Están en el catálogo de la web.' },
+  { etq: 'Publicados', valor: t.publicados, ayuda: 'Visibles en la web con categoría asignada.' },
+  { etq: 'Descartados', valor: t.descartados, ayuda: 'Rechazados por las reglas, con su motivo.' },
+  { etq: 'Pendientes de revisión', valor: t.revision, ayuda: 'Necesitan una decisión humana (candidatos en revisión y cola de importación).' },
+];
+
+const maxEvo = Math.max(1, ...r.evolucion.map((m) => Math.max(m.descubiertos, m.importados, m.revertidos)));
+const nombreMes = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('es-ES', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const fuentes = Object.entries(r.fuentes) as Array<[NombreFuente, keyof typeof ETIQUETA_FUENTE]>;
+const hayEvolucion = r.evolucion.some((m) => m.descubiertos || m.importados || m.revertidos);
+---
+
+<div class="ab-panel" data-abastecimiento>
+  <!-- Estado de la autopublicación: siempre visible, con texto e icono (no sólo color). -->
+  <section class:list={['ab-auto', r.autopublicacion.activa ? 'ab-auto--on' : 'ab-auto--off']} aria-labelledby="ab-auto-titulo" data-ab-autopublicacion={r.autopublicacion.activa ? 'on' : 'off'}>
+    <span class="ab-auto-icono" aria-hidden="true">{r.autopublicacion.activa ? '⚠️' : '⏸️'}</span>
+    <div>
+      <h2 id="ab-auto-titulo" class="ab-auto-titulo">
+        Autopublicación: <strong>{r.autopublicacion.activa ? 'ACTIVADA' : 'DESACTIVADA'}</strong>
+      </h2>
+      <p class="ab-auto-desc">
+        {r.autopublicacion.detalle}
+        {!r.autopublicacion.activa && ' Ningún producto se publica sin revisión humana.'}
+      </p>
+      {r.autopublicacion.excepciones.length > 0 && (
+        <p class="ab-auto-desc ab-aviso-texto">
+          Atención: {r.autopublicacion.excepciones.length} regla(s) de la política la activan en su ámbito:
+          {' '}{r.autopublicacion.excepciones.join('; ')}.
+        </p>
+      )}
+    </div>
+  </section>
+
+  <BloquePlegable id="ab-resumen" nivel={2} variante="principal" icono="📦" titulo="Embudo de abastecimiento"
+    descripcion="Descubiertos → válidos → importados → publicados, con descartes y revisión pendiente.">
+    <p class="ab-nota">{origen}</p>
+    <ul class="ab-tarjetas" aria-label="Totales del embudo">
+      {tarjetas.map((c) => (
+        <li class="ab-tarjeta" title={c.ayuda}>
+          <span class="ab-tarjeta-etq">{c.etq}</span>
+          <span class:list={['ab-tarjeta-valor', { 'ab-sin-datos': c.valor === null }]} data-ab-total={c.etq}>{formatoNumero(c.valor)}</span>
+          <span class="ab-tarjeta-ayuda">{c.ayuda}</span>
+        </li>
+      ))}
+    </ul>
+    {r.catalogoTotal !== null && (
+      <p class="ab-sutil">Catálogo actual de la web: {formatoNumero(r.catalogoTotal)} productos importados (products.json, sin los borrados).</p>
+    )}
+  </BloquePlegable>
+
+  <BloquePlegable id="ab-descubiertos" nivel={2} variante="principal" icono="🔎" titulo="Descubiertos por proveedor, anunciante y mercado"
+    descripcion="Cada fila es una combinación red · comercio/anunciante · país de venta.">
+    {r.desglose.length === 0 ? (
+      <p class="ab-vacio">Todavía no hay productos descubiertos. Aparecerán cuando una red sincronice su catálogo.</p>
+    ) : (
+      <div class="ab-tabla-envoltorio" data-limite-ancla>
+        <table class="ab-tabla" data-ab-tabla="desglose">
+          <caption class="ab-sr">Productos descubiertos por proveedor, anunciante y mercado</caption>
+          <thead><tr>
+            <th scope="col">Red</th><th scope="col">Anunciante / comercio</th><th scope="col">Mercado</th>
+            <th scope="col" class="ab-num">Descubiertos</th><th scope="col" class="ab-num">Válidos</th>
+            <th scope="col" class="ab-num">Importados</th><th scope="col" class="ab-num">Publicados</th>
+            <th scope="col" class="ab-num">Descartados</th><th scope="col" class="ab-num">Revisión</th>
+          </tr></thead>
+          <tbody data-limite-filas data-limite-etiqueta="filas">
+            {r.desglose.map((f) => (
+              <tr>
+                <th scope="row">{f.red}</th><td>{f.anunciante}</td><td>{f.mercado}</td>
+                <td class="ab-num">{formatoNumero(f.descubiertos)}</td>
+                <td class="ab-num">{r.origenEmbudo === 'candidatos' ? formatoNumero(f.validos) : '—'}</td>
+                <td class="ab-num">{r.origenEmbudo === 'candidatos' ? formatoNumero(f.importados) : '—'}</td>
+                <td class="ab-num">{r.origenEmbudo === 'candidatos' ? formatoNumero(f.publicados) : '—'}</td>
+                <td class="ab-num">{r.origenEmbudo === 'candidatos' ? formatoNumero(f.descartados) : '—'}</td>
+                <td class="ab-num">{r.origenEmbudo === 'candidatos' ? formatoNumero(f.revision) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+    {r.origenEmbudo === 'cache' && <p class="ab-sutil">«—»: dato no disponible sin el archivo de candidatos (no es un cero).</p>}
+  </BloquePlegable>
+
+  <BloquePlegable id="ab-descartes-revision" nivel={2} variante="principal" icono="🧾" titulo="Descartes y revisión pendiente">
+    <BloquePlegable id="ab-descartes" titulo="Descartados con motivos" descripcion="Motivos registrados por las reglas de validación.">
+      {r.origenEmbudo !== 'candidatos' ? (
+        <p class="ab-vacio">Sin datos de descartes: requieren el archivo de candidatos del abastecimiento.</p>
+      ) : r.motivosDescarte.length === 0 ? (
+        <p class="ab-vacio">No hay productos descartados.</p>
+      ) : (
+        <div class="ab-tabla-envoltorio" data-limite-ancla>
+          <table class="ab-tabla" data-ab-tabla="motivos">
+            <caption class="ab-sr">Motivos de descarte</caption>
+            <thead><tr><th scope="col">Motivo</th><th scope="col" class="ab-num">Productos</th></tr></thead>
+            <tbody data-limite-filas data-limite-etiqueta="motivos">
+              {r.motivosDescarte.map((m) => (<tr><th scope="row"><code>{m.motivo}</code></th><td class="ab-num">{formatoNumero(m.total)}</td></tr>))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </BloquePlegable>
+
+    <BloquePlegable id="ab-revision" titulo="Pendientes de revisión" descripcion="Candidatos en revisión y elementos pendientes de la cola de importación existente.">
+      {r.revision.length === 0 ? (
+        <p class="ab-vacio">No hay nada pendiente de revisión.</p>
+      ) : (
+        <div class="ab-tabla-envoltorio" data-limite-ancla>
+          <table class="ab-tabla" data-ab-tabla="revision">
+            <caption class="ab-sr">Productos pendientes de revisión</caption>
+            <thead><tr><th scope="col">Producto</th><th scope="col">Red</th><th scope="col">Mercado</th><th scope="col">Motivos</th><th scope="col">Fecha</th><th scope="col">Origen</th></tr></thead>
+            <tbody data-limite-filas data-limite-etiqueta="pendientes">
+              {r.revision.map((f) => (
+                <tr>
+                  <th scope="row" class="ab-titulo-celda">{f.titulo}</th><td>{f.red}</td><td>{f.mercado}</td>
+                  <td>{f.motivos.length ? f.motivos.map((m) => <code class="ab-motivo">{m}</code>) : '—'}</td>
+                  <td>{formatoFecha(f.fecha)}</td>
+                  <td>{f.origen === 'cola' ? 'Cola de importación' : 'Candidatos'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </BloquePlegable>
+  </BloquePlegable>
+
+  <BloquePlegable id="ab-cobertura" nivel={2} variante="principal" icono="🗂️" titulo="Cobertura por categoría y país"
+    descripcion="Las siete categorías aprobadas y los mercados de venta.">
+    <BloquePlegable id="ab-cobertura-categorias" titulo="Por categoría aprobada">
+      <div class="ab-tabla-envoltorio" data-limite-ancla>
+        <table class="ab-tabla" data-ab-tabla="categorias">
+          <caption class="ab-sr">Cobertura por categoría aprobada</caption>
+          <thead><tr><th scope="col">Categoría</th><th scope="col" class="ab-num">Candidatos</th><th scope="col" class="ab-num">Importados</th><th scope="col" class="ab-num">Publicados</th><th scope="col">Estado</th></tr></thead>
+          <tbody data-limite-filas data-limite-etiqueta="categorías">
+            {r.coberturaCategorias.map((c) => (
+              <tr>
+                <th scope="row">{c.nombre} <span class="ab-sutil">({c.id})</span></th>
+                <td class="ab-num">{formatoNumero(c.candidatos)}</td>
+                <td class="ab-num">{formatoNumero(c.importados)}</td>
+                <td class="ab-num">{formatoNumero(c.publicados)}</td>
+                <td>{c.publicados > 0 ? <span class="ab-chip ab-chip--ok">✓ Con productos</span> : <span class="ab-chip ab-chip--aviso">○ Sin productos publicados</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {(r.sinCategoriaAprobada.importados > 0 || r.sinCategoriaAprobada.candidatos > 0) && (
+        <p class="ab-nota">
+          Sin categoría aprobada: {formatoNumero(r.sinCategoriaAprobada.candidatos)} candidato(s) y
+          {' '}{formatoNumero(r.sinCategoriaAprobada.importados)} producto(s) del catálogo
+          {r.sinCategoriaAprobada.legados.length > 0 && (
+            <> (categorías heredadas: {r.sinCategoriaAprobada.legados.map((l) => `${l.id} ${l.total}`).join(', ')})</>
+          )}. Se asignan cuando la taxonomía declara su correspondencia.
+        </p>
+      )}
+    </BloquePlegable>
+
+    <BloquePlegable id="ab-cobertura-paises" titulo="Por país (mercado de venta)">
+      {r.coberturaPaises.length === 0 ? (
+        <p class="ab-vacio">Sin datos de mercados todavía.</p>
+      ) : (
+        <div class="ab-tabla-envoltorio" data-limite-ancla>
+          <table class="ab-tabla" data-ab-tabla="paises">
+            <caption class="ab-sr">Cobertura por país</caption>
+            <thead><tr><th scope="col">Mercado</th><th scope="col" class="ab-num">Candidatos</th><th scope="col" class="ab-num">Importados</th><th scope="col" class="ab-num">Publicados</th></tr></thead>
+            <tbody data-limite-filas data-limite-etiqueta="países">
+              {r.coberturaPaises.map((p) => (
+                <tr><th scope="row">{p.mercado}</th><td class="ab-num">{r.origenEmbudo === 'candidatos' ? formatoNumero(p.candidatos) : '—'}</td><td class="ab-num">{formatoNumero(p.importados)}</td><td class="ab-num">{formatoNumero(p.publicados)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </BloquePlegable>
+  </BloquePlegable>
+
+  <BloquePlegable id="ab-proveedores" nivel={2} variante="principal" icono="🔌" titulo="Proveedores y anunciantes"
+    descripcion="Última sincronización conocida, fallos y trabajos de importación.">
+    {r.proveedores.length === 0 ? (
+      <p class="ab-vacio">No hay proveedores con datos sincronizados.</p>
+    ) : (
+      <div class="ab-tabla-envoltorio" data-limite-ancla>
+        <table class="ab-tabla" data-ab-tabla="proveedores">
+          <caption class="ab-sr">Proveedores, última sincronización y fallos</caption>
+          <thead><tr><th scope="col">Red</th><th scope="col" class="ab-num">Productos</th><th scope="col" class="ab-num">Anunciantes</th><th scope="col">Mercados</th><th scope="col">Última sincronización</th><th scope="col">Fallos</th></tr></thead>
+          <tbody data-limite-filas data-limite-etiqueta="proveedores">
+            {r.proveedores.map((p) => (
+              <tr>
+                <th scope="row">{p.red}</th>
+                <td class="ab-num">{formatoNumero(p.productos)}</td>
+                <td class="ab-num">{formatoNumero(p.anunciantes)}</td>
+                <td>{p.mercados.length ? p.mercados.join(', ') : 'sin declarar'}</td>
+                <td>{formatoFecha(p.ultimaSync)}</td>
+                <td>{p.fallos.length ? <span class="ab-chip ab-chip--malo">✕ {p.fallos.length}: {p.fallos.slice(0, 3).join(' | ')}</span> : <span class="ab-sutil">ninguno registrado</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+
+    <h3 class="ab-subtitulo">Trabajos de importación</h3>
+    {r.trabajos.length === 0 ? (
+      <p class="ab-vacio">No hay registro de trabajos de importación.</p>
+    ) : (
+      <ul class="ab-trabajos">
+        {r.trabajos.map((j) => (
+          <li class:list={['ab-trabajo', { 'ab-trabajo--bloqueado': j.posibleBloqueo }]}>
+            <strong>{j.nombre}</strong>: {j.estado}
+            {j.procesados !== null && j.total !== null && ` · ${formatoNumero(j.procesados)} de ${formatoNumero(j.total)}`}
+            {` · inicio ${formatoFecha(j.iniciado)}`}{j.terminado && ` · fin ${formatoFecha(j.terminado)}`}
+            {j.errores > 0 && ` · ${j.errores} error(es)`}
+            {j.posibleBloqueo && <span class="ab-chip ab-chip--malo">⚠ Posible bloqueo: sigue «running» desde hace más de 6 h</span>}
+          </li>
+        ))}
+      </ul>
+    )}
+  </BloquePlegable>
+
+  <BloquePlegable id="ab-lotes" nivel={2} variante="principal" icono="🧺" titulo="Lotes automáticos"
+    descripcion="Cada lote guarda el antes y el después para poder revertirlo.">
+    {r.fuentes.lotes !== 'ok' || r.lotes.length === 0 ? (
+      <p class="ab-vacio">{r.fuentes.lotes === 'danado' ? 'El archivo de lotes está dañado y no se muestra.' : 'Todavía no se ha creado ningún lote automático.'}</p>
+    ) : (
+      <div class="ab-tabla-envoltorio" data-limite-ancla>
+        <table class="ab-tabla" data-ab-tabla="lotes">
+          <caption class="ab-sr">Lotes automáticos y su reversión</caption>
+          <thead><tr><th scope="col">Lote</th><th scope="col">Fecha</th><th scope="col">Red</th><th scope="col">Mercado</th><th scope="col">Categoría</th><th scope="col" class="ab-num">Productos</th><th scope="col">Estado</th><th scope="col">Reversión</th></tr></thead>
+          <tbody data-limite-filas data-limite-etiqueta="lotes">
+            {r.lotes.map((l) => (
+              <tr>
+                <th scope="row"><code>{l.id}</code></th><td>{formatoFecha(l.fecha)}</td><td>{l.red}</td><td>{l.mercado}</td><td>{l.categoria}</td>
+                <td class="ab-num">{formatoNumero(l.productos)}</td><td>{l.estado}</td>
+                <td><span class:list={['ab-chip', l.reversion === 'disponible' ? 'ab-chip--ok' : l.reversion === 'revertido' ? 'ab-chip--aviso' : 'ab-chip--neutro']}>
+                  {l.reversion === 'disponible' ? '↺ ' : l.reversion === 'revertido' ? '⟲ ' : '— '}{ETIQUETA_REVERSION[l.reversion]}{l.revertidoEn && ` (${formatoFecha(l.revertidoEn)})`}
+                </span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+    <p class="ab-sutil">La reversión se ejecuta desde el flujo de aprobación del importador; este panel sólo informa.</p>
+  </BloquePlegable>
+
+  <BloquePlegable id="ab-evolucion" nivel={2} variante="principal" icono="📈" titulo="Evolución del catálogo"
+    descripcion="Últimos 12 meses: descubiertos (primera vez vistos), importados y revertidos por lotes.">
+    {!hayEvolucion ? (
+      <p class="ab-vacio">Sin movimientos fechados en los últimos 12 meses.</p>
+    ) : (
+      <div class="ab-tabla-envoltorio" data-limite-ancla>
+        <table class="ab-tabla" data-ab-tabla="evolucion">
+          <caption class="ab-sr">Evolución mensual del catálogo</caption>
+          <thead><tr><th scope="col">Mes</th><th scope="col">Descubiertos</th><th scope="col">Importados</th><th scope="col">Revertidos</th></tr></thead>
+          <tbody data-limite-filas data-limite-etiqueta="meses">
+            {[...r.evolucion].reverse().map((m) => (
+              <tr>
+                <th scope="row">{nombreMes(m.mes)}</th>
+                {[m.descubiertos, m.importados, m.revertidos].map((v, i) => (
+                  <td><span class="ab-barra-celda"><span class:list={['ab-barra', `ab-barra--${i}`]} style={`width:${Math.round((v / maxEvo) * 100)}%`} aria-hidden="true"></span><span class="ab-num">{formatoNumero(v)}</span></span></td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </BloquePlegable>
+
+  <BloquePlegable id="ab-fuentes" nivel={2} variante="principal" icono="🗄️" titulo="Fuentes de datos" abierto={false}
+    descripcion="Archivos leídos (sólo lectura) y su estado.">
+    <ul class="ab-fuentes">
+      {fuentes.map(([k, est]) => (
+        <li><code>{ARCHIVOS[k]}</code> — <span class:list={['ab-chip', est === 'ok' ? 'ab-chip--ok' : est === 'danado' ? 'ab-chip--malo' : 'ab-chip--neutro']}>{ETIQUETA_FUENTE[est]}</span></li>
+      ))}
+    </ul>
+    <p class="ab-sutil">Generado: {formatoFecha(r.generadoEn)}.</p>
+  </BloquePlegable>
+</div>
+
+<style>
+  .ab-panel { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+  .ab-auto { display: flex; gap: 0.9rem; align-items: flex-start; padding: 1rem 1.2rem; border-radius: var(--border-radius-md); border: 1px solid var(--color-border-hover); background: var(--color-bg-card); }
+  .ab-auto--off { border-color: rgba(16, 185, 129, 0.4); }
+  .ab-auto--on { border-color: rgba(245, 158, 11, 0.6); background: rgba(245, 158, 11, 0.08); }
+  .ab-auto-icono { font-size: 1.5rem; line-height: 1; }
+  .ab-auto-titulo { margin: 0 0 0.25rem; font-family: var(--font-heading); font-size: 1.05rem; color: var(--color-text-main); }
+  .ab-auto--off .ab-auto-titulo strong { color: var(--color-accent); }
+  .ab-auto--on .ab-auto-titulo strong { color: var(--color-accent-amber); }
+  .ab-auto-desc { margin: 0; color: var(--color-text-muted); font-size: 0.85rem; line-height: 1.55; }
+  .ab-aviso-texto { color: var(--color-accent-amber); margin-top: 0.35rem; }
+  .ab-nota { margin: 0; padding: 0.7rem 0.9rem; color: var(--color-text-muted); background: var(--color-surface-subtle); border-radius: var(--border-radius-sm); font-size: 0.82rem; line-height: 1.55; }
+  .ab-sutil { color: var(--color-text-dim); font-size: 0.75rem; font-weight: 400; }
+  .ab-vacio { margin: 0; padding: 1rem; color: var(--color-text-muted); border: 1px dashed var(--color-border-hover); border-radius: var(--border-radius-sm); font-size: 0.85rem; }
+  .ab-tarjetas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.8rem; }
+  .ab-tarjeta { display: flex; flex-direction: column; gap: 0.35rem; padding: 1rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-md); background: rgba(255, 255, 255, 0.03); min-width: 0; }
+  .ab-tarjeta-etq { color: var(--color-text-muted); font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+  .ab-tarjeta-valor { font-family: var(--font-heading); font-size: 1.7rem; font-weight: 800; color: var(--color-text-main); }
+  .ab-tarjeta-valor.ab-sin-datos { font-size: 1rem; color: var(--color-text-dim); font-style: italic; }
+  .ab-tarjeta-ayuda { color: var(--color-text-dim); font-size: 0.72rem; line-height: 1.4; }
+  .ab-tabla-envoltorio { overflow-x: auto; min-width: 0; -webkit-overflow-scrolling: touch; }
+  .ab-tabla { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  .ab-tabla th, .ab-tabla td { padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; color: var(--color-text-main); }
+  .ab-tabla thead th { color: var(--color-text-muted); font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+  .ab-tabla tbody th { font-weight: 600; }
+  .ab-tabla .ab-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ab-titulo-celda { max-width: 28rem; overflow-wrap: anywhere; }
+  .ab-motivo { display: inline-block; margin: 0 0.25rem 0.25rem 0; white-space: nowrap; overflow-wrap: normal !important; }
+  .ab-tabla code, .ab-fuentes code { font-size: 0.75rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
+  .ab-chip { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid var(--color-border-hover); }
+  .ab-chip--ok { color: var(--color-accent); border-color: rgba(16, 185, 129, 0.4); }
+  .ab-chip--aviso { color: var(--color-accent-amber); border-color: rgba(245, 158, 11, 0.4); }
+  .ab-chip--malo { color: #fca5a5; border-color: rgba(248, 113, 113, 0.45); }
+  .ab-chip--neutro { color: var(--color-text-muted); }
+  .ab-subtitulo { margin: 0; font-family: var(--font-heading); font-size: 0.92rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-main); }
+  .ab-trabajos, .ab-fuentes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.82rem; color: var(--color-text-muted); }
+  .ab-trabajo { padding: 0.6rem 0.8rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-sm); line-height: 1.6; }
+  .ab-trabajo strong { color: var(--color-text-main); }
+  .ab-trabajo--bloqueado { border-color: rgba(248, 113, 113, 0.45); }
+  .ab-trabajo .ab-chip { margin-left: 0.4rem; }
+  .ab-barra-celda { display: flex; align-items: center; gap: 0.5rem; min-width: 7rem; }
+  .ab-barra { display: block; height: 8px; min-width: 2px; border-radius: 4px; background: var(--color-primary); }
+  .ab-barra--1 { background: var(--color-accent); }
+  .ab-barra--2 { background: var(--color-accent-amber); }
+  .ab-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  @media (max-width: 640px) {
+    .ab-tarjetas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ab-tarjeta-valor { font-size: 1.35rem; }
+    .ab-tabla { font-size: 0.78rem; }
+  }
+</style>
