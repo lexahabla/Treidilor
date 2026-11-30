@@ -1070,13 +1070,13 @@ const activeSection = 'director-ia';
         const AC = window.AudioContext || window.webkitAudioContext;
         const disponible = Boolean(window.MediaRecorder && nav && nav.mediaDevices && typeof nav.mediaDevices.getUserMedia === 'function' && AC);
         // silencioFinMs 1300: en las sesiones del 27/11 una pausa natural de ~1 s partía la intervención en dos turnos (pares a 1–4 s); con 1,3 s se respeta la pausa.
-        const CFG = { umbralMin: 0.012, factorVoz: 3.5, factorSilencio: 2, umbralRespuestaMin: 0.07, factorRespuesta: 6, inicioMs: 120, silencioFinMs: 1100, prerollMs: 4000, minMs: 350, maxMs: 30000, interrupcionMs: 300, intervaloMs: 50, timeoutTurnoMs: 35000, maxHablado: 260 };
+        const CFG = { avisoProgresoMs: 1500, umbralMin: 0.012, factorVoz: 3.5, factorSilencio: 2, umbralRespuestaMin: 0.07, factorRespuesta: 6, inicioMs: 120, silencioFinMs: 1100, prerollMs: 4000, minMs: 350, maxMs: 30000, interrupcionMs: 300, intervaloMs: 50, timeoutTurnoMs: 35000, maxHablado: 260 };
         let sesion = false; let estado = 'inactivo'; let noDisponible = false;
         let stream = null; let ctx = null; let analizador = null; let muestras = null; let reloj = null; let piso = 0.005;
         // GRABACIÓN PREVIA (28/11: un dictado llegó sin su principio, «llamada accesorios de viaje», porque solo se grababa DESPUÉS de detectar la voz):
         // mientras se escucha, una grabación ya está en marcha (se renueva cada `prerollMs` sin voz) y, al detectar la voz, se convierte en la del turno.
         let previo = null; let inicioVoz = 0;
-        let grabador = null; let trozos = []; let inicio = 0; let ultimaVoz = 0; let vozDesde = 0; let reproduccion = null; let turno = 0; let procesandoDesde = 0; let pendiente = null; let enVuelo = 0; let calibrandoHasta = 0; let minimoCal = 1; let peticion = null; let ventana = []; let maxGrab = 0;
+        let grabador = null; let trozos = []; let inicio = 0; let ultimaVoz = 0; let vozDesde = 0; let reproduccion = null; let turno = 0; let procesandoDesde = 0; let avisoProgresoTurno = 0; let pendiente = null; let enVuelo = 0; let calibrandoHasta = 0; let minimoCal = 1; let peticion = null; let ventana = []; let maxGrab = 0;
         const metricas = (window.__vozDirectorMetricas = window.__vozDirectorMetricas || []);
         const elsV = { btn: document.getElementById('btnVoz'), btnDetener: document.getElementById('btnDetenerVoz'), textoBtn: document.getElementById('textoBtnVoz'), estado: document.getElementById('estadoVoz'), textoEstado: document.getElementById('textoEstadoVoz') };
 
@@ -1124,6 +1124,8 @@ const activeSection = 'director-ia';
             if (!previo) armarPrevio(); else if (!vozDesde && ahora - previo.desde > CFG.prerollMs) { descartarPrevio(); armarPrevio(); } // sin voz: se renueva (nada de silencios largos)
             if (n > umbralVoz()) { vozDesde = vozDesde || ahora; if (ahora - vozDesde >= CFG.inicioMs) grabar(ahora, vozDesde); }
             else { vozDesde = 0; piso = piso * 0.95 + Math.min(n, 0.2) * 0.05; } // el ruido de fondo solo se aprende cuando no se habla
+            // AVISO DE PROGRESO (latencia, 30/11): si el Director tarda más de `avisoProgresoMs`, un tono breve y suave (una vez por turno) confirma que te ha oído y está trabajando. No anticipa contenido.
+            if (estado === 'procesando' && procesandoDesde && ahora - procesandoDesde >= CFG.avisoProgresoMs && avisoProgresoTurno !== turno && Altavoz.activo()) { avisoProgresoTurno = turno; tonoProgreso(); }
             if (estado === 'procesando' && procesandoDesde) { const s = Math.floor((ahora - procesandoDesde) / 1000); if (s >= 2 && elsV.textoEstado) elsV.textoEstado.textContent = `El Director está pensando… ${s} s`; }
             return;
           }
@@ -1158,6 +1160,10 @@ const activeSection = 'director-ia';
           const esta = grabador; grabador.onstop = () => { const f = esta._fin || { duracion: Date.now() - inicio, habla: ultimaVoz - inicioVoz, espera: 0 }; procesarGrabacion(esta, misTrozos, f.duracion, f.habla, f.espera); };
           if (!adoptado) grabador.start();
           poner('grabando', 'Te escucho…');
+        }
+        function tonoProgreso() {
+          if (!ctx || ctx.state === 'closed') return;
+          try { const o = ctx.createOscillator(); const g = ctx.createGain(); const t = ctx.currentTime; o.type = 'sine'; o.frequency.setValueAtTime(660, t); o.frequency.linearRampToValueAtTime(880, t + 0.12); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18); o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.2); } catch { /* sin audio: solo el texto «pensando…» */ }
         }
         function terminar() { if (grabador && grabador.state !== 'inactive') { const ahora = Date.now(); grabador._fin = { duracion: ahora - inicio, habla: maxGrab > umbralVoz() ? ultimaVoz - inicioVoz : 0, espera: ahora - ultimaVoz /* si solo hubo ruido de fondo, habla=0 y se descarta */ }; procesandoDesde = ahora; poner('procesando', 'Procesando…'); try { grabador.stop(); } catch { /* ya parado */ } } }
 
