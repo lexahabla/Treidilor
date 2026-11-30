@@ -20,15 +20,20 @@
  *                          contrarias, recuperando el nombre original del vendedor del
  *                          JSON crudo guardado (`extra.scraperApiSource.seller`); si no
  *                          hay nombre, o el campo está bloqueado, sólo se INFORMA.
+ *  - non-text-specs      : especificaciones que no son texto (p. ej. `best_sellers_rank` como lista y
+ *                          `customer_reviews` como objeto, del JSON crudo de Amazon): el esquema las rechaza y la
+ *                          ficha ENTERA desaparece de la web. Se normalizan con `normalizarSpecs` (lo textual se
+ *                          conserva tal cual; el ruido de página se retira; nada se inventa). Bloqueado → solo informe.
  * ==============================================================================
  */
 
+import { normalizarSpecs, specsNoTextuales } from './specsNormalize';
 import { brandIsMerchant, normalizeBrand, normalizeSourceId } from './offerIdentity';
 import { networkFromUrl } from './productNetwork';
 
 type AnyRecord = Record<string, any>;
 
-export type RepairKind = 'brand-is-merchant' | 'fabricated-rating' | 'duplicate-offer' | 'brand-spec-mismatch' | 'malformed-merchant';
+export type RepairKind = 'brand-is-merchant' | 'fabricated-rating' | 'duplicate-offer' | 'brand-spec-mismatch' | 'malformed-merchant' | 'non-text-specs';
 
 export interface RepairItem {
   id: string;
@@ -120,6 +125,13 @@ export function planRepairs(products: AnyRecord[]): RepairPlan {
       }
     }
 
+    const noTexto = specsNoTextuales(product.specs);
+    if (noTexto.length) {
+      const label = `especificaciones no textuales (${noTexto.join(', ')})`;
+      if (locked.has('specs') || product.extra?.fieldSources?.specs === 'manual') items.push({ id, kind: 'non-text-specs', patch: {}, detail: `${label} bloqueadas o editadas a mano: solo informe` });
+      else { const n = normalizarSpecs(product.specs); items.push({ id, kind: 'non-text-specs', patch: { specs: n.specs }, detail: `${label}: ${n.retiradas.map((x) => `${x.clave} retirada (${x.motivo})`).concat(n.convertidas.map((c) => `${c} unida como texto`)).join('; ')}` }); }
+    }
+
     if (product.brand && brandIsMerchant(product.brand, product.merchant) && !locked.has('brand')) {
       items.push({ id, kind: 'brand-is-merchant', patch: { brand: null }, detail: `marca «${product.brand}» = tienda «${product.merchant}»` });
     }
@@ -163,7 +175,7 @@ export function planRepairs(products: AnyRecord[]): RepairPlan {
     for (const id of ids) items.push({ id, kind: 'duplicate-offer', patch: {}, detail: `mismo anuncio ${key} en ${ids.join(', ')}` });
   }
 
-  const summary: Record<RepairKind, number> = { 'brand-is-merchant': 0, 'fabricated-rating': 0, 'duplicate-offer': 0, 'brand-spec-mismatch': 0, 'malformed-merchant': 0 };
+  const summary: Record<RepairKind, number> = { 'brand-is-merchant': 0, 'fabricated-rating': 0, 'duplicate-offer': 0, 'brand-spec-mismatch': 0, 'malformed-merchant': 0, 'non-text-specs': 0 };
   for (const item of items) summary[item.kind]++;
   return { items, summary };
 }

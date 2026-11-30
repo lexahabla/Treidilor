@@ -24,6 +24,7 @@
 import { productSchema } from '../content.config';
 import { parsePrice } from './jsonImport/normalize';
 import { safeValidate } from './validateProducts';
+import { normalizarSpecs } from './specsNormalize';
 import { readJsonArrayFile, writeJsonArrayFile } from './jsonStore';
 import { dataFile } from './paths';
 import { invalidateCatalogCache } from './catalog';
@@ -420,8 +421,9 @@ export function normalizeScrapedAmazonData(
   const cons: string[] = [];
 
   // ── Especs: soporta objeto clave/valor o array de { key, value } ──
-  let specs =
-    (raw.specifications || raw.specs || raw.product_information || {}) as Record<string, string>;
+  // Solo texto (el esquema lo exige y una sola especificación no textual saca la ficha entera de la web): el JSON crudo de
+  // Amazon trae `best_sellers_rank` como lista y `customer_reviews` como objeto (ruido de página). Ver specsNormalize.ts.
+  let specs = normalizarSpecs(raw.specifications || raw.specs || raw.product_information || {}).specs;
   if ((!specs || Object.keys(specs).length === 0) && Array.isArray(raw.productOverview)) {
     const fromOverview: Record<string, string> = {};
     for (const item of raw.productOverview) {
