@@ -20,35 +20,35 @@ const fmtPct = (n: number) => `${n.toFixed(1).replace('.', ',')}%`;
 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" data-financial-cards>
   <div class="group/help relative flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-5 transition hover:border-sky-500/40">
     <div class="flex items-start justify-between gap-2">
-      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Facturación Total Bruta (GMV)</span>
-      <span class="relative flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-full border border-white/15 bg-white/5 text-[11px] font-bold text-slate-400 transition hover:border-sky-400 hover:text-sky-300" tabindex="0" aria-label="Ayuda: facturación bruta">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Importe declarado (estimado)</span>
+      <span class="relative flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-full border border-white/15 bg-white/5 text-[11px] font-bold text-slate-400 transition hover:border-sky-400 hover:text-sky-300" tabindex="0" aria-label="Ayuda: importe declarado">
         ?
         <span class="pointer-events-none absolute right-0 top-full z-30 mt-2 w-60 rounded-lg border border-sky-500/30 bg-slate-950 px-3 py-2 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-slate-300 opacity-0 shadow-xl transition group-hover/help:opacity-100 group-focus-within/help:opacity-100" role="tooltip">
-          Suma de todos los importes brutos vendidos (GMV), antes de descontar comisiones. Es el volumen de negocio, no lo que ingresas.
+          Suma de las compras que los usuarios DECLARAN en Mi Radar, valoradas con el precio del catálogo. Es una estimación: no procede de los informes de las plataformas.
         </span>
       </span>
     </div>
     <strong class="truncate text-2xl font-extrabold text-white" data-kpi="facturacion">—</strong>
-    <span class="text-[11px] text-slate-500">Volumen de ventas del periodo</span>
+    <span class="text-[11px] text-slate-500">Declarado por usuarios, no verificado</span>
   </div>
 
   <div class="group/help relative flex min-w-0 flex-col gap-2 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] p-5 transition hover:border-emerald-400/50">
     <div class="flex items-start justify-between gap-2">
-      <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-300/90">Tu Comisión Neta Real</span>
-      <span class="relative flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-full border border-white/15 bg-white/5 text-[11px] font-bold text-slate-400 transition hover:border-emerald-400 hover:text-emerald-300" tabindex="0" aria-label="Ayuda: comisión neta">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-300/90">Comisión estimada</span>
+      <span class="relative flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-full border border-white/15 bg-white/5 text-[11px] font-bold text-slate-400 transition hover:border-emerald-400 hover:text-emerald-300" tabindex="0" aria-label="Ayuda: comisión estimada">
         ?
         <span class="pointer-events-none absolute right-0 top-full z-30 mt-2 w-60 rounded-lg border border-emerald-500/30 bg-slate-950 px-3 py-2 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-slate-300 opacity-0 shadow-xl transition group-hover/help:opacity-100 group-focus-within/help:opacity-100" role="tooltip">
-          Lo que de verdad ingresas: comisiones netas ya descontadas tras las devoluciones y ajustes de las redes.
+          Estimación: comisión declarada del producto o un 5 % de referencia sobre el importe declarado. Las comisiones reales están en «Ventas y comisiones».
         </span>
       </span>
     </div>
     <strong class="truncate text-2xl font-extrabold text-emerald-300" data-kpi="comision">—</strong>
-    <span class="text-[11px] text-slate-500">Ingreso real percibido</span>
+    <span class="text-[11px] text-slate-500">Estimación, no es ingreso cobrado</span>
   </div>
 
   <div class="group/help relative flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-5 transition hover:border-sky-500/40">
     <div class="flex items-start justify-between gap-2">
-      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Afiliados vs Venta Directa</span>
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Afiliados vs venta directa (estimado)</span>
       <span class="relative flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-full border border-white/15 bg-white/5 text-[11px] font-bold text-slate-400 transition hover:border-sky-400 hover:text-sky-300" tabindex="0" aria-label="Ayuda: reparto de ingresos">
         ?
         <span class="pointer-events-none absolute right-0 top-full z-30 mt-2 w-60 rounded-lg border border-sky-500/30 bg-slate-950 px-3 py-2 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-slate-300 opacity-0 shadow-xl transition group-hover/help:opacity-100 group-focus-within/help:opacity-100" role="tooltip">
@@ -62,16 +62,16 @@ const fmtPct = (n: number) => `${n.toFixed(1).replace('.', ',')}%`;
 
   <div class="group/help relative flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-5 transition hover:border-sky-500/40">
     <div class="flex items-start justify-between gap-2">
-      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">% de Comisión Medio</span>
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">% de comisión estimado</span>
       <span class="relative flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-full border border-white/15 bg-white/5 text-[11px] font-bold text-slate-400 transition hover:border-sky-400 hover:text-sky-300" tabindex="0" aria-label="Ayuda: comisión media">
         ?
         <span class="pointer-events-none absolute right-0 top-full z-30 mt-2 w-60 rounded-lg border border-sky-500/30 bg-slate-950 px-3 py-2 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-slate-300 opacity-0 shadow-xl transition group-hover/help:opacity-100 group-focus-within/help:opacity-100" role="tooltip">
-          Porcentaje medio de comisión que ganas sobre la facturación bruta. Subirlo (mejorando el mix de productos) aumenta el ingreso sin necesitar más tráfico.
+          Comisión estimada ÷ importe declarado. Es una referencia orientativa, no la tasa real que pagan las redes.
         </span>
       </span>
     </div>
     <strong class="truncate text-2xl font-extrabold text-white" data-kpi="pct">—</strong>
-    <span class="text-[11px] text-slate-500">Margen sobre el GMV</span>
+    <span class="text-[11px] text-slate-500">Sobre el importe declarado</span>
   </div>
 </div>
 

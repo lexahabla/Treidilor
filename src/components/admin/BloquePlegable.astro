@@ -1,0 +1,105 @@
+---
+/**
+ * TREIDILOR — Bloque plegable accesible (panel «Tráfico y ventas»).
+ * Patrón acordeón WAI-ARIA: un <button> nativo dentro del encabezado con aria-expanded y
+ * aria-controls (Enter/Espacio y clic). Plegar sólo oculta el cuerpo: los filtros, el orden y la
+ * página de las tablas internas se conservan y no hay recarga. Cada bloque es independiente
+ * (pueden anidarse) y recuerda su estado durante la sesión. También aloja los estilos globales
+ * de los controles «Mostrar más» de las tablas (src/utils/limitadorFilas.ts).
+ */
+export interface Props {
+  /** id único del bloque (también clave del estado guardado). */
+  id: string;
+  titulo: string;
+  descripcion?: string;
+  /** Nivel del encabezado (2 = bloque principal, 3 = bloque interno). */
+  nivel?: 2 | 3 | 4;
+  abierto?: boolean;
+  variante?: 'principal' | 'interno';
+  icono?: string;
+}
+
+const { id, titulo, descripcion, nivel = 3, abierto = true, variante = 'interno', icono } = Astro.props;
+const Encabezado = `h${nivel}` as 'h2' | 'h3' | 'h4';
+const idCuerpo = `${id}-cuerpo`;
+---
+
+<section
+  class:list={['bp', `bp--${variante}`]}
+  id={id}
+  data-plegable={id}
+  data-abierto-defecto={abierto ? '1' : '0'}
+  data-abierto={abierto ? '1' : '0'}
+  aria-labelledby={`${id}-titulo`}
+>
+  <div class="bp-cabecera">
+    <Encabezado class="bp-encabezado">
+      <button
+        type="button"
+        class="bp-boton"
+        id={`${id}-titulo`}
+        aria-expanded={abierto ? 'true' : 'false'}
+        aria-controls={idCuerpo}
+        data-plegable-boton={id}
+      >
+        <span class="bp-chevron" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+        {icono && <span class="bp-icono" aria-hidden="true">{icono}</span>}
+        <span class="bp-textos">
+          <span class="bp-titulo">{titulo}</span>
+          {descripcion && <span class="bp-desc">{descripcion}</span>}
+        </span>
+        <span class="bp-estado" data-plegable-estado>{abierto ? 'Ocultar' : 'Mostrar'}</span>
+      </button>
+    </Encabezado>
+    <slot name="acciones" />
+  </div>
+  <div class="bp-cuerpo" id={idCuerpo} data-plegable-cuerpo={id} hidden={!abierto}>
+    <slot />
+  </div>
+</section>
+
+<script>
+  import { iniciarPlegables } from '../../utils/plegables';
+  import { iniciarLimitadores } from '../../utils/limitadorFilas';
+  iniciarPlegables();
+  iniciarLimitadores();
+</script>
+
+<style is:global>
+  .bp { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--color-border); border-radius: var(--border-radius-lg); background: var(--color-bg-card); }
+  .bp--interno { border-radius: var(--border-radius-md); background: rgba(255, 255, 255, 0.02); }
+  .bp-cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.35rem 0.6rem 0.35rem 0.35rem; }
+  .bp-encabezado { flex: 1 1 320px; min-width: 0; margin: 0; font-size: inherit; font-weight: inherit; }
+  .bp-boton { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 44px; padding: 0.7rem 0.8rem; color: var(--color-text-main); background: transparent; border: 0; border-radius: var(--border-radius-md); cursor: pointer; font: inherit; text-align: left; }
+  .bp-boton:hover { background: var(--color-bg-card-hover); }
+  .bp-boton:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  .bp-chevron { display: inline-flex; flex: 0 0 auto; color: var(--color-text-muted); transition: transform 0.2s ease; }
+  .bp-boton[aria-expanded='false'] .bp-chevron { transform: rotate(-90deg); }
+  .bp-icono { flex: 0 0 auto; font-size: 1.15rem; }
+  .bp-textos { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; flex: 1 1 auto; }
+  .bp-titulo { font-family: var(--font-heading); font-weight: 800; letter-spacing: 0.02em; }
+  .bp--principal .bp-titulo { font-size: clamp(1.15rem, 2.4vw, 1.45rem); }
+  .bp--interno .bp-titulo { font-size: 0.92rem; text-transform: uppercase; letter-spacing: 0.06em; }
+  .bp-desc { color: var(--color-text-muted); font-size: 0.8rem; line-height: 1.5; }
+  .bp-estado { flex: 0 0 auto; padding: 0.3rem 0.7rem; color: var(--color-text-muted); border: 1px solid var(--color-border-hover); border-radius: 999px; font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+  .bp-cuerpo { padding: 0.4rem 1rem 1.2rem; display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+  .bp-cuerpo[hidden] { display: none; }
+  .bp--principal > .bp-cuerpo { padding: 0.6rem 1.25rem 1.6rem; gap: 2rem; }
+  @media (max-width: 640px) {
+    .bp-cuerpo, .bp--principal > .bp-cuerpo { padding: 0.4rem 0.6rem 1rem; }
+    .bp-estado { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .bp-chevron { transition: none; } }
+
+  /* Controles «Mostrar más / todas / menos» (creados por limitadorFilas.ts). */
+  .lf-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.6rem; }
+  .lf-controles[hidden] { display: none; }
+  .lf-estado { margin-right: auto; color: var(--color-text-muted); font-size: 0.75rem; font-weight: 700; }
+  .lf-boton { min-height: 44px; padding: 0.45rem 0.95rem; color: var(--color-text-main); background: var(--color-surface-subtle); border: 1px solid var(--color-border-hover); border-radius: 999px; cursor: pointer; font: inherit; font-size: 0.75rem; font-weight: 800; }
+  .lf-boton:hover { border-color: var(--color-primary); }
+  .lf-boton:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  .lf-boton[hidden] { display: none; }
+  [data-limite-filas] > [hidden] { display: none !important; }
+</style>

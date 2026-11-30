@@ -20,15 +20,15 @@ const fmt = new Intl.NumberFormat('es-ES');
 <div class="flex min-w-0 flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-5">
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div class="min-w-0">
-      <h3 class="text-sm font-extrabold uppercase tracking-wider text-white">Facturación Bruta vs Comisión Neta</h3>
-      <p class="mt-1 text-xs leading-relaxed text-slate-400">Evolución diaria del GMV y de tu ingreso real en el periodo seleccionado.</p>
+      <h3 class="text-sm font-extrabold uppercase tracking-wider text-white">Importe declarado vs comisión estimada</h3>
+      <p class="mt-1 text-xs leading-relaxed text-slate-400">Evolución diaria de las compras declaradas en Mi Radar (estimación, no verificada) en el periodo seleccionado.</p>
     </div>
     <div class="flex shrink-0 flex-wrap items-center gap-3">
       <span class="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-400">
-        <span class="h-2.5 w-2.5 rounded-sm bg-sky-500"></span> Bruta
+        <span class="h-2.5 w-2.5 rounded-sm bg-sky-500"></span> Declarado
       </span>
       <span class="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-400">
-        <span class="h-2.5 w-2.5 rounded-sm bg-emerald-400"></span> Neta
+        <span class="h-2.5 w-2.5 rounded-sm bg-emerald-400"></span> Comisión est.
       </span>
     </div>
   </div>
@@ -38,7 +38,7 @@ const fmt = new Intl.NumberFormat('es-ES');
       const pctBruta = maxBruta > 0 ? Math.max(Math.round((punto.facturacionBruta / maxBruta) * 100), 6) : 0;
       const pctNeta = punto.facturacionBruta > 0 ? Math.round((punto.comisionNeta / punto.facturacionBruta) * pctBruta) : 0;
       return (
-        <div class="group/bar flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${punto.etiqueta}: Bruta ${fmt.format(Math.round(punto.facturacionBruta))} € · Neta ${fmt.format(Math.round(punto.comisionNeta))} €`}>
+        <div class="group/bar flex min-w-0 flex-1 flex-col items-center gap-1.5" title={`${punto.etiqueta}: Declarado ${fmt.format(Math.round(punto.facturacionBruta))} € · Comisión est. ${fmt.format(Math.round(punto.comisionNeta))} €`}>
           <span class="text-[10px] font-bold text-slate-400 opacity-0 transition group-hover/bar:opacity-100">
             {fmt.format(Math.round(punto.comisionNeta))} €
           </span>
@@ -75,7 +75,7 @@ const fmt = new Intl.NumberFormat('es-ES');
         const pctBruta = maxBruta > 0 ? Math.max(Math.round((punto.facturacionBruta / maxBruta) * 100), 6) : 0;
         const pctNeta = punto.facturacionBruta > 0 ? Math.round((punto.comisionNeta / punto.facturacionBruta) * pctBruta) : 0;
         return `
-          <div class="group/bar flex min-w-0 flex-1 flex-col items-center gap-1.5" title="${punto.etiqueta}: Bruta ${fmt.format(Math.round(punto.facturacionBruta))} € · Neta ${fmt.format(Math.round(punto.comisionNeta))} €">
+          <div class="group/bar flex min-w-0 flex-1 flex-col items-center gap-1.5" title="${punto.etiqueta}: Declarado ${fmt.format(Math.round(punto.facturacionBruta))} € · Comisión est. ${fmt.format(Math.round(punto.comisionNeta))} €">
             <span class="text-[10px] font-bold text-slate-400 opacity-0 transition group-hover/bar:opacity-100">${fmt.format(Math.round(punto.comisionNeta))} €</span>
             <div class="relative w-full flex-1">
               <div class="absolute inset-x-0 bottom-0 overflow-hidden rounded-t-md bg-sky-600/70 transition group-hover/bar:bg-sky-500" style="height:${pctBruta}%">

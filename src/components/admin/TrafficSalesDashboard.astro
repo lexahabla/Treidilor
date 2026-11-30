@@ -11,6 +11,7 @@ import SimpleBarChart from './SimpleBarChart.astro';
 import ProductMetricsTable from './ProductMetricsTable.astro';
 import PeriodPicker, { type SeleccionPeriodo } from './PeriodPicker.astro';
 import IpExclusionManager from './IpExclusionManager.astro';
+import BloquePlegable from './BloquePlegable.astro';
 import {
   formatValor,
   type FormatoValor,
@@ -306,6 +307,7 @@ const enCurso = resumen.meses[0]?.month ?? '';
   <!-- 2. Evolución diaria (ancho completo: más tamaño y un selector de métrica
        para ver visitas, sesiones, salidas, compras o conversión en el mismo
        gráfico, todo con datos reales del tracker propio). -->
+  <BloquePlegable id="trafico-evolucion" titulo="Evolución diaria" descripcion="Visitas, sesiones, salidas, compras declaradas o conversión de cada día del periodo.">
   <section class="flex flex-col gap-4">
     <div class="flex min-w-0 flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-5 lg:p-6" data-evolucion-chart>
       <div class="flex flex-wrap items-start justify-between gap-3">
@@ -382,8 +384,10 @@ const enCurso = resumen.meses[0]?.month ?? '';
       )}
     </div>
   </section>
+  </BloquePlegable>
 
   <!-- 3. Fuentes de tráfico + productos más visitados (mismo formato de ranking) -->
+  <BloquePlegable id="trafico-fuentes" titulo="Fuentes y productos más visitados" descripcion="Reparto de sesiones por origen, dominios de referencia reales y fichas más vistas.">
   <section class="grid grid-cols-1 gap-4 lg:grid-cols-2">
     <SimpleBarChart
       titulo="Fuentes de tráfico"
@@ -408,6 +412,7 @@ const enCurso = resumen.meses[0]?.month ?? '';
       />
     </div>
   </section>
+  </BloquePlegable>
 
   <!-- 4. Recomendaciones de IA -->
   <section class="flex flex-col gap-4">
@@ -432,7 +437,7 @@ const enCurso = resumen.meses[0]?.month ?? '';
        del propio componente: no se limita al Top 10 como el ranking de arriba) -->
   <section class="flex flex-col gap-4" data-producto-metricas-section>
     <div class="admin-card" id="productoMetricasWrapper">
-      <div class="card-header card-header-toggle" id="productoMetricasToggle" role="button" aria-expanded="true" tabindex="0">
+      <div class="card-header card-header-toggle" id="productoMetricasToggle" role="button" aria-expanded="true" aria-controls="productoMetricasCuerpo" tabindex="0">
         <div class="header-icon">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
@@ -445,6 +450,9 @@ const enCurso = resumen.meses[0]?.month ?? '';
         <div class="flex flex-wrap items-center gap-3" id="productoMetricasFiltros">
           <label class="filter-check" id="filtroEstadoAlta">
             <input type="checkbox" id="chkEstadoAlta" value="alta" checked style="margin:0;" /><span style="margin-left:.2rem;">Alta demanda</span>
+          </label>
+          <label class="filter-check" id="filtroEstadoEstable">
+            <input type="checkbox" id="chkEstadoEstable" value="estable" checked style="margin:0;" /><span style="margin-left:.2rem;">Estable</span>
           </label>
           <label class="filter-check" id="filtroEstadoFriccion">
             <input type="checkbox" id="chkEstadoFriccion" value="friccion" checked style="margin:0;" /><span style="margin-left:.2rem;">Requiere optimización</span>
@@ -473,6 +481,7 @@ const enCurso = resumen.meses[0]?.month ?? '';
   </section>
 
   <!-- 5. Histórico mensual + exportación + reset -->
+  <BloquePlegable id="trafico-historico" titulo="Histórico mensual" descripcion="Meses cerrados y mes en curso; exportación a Excel y reinicio de la medición.">
   <section class="flex flex-col gap-4" data-historico>
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
@@ -513,7 +522,7 @@ const enCurso = resumen.meses[0]?.month ?? '';
         No hay meses registrados todavía.
       </p>
     ) : (
-      <div class="overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.03]">
+      <div class="overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.03]" data-limite-ancla>
         <table class="min-w-[760px] border-collapse text-left" style="width: 100%">
           <thead>
             <tr class="border-b border-white/10 bg-white/[0.02] text-[11px] uppercase tracking-wider text-slate-400">
@@ -527,7 +536,7 @@ const enCurso = resumen.meses[0]?.month ?? '';
               <th class="px-4 py-3 [text-align:right] font-bold">AOV</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-limite-filas data-limite-etiqueta="meses">
             {resumen.meses.map((mes) => (
               <tr class="border-b border-white/5 transition last:border-b-0 hover:bg-sky-500/5">
                 <td class="px-4 py-3">
@@ -566,6 +575,7 @@ const enCurso = resumen.meses[0]?.month ?? '';
       )}
     </p>
   </section>
+  </BloquePlegable>
 
   <p class="border-t border-white/10 pt-6 text-[11px] leading-relaxed text-slate-500">
     Datos del tracker propio de Treidilor (visitas de fichas, duración, salidas y compras).
@@ -708,6 +718,10 @@ const enCurso = resumen.meses[0]?.month ?? '';
     const contador = seccion.querySelector<HTMLElement>('#productoMetricasContador');
     const chkAlta = seccion.querySelector<HTMLInputElement>('#chkEstadoAlta');
     const chkFriccion = seccion.querySelector<HTMLInputElement>('#chkEstadoFriccion');
+    const chkEstable = seccion.querySelector<HTMLInputElement>('#chkEstadoEstable');
+    const filtros = seccion.querySelector<HTMLElement>('#productoMetricasFiltros');
+    // Un clic o una tecla en los filtros de la cabecera NO debe plegar la tabla.
+    const desdeFiltros = (e: Event) => !!filtros && filtros.contains(e.target as Node);
     const rangoTasa = seccion.querySelector<HTMLInputElement>('#rangoTasa');
     const valTasa = seccion.querySelector<HTMLElement>('#valTasa');
     const rangoConv = seccion.querySelector<HTMLInputElement>('#rangoConv');
@@ -735,8 +749,9 @@ const enCurso = resumen.meses[0]?.month ?? '';
     if (toggle) {
       toggle.style.cursor = 'pointer';
       toggle.setAttribute('role', 'button');
-      toggle.addEventListener('click', () => setExpandido(!expandido));
+      toggle.addEventListener('click', (e) => { if (!desdeFiltros(e)) setExpandido(!expandido); });
       toggle.addEventListener('keydown', (e) => {
+        if (desdeFiltros(e)) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           setExpandido(!expandido);
@@ -759,6 +774,7 @@ const enCurso = resumen.meses[0]?.month ?? '';
       const activos = new Set<string>();
       if (chkAlta?.checked) activos.add('alta');
       if (chkFriccion?.checked) activos.add('friccion');
+      if (chkEstable?.checked) activos.add('estable');
 
       const minTasa = rangoTasa ? Number(rangoTasa.value) : 0;
       const minConv = rangoConv ? Number(rangoConv.value) : 0;
@@ -784,7 +800,7 @@ const enCurso = resumen.meses[0]?.month ?? '';
       }
     }
 
-    [chkAlta, chkFriccion, rangoTasa, rangoConv].forEach((el) => {
+    [chkAlta, chkEstable, chkFriccion, rangoTasa, rangoConv].forEach((el) => {
       el?.addEventListener('change', aplicarFiltro);
       el?.addEventListener('input', aplicarFiltro);
     });

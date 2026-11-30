@@ -1,0 +1,540 @@
+---
+/**
+ * TREIDILOR — «Ventas y comisiones» (bloque A2 de Tráfico y ventas).
+ * SÓLO datos comerciales de fuentes verificables (informes oficiales importados; ninguna API de
+ * informes de ventas está conectada). Sin datos → estados vacíos explícitos, nunca cifras de ejemplo.
+ * Primer pintado en el servidor con el mismo renderizador que usa el cliente al filtrar, ordenar
+ * o paginar (GET /api/admin/ventas-afiliados): sin recargar y sin miles de filas en el DOM.
+ */
+import BloquePlegable from './BloquePlegable.astro';
+import { construirIndiceCatalogo, leerAlmacen } from '../../lib/ventasAfiliados/store';
+import { consultarPanel, paramsDesdePeticion, AGRUPACIONES, BASES_FECHA, ETIQUETA_BASE, TAM_INICIAL, type PeticionPanel } from '../../lib/ventasAfiliados/consulta';
+import { ESTADOS, ETIQUETA_ESTADO, ETIQUETA_PLATAFORMA, PLATAFORMAS } from '../../lib/ventasAfiliados/modelo';
+import { PRESETS, MONEDAS_ADMITIDAS } from '../../lib/ventasAfiliados/importCsv';
+import { renderSecciones } from '../../lib/ventasAfiliados/render';
+
+export interface Props {
+  /** Periodo inicial compartido con el bloque de tráfico (YYYY-MM-DD). */
+  desde: string;
+  hasta: string;
+}
+
+const { desde, hasta } = Astro.props;
+
+const peticion: PeticionPanel = {
+  filtros: { desde, hasta, base: 'operacion', plataforma: '', estado: '', producto: '', categoria: '', atribucion: '' },
+  agrupacion: 'dia',
+  productos: { pagina: 1, tam: TAM_INICIAL, orden: 'comision', dir: 'desc' },
+  operaciones: { pagina: 1, tam: TAM_INICIAL, orden: 'fecha', dir: 'desc' },
+};
+const { estado: estadoArchivo, almacen } = leerAlmacen();
+let indice = null;
+try { indice = construirIndiceCatalogo(); } catch { indice = null; }
+const vista = consultarPanel(almacen, peticion, indice);
+const secciones = renderSecciones(vista);
+const consultaInicial = paramsDesdePeticion(peticion).toString();
+
+const ETIQUETA_AGRUPACION: Record<string, string> = { dia: 'Día', semana: 'Semana', mes: 'Mes', anio: 'Año' };
+const presetsCliente = PRESETS.map((p) => ({ id: p.id, plataforma: p.plataforma, nombre: p.nombre, verificado: p.verificado, nota: p.nota, monedaPorDefecto: p.monedaPorDefecto ?? '' }));
+const monedas = [...MONEDAS_ADMITIDAS];
+---
+
+<div class="va-panel" data-va-panel data-va-consulta={consultaInicial}>
+  {estadoArchivo === 'danado' && (
+    <p class="va-aviso va-aviso--malo" role="alert">
+      El archivo de ventas verificadas está dañado y se conserva sin tocar (hay una copia .bak). No se muestran cifras ni se admiten importaciones hasta revisarlo.
+    </p>
+  )}
+
+  <p class="va-intro">
+    Sólo cifras <strong>verificables</strong> que proceden de las plataformas de afiliación (informes oficiales importados).
+    El valor de ventas es el <strong>del comercio</strong> atribuido a tus enlaces, no facturación de Treidilor; la comisión neta es
+    ingreso de afiliación tras ajustes, no beneficio fiscal ni contable. Los clics y visitas no se convierten nunca en ventas.
+    <span class="va-sutil">Última importación: <span data-va-ultima>{vista.ultimaImportacion ? new Date(vista.ultimaImportacion).toLocaleString('es-ES', { timeZone: 'UTC' }) + ' UTC' : 'ninguna'}</span>.</span>
+  </p>
+
+  <!-- Filtros comunes del bloque (independientes del bloque de tráfico; mismo periodo inicial). -->
+  <form class="va-filtros" data-va-filtros role="search" aria-label="Filtros de ventas y comisiones">
+    <div class="va-presets" role="group" aria-label="Periodos rápidos">
+      <span class="va-etq">Periodo</span>
+      <button type="button" class="va-chip" data-va-preset="7">7 días</button>
+      <button type="button" class="va-chip" data-va-preset="30">30 días</button>
+      <button type="button" class="va-chip" data-va-preset="mes">Este mes</button>
+      <button type="button" class="va-chip" data-va-preset="anio">Este año</button>
+      <button type="button" class="va-chip" data-va-preset="todo">Todo</button>
+    </div>
+    <div class="va-campos">
+      <label class="va-campo"><span>Desde</span><input type="date" name="desde" value={desde} /></label>
+      <label class="va-campo"><span>Hasta</span><input type="date" name="hasta" value={hasta} /></label>
+      <label class="va-campo"><span>Base de fecha</span>
+        <select name="base">{BASES_FECHA.map((b) => <option value={b}>{ETIQUETA_BASE[b]}</option>)}</select>
+      </label>
+      <label class="va-campo"><span>Plataforma</span>
+        <select name="plataforma"><option value="">Todas</option>{PLATAFORMAS.map((p) => <option value={p}>{ETIQUETA_PLATAFORMA[p]}</option>)}</select>
+      </label>
+      <label class="va-campo"><span>Estado de la comisión</span>
+        <select name="estado"><option value="">Todos</option>{ESTADOS.map((e) => <option value={e}>{ETIQUETA_ESTADO[e]}</option>)}</select>
+      </label>
+      <label class="va-campo"><span>Atribución</span>
+        <select name="atribucion"><option value="">Todas</option><option value="ficha">Vinculadas a una ficha</option><option value="sin_atribucion">Sin atribución a ficha</option></select>
+      </label>
+      <label class="va-campo"><span>Categoría</span>
+        <select name="categoria" data-va-categorias><option value="">Todas</option>{vista.categorias.map((c) => <option value={c}>{c}</option>)}</select>
+      </label>
+      <label class="va-campo va-campo--ancho"><span>Producto (título o id)</span><input type="search" name="producto" placeholder="Buscar producto…" autocomplete="off" /></label>
+    </div>
+    <div class="va-acciones">
+      <button type="submit" class="va-boton va-boton--primario">Aplicar filtros</button>
+      <button type="reset" class="va-boton" data-va-limpiar>Limpiar</button>
+      <a class="va-boton" data-va-exportar="operaciones" href={`/api/admin/ventas-afiliados?${consultaInicial}&formato=csv&tabla=operaciones`}>Exportar operaciones (CSV)</a>
+      <a class="va-boton" data-va-exportar="productos" href={`/api/admin/ventas-afiliados?${consultaInicial}&formato=csv&tabla=productos`}>Exportar productos (CSV)</a>
+      <span class="va-cargando" data-va-cargando role="status" aria-live="polite"></span>
+    </div>
+  </form>
+
+  <BloquePlegable id="va-resumen" titulo="Resumen de ventas y comisiones" descripcion="Valor de ventas del comercio, comisiones generadas, aprobadas, cobradas y pendientes, por moneda.">
+    <div data-va-seccion="resumen" set:html={secciones.resumen} />
+  </BloquePlegable>
+
+  <BloquePlegable id="va-plataformas" titulo="Por plataforma" descripcion="Pedidos, volumen, comisiones, tasa efectiva, cancelaciones, pendiente y fecha de actualización de Amazon, AliExpress, eBay y Temu.">
+    <div data-va-seccion="plataformas" set:html={secciones.plataformas} />
+  </BloquePlegable>
+
+  <BloquePlegable id="va-evolucion" titulo="Evolución" descripcion="Ventas netas y comisión neta por día, semana, mes o año, con la base de fecha elegida (pedido, confirmación o pago).">
+    <div class="va-campos va-campos--linea">
+      <label class="va-campo"><span>Agrupar por</span>
+        <select data-va-agrupacion>{AGRUPACIONES.map((a) => <option value={a}>{ETIQUETA_AGRUPACION[a]}</option>)}</select>
+      </label>
+      <label class="va-campo"><span>Moneda del gráfico</span>
+        <select data-va-moneda>{vista.monedas.length ? vista.monedas.map((m) => <option value={m}>{m}</option>) : <option value="">—</option>}</select>
+      </label>
+    </div>
+    <div data-va-seccion="serie" set:html={secciones.serie} />
+  </BloquePlegable>
+
+  <BloquePlegable id="va-productos" titulo="Por producto" descripcion="Ventas atribuidas por la plataforma a cada producto. Las que no se pueden vincular sin duda a una ficha aparecen como «Sin atribución a ficha» (y cuentan en los totales).">
+    <div data-va-seccion="productos" set:html={secciones.productos} />
+  </BloquePlegable>
+
+  <BloquePlegable id="va-operaciones" titulo="Operaciones y liquidaciones" descripcion="Transacciones, devoluciones, cancelaciones, ajustes, comisiones aprobadas y pagos, con su origen y fecha de sincronización.">
+    <div data-va-seccion="operaciones" set:html={secciones.operaciones} />
+  </BloquePlegable>
+
+  <BloquePlegable id="va-importar" titulo="Importar informe de una plataforma" descripcion="Sube el informe descargado del panel de afiliados (CSV/TXT/TSV). Primero se previsualiza sin guardar; reimportar el mismo informe no duplica." abierto={vista.totalOperacionesGuardadas === 0}>
+    <form class="va-importar" data-va-importar>
+      <div class="va-campos">
+        <label class="va-campo"><span>Plataforma</span>
+          <select name="plataforma" required>{PLATAFORMAS.map((p) => <option value={p}>{ETIQUETA_PLATAFORMA[p]}</option>)}</select>
+        </label>
+        <label class="va-campo va-campo--ancho"><span>Formato del informe</span>
+          <select name="preset" required>{PRESETS.map((p) => <option value={p.id} data-plataforma={p.plataforma} data-verificado={p.verificado ? '1' : '0'}>{p.verificado ? p.nombre : `${p.nombre} (sin verificar)`}</option>)}</select>
+        </label>
+        <label class="va-campo va-campo--ancho"><span>Archivo (.csv, .txt, .tsv; máx. 5 MB)</span>
+          <input type="file" name="archivo" accept=".csv,.txt,.tsv,text/csv,text/plain,text/tab-separated-values" required />
+        </label>
+        <label class="va-campo"><span>Moneda si el informe no la trae</span>
+          <select name="monedaPorDefecto"><option value="">Ninguna</option>{monedas.map((m) => <option value={m} selected={m === 'EUR'}>{m}</option>)}</select>
+        </label>
+        <label class="va-campo"><span>Formato de fecha</span>
+          <select name="formatoFecha"><option value="auto">Automático (pide elegir si es ambiguo)</option><option value="dmy">Día/mes/año</option><option value="mdy">Mes/día/año</option><option value="ymd">Año-mes-día</option></select>
+        </label>
+        <label class="va-campo"><span>Separador decimal</span>
+          <select name="separadorDecimal"><option value="auto">Automático (pide elegir si es ambiguo)</option><option value=",">Coma (1.234,56)</option><option value=".">Punto (1,234.56)</option></select>
+        </label>
+        <label class="va-campo"><span>Estado si el informe no lo trae</span>
+          <select name="estadoPorDefecto"><option value="">El del formato</option>{ESTADOS.map((e) => <option value={e}>{ETIQUETA_ESTADO[e]}</option>)}</select>
+        </label>
+      </div>
+      <p class="va-sutil" data-va-nota-preset></p>
+      <div class="va-acciones">
+        <button type="submit" class="va-boton va-boton--primario" data-va-previsualizar>Previsualizar (no guarda)</button>
+        <button type="button" class="va-boton" data-va-confirmar-importar disabled>Importar al registro</button>
+        <span class="va-cargando" data-va-import-estado role="status" aria-live="polite"></span>
+      </div>
+      <div data-va-import-resultado></div>
+    </form>
+    <h4 class="va-subtitulo">Últimas importaciones</h4>
+    <div data-va-seccion="importaciones" set:html={secciones.importaciones} />
+  </BloquePlegable>
+
+  <BloquePlegable id="va-fuentes" titulo="Fuentes de datos por plataforma" descripcion="Qué cifras de ventas se pueden obtener de cada red y cómo." abierto={false}>
+    <ul class="va-fuentes-lista">
+      <li><strong>Amazon Afiliados (España).</strong> El buscador de productos (ASIN/URL) y la API de catálogo NO dan pedidos ni comisiones. Las cifras reales están en los informes de Associates Central (ganancias y pedidos), descargables en Excel, CSV (.txt) o XML; no se ha verificado ninguna API oficial de esos informes. Aquí se importa el informe de ganancias (agregado por artículo: sin id de pedido). <span class="va-sutil">Conexión: importación manual.</span></li>
+      <li><strong>AliExpress Portals.</strong> La integración actual usa sólo métodos de catálogo y enlaces (product.query, productdetail.get, link.generate, category.get). Existe un método de pedidos de afiliado (aliexpress.affiliate.order.list) citado por terceros, pero su documentación oficial no se pudo verificar, así que no hay conector automático: importa la exportación de pedidos del portal. <span class="va-sutil">Conexión: importación manual (API sin verificar, desactivada).</span></li>
+      <li><strong>eBay Partner Network.</strong> La API Browse es de catálogo, no de ventas. Las ventas y ganancias están en el Transaction Detail Report del portal EPN (estados aprobada, pendiente y revertida; devoluciones como ganancias negativas), descargable. No se ha verificado una API pública de ese informe. <span class="va-sutil">Conexión: importación manual.</span></li>
+      <li><strong>Temu.</strong> No se ha encontrado documentación oficial de una API de pedidos o comisiones para afiliados ni un formato de exportación publicado. Sólo se admite el formato genérico con las cifras copiadas de su panel. <span class="va-sutil">Conexión: ninguna verificada.</span></li>
+      <li><strong>Compras declaradas en Mi Radar.</strong> Son confirmaciones «Sí, compré» de usuarios valoradas con el precio del catálogo y una comisión estimada: una <em>estimación</em>, separada de estas cifras verificadas y nunca sumada a ellas.</li>
+    </ul>
+  </BloquePlegable>
+</div>
+
+<script type="application/json" id="va-presets-json" set:html={JSON.stringify(presetsCliente)} />
+
+<script>
+  import { renderSecciones, esc, fmtDinero } from '../../lib/ventasAfiliados/render';
+  import { CAMPOS, ETIQUETA_CAMPO, MAX_BYTES_INFORME } from '../../lib/ventasAfiliados/importCsv';
+  import type { VistaPanel } from '../../lib/ventasAfiliados/consulta';
+
+  const panel = document.querySelector<HTMLElement>('[data-va-panel]');
+  if (panel) {
+    const API = '/api/admin/ventas-afiliados';
+    const form = panel.querySelector<HTMLFormElement>('[data-va-filtros]')!;
+    const cargando = panel.querySelector<HTMLElement>('[data-va-cargando]');
+    const selAgr = panel.querySelector<HTMLSelectElement>('[data-va-agrupacion]');
+    const selMoneda = panel.querySelector<HTMLSelectElement>('[data-va-moneda]');
+    const selCategorias = panel.querySelector<HTMLSelectElement>('[data-va-categorias]');
+    const ultima = panel.querySelector<HTMLElement>('[data-va-ultima]');
+
+    // Estado de la consulta: filtros, orden y página de cada tabla (se conserva al plegar).
+    const estado = new URLSearchParams(panel.dataset.vaConsulta || '');
+    let peticionEnCurso: AbortController | null = null;
+
+    const pintar = (v: VistaPanel) => {
+      const s = renderSecciones(v);
+      for (const [clave, html] of Object.entries(s)) {
+        const cont = panel.querySelector<HTMLElement>(`[data-va-seccion="${clave}"]`);
+        if (cont) cont.innerHTML = html;
+      }
+      if (selMoneda) {
+        const actual = v.monedaSerie ?? '';
+        selMoneda.innerHTML = v.monedas.length ? v.monedas.map((m) => `<option value="${esc(m)}"${m === actual ? ' selected' : ''}>${esc(m)}</option>`).join('') : '<option value="">—</option>';
+      }
+      if (selCategorias) {
+        const elegida = selCategorias.value;
+        selCategorias.innerHTML = `<option value="">Todas</option>${v.categorias.map((c) => `<option value="${esc(c)}"${c === elegida ? ' selected' : ''}>${esc(c)}</option>`).join('')}`;
+      }
+      if (ultima) ultima.textContent = v.ultimaImportacion ? `${new Date(v.ultimaImportacion).toLocaleString('es-ES', { timeZone: 'UTC' })} UTC` : 'ninguna';
+      panel.querySelectorAll<HTMLAnchorElement>('[data-va-exportar]').forEach((a) => {
+        a.href = `${API}?${estado.toString()}&formato=csv&tabla=${a.dataset.vaExportar}`;
+      });
+    };
+
+    const consultar = async () => {
+      peticionEnCurso?.abort();
+      const ctrl = new AbortController();
+      peticionEnCurso = ctrl;
+      if (cargando) cargando.textContent = 'Actualizando…';
+      try {
+        const r = await fetch(`${API}?${estado.toString()}`, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        const datos = await r.json();
+        if (!r.ok || !datos.success) throw new Error(datos.message || 'Error');
+        pintar(datos.vista as VistaPanel);
+        if (cargando) cargando.textContent = '';
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return;
+        if (cargando) cargando.textContent = 'No se pudieron actualizar las cifras. Vuelve a intentarlo.';
+      }
+    };
+
+    const leerFiltros = () => {
+      const fd = new FormData(form);
+      for (const k of ['desde', 'hasta', 'base', 'plataforma', 'estado', 'atribucion', 'categoria', 'producto']) {
+        const v = String(fd.get(k) ?? '').trim();
+        if (v && !(k === 'base' && v === 'operacion')) estado.set(k, v); else estado.delete(k);
+      }
+      estado.set('pp', '1');
+      estado.set('op', '1');
+    };
+
+    form.addEventListener('submit', (e) => { e.preventDefault(); leerFiltros(); consultar(); });
+    form.addEventListener('change', (e) => {
+      if ((e.target as HTMLElement).matches('select, input[type="date"]')) { leerFiltros(); consultar(); }
+    });
+    let espera: number | undefined;
+    form.querySelector('input[name="producto"]')?.addEventListener('input', () => {
+      window.clearTimeout(espera);
+      espera = window.setTimeout(() => { leerFiltros(); consultar(); }, 350);
+    });
+    form.addEventListener('reset', () => { window.setTimeout(() => { leerFiltros(); consultar(); }, 0); });
+
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    panel.querySelectorAll<HTMLButtonElement>('[data-va-preset]').forEach((b) => b.addEventListener('click', () => {
+      const hoy = new Date();
+      const d = form.elements.namedItem('desde') as HTMLInputElement;
+      const h = form.elements.namedItem('hasta') as HTMLInputElement;
+      const p = b.dataset.vaPreset;
+      if (p === 'todo') { d.value = ''; h.value = ''; }
+      else {
+        h.value = iso(hoy);
+        if (p === 'mes') d.value = iso(new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1)));
+        else if (p === 'anio') d.value = iso(new Date(Date.UTC(hoy.getUTCFullYear(), 0, 1)));
+        else d.value = iso(new Date(hoy.getTime() - (Number(p) - 1) * 86_400_000));
+      }
+      leerFiltros();
+      consultar();
+    }));
+
+    selAgr?.addEventListener('change', () => { estado.set('agrupacion', selAgr.value); consultar(); });
+    selMoneda?.addEventListener('change', () => { if (selMoneda.value) estado.set('moneda', selMoneda.value); consultar(); });
+
+    // Orden y paginación de las tablas (delegación: las tablas se repintan).
+    const claves: Record<string, { pagina: string; tam: string; orden: string; dir: string }> = {
+      productos: { pagina: 'pp', tam: 'pt', orden: 'po', dir: 'pd' },
+      operaciones: { pagina: 'op', tam: 'ot', orden: 'oo', dir: 'od' },
+    };
+    panel.addEventListener('click', (e) => {
+      const el = e.target as HTMLElement;
+      const orden = el.closest<HTMLButtonElement>('[data-va-orden]');
+      if (orden) {
+        const [tabla, campo] = (orden.dataset.vaOrden || '').split(':');
+        const k = claves[tabla];
+        if (!k) return;
+        const misma = estado.get(k.orden) === campo;
+        estado.set(k.orden, campo);
+        estado.set(k.dir, misma && estado.get(k.dir) === 'desc' ? 'asc' : 'desc');
+        estado.set(k.pagina, '1');
+        consultar().then(() => panel.querySelector<HTMLButtonElement>(`[data-va-orden="${tabla}:${campo}"]`)?.focus());
+        return;
+      }
+      const pag = el.closest<HTMLButtonElement>('[data-va-pagina]');
+      if (pag && !pag.disabled) {
+        const [tabla, n] = (pag.dataset.vaPagina || '').split(':');
+        const k = claves[tabla];
+        if (!k) return;
+        estado.set(k.pagina, n);
+        consultar().then(() => panel.querySelector<HTMLElement>(`[data-va-tabla="${tabla}"]`)?.scrollIntoView({ block: 'nearest' }));
+      }
+    });
+    panel.addEventListener('change', (e) => {
+      const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('[data-va-tam]');
+      if (!sel) return;
+      const k = claves[sel.dataset.vaTam || ''];
+      if (!k) return;
+      estado.set(k.tam, sel.value);
+      estado.set(k.pagina, '1');
+      consultar();
+    });
+
+    /* ─────────────── Importación de informes ─────────────── */
+    const fImp = panel.querySelector<HTMLFormElement>('[data-va-importar]');
+    const presets: { id: string; plataforma: string; nombre: string; verificado: boolean; nota: string; monedaPorDefecto: string }[] =
+      JSON.parse(document.getElementById('va-presets-json')?.textContent || '[]');
+    if (fImp) {
+      const selPlat = fImp.elements.namedItem('plataforma') as HTMLSelectElement;
+      const selPreset = fImp.elements.namedItem('preset') as HTMLSelectElement;
+      const nota = fImp.querySelector<HTMLElement>('[data-va-nota-preset]');
+      const resultado = fImp.querySelector<HTMLElement>('[data-va-import-resultado]')!;
+      const estadoImp = fImp.querySelector<HTMLElement>('[data-va-import-estado]')!;
+      const btnImportar = fImp.querySelector<HTMLButtonElement>('[data-va-confirmar-importar]')!;
+      let contenido = '';
+      let nombreArchivo = '';
+      let mapeo: Record<string, string> | undefined;
+
+      const sincronizarPresets = () => {
+        const plat = selPlat.value;
+        let primeraValida = '';
+        Array.from(selPreset.options).forEach((o) => {
+          const valido = o.dataset.plataforma === plat || o.dataset.plataforma === 'otra';
+          o.hidden = !valido;
+          o.disabled = !valido;
+          if (valido && !primeraValida && o.dataset.plataforma === plat) primeraValida = o.value;
+        });
+        if (selPreset.selectedOptions[0]?.disabled || (primeraValida && selPreset.value === 'generico' && plat !== 'otra' && plat !== 'temu')) {
+          selPreset.value = primeraValida || 'generico';
+        }
+        const p = presets.find((x) => x.id === selPreset.value);
+        if (nota) nota.textContent = p ? `${p.verificado ? 'Columnas según documentación oficial.' : 'Columnas NO verificadas con documentación oficial: revisa el mapeo.'} ${p.nota}` : '';
+      };
+      const invalidar = () => { btnImportar.disabled = true; };
+      selPlat.addEventListener('change', () => { mapeo = undefined; sincronizarPresets(); invalidar(); });
+      selPreset.addEventListener('change', () => { mapeo = undefined; sincronizarPresets(); invalidar(); });
+      fImp.addEventListener('change', (e) => { if ((e.target as HTMLElement).closest('[data-va-mapeo]')) invalidar(); });
+      sincronizarPresets();
+
+      const archivo = fImp.elements.namedItem('archivo') as HTMLInputElement;
+      archivo.addEventListener('change', () => { contenido = ''; mapeo = undefined; invalidar(); resultado.innerHTML = ''; });
+
+      const leerArchivo = (f: File) => new Promise<string>((ok, ko) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result ?? ''));
+        r.onerror = () => ko(new Error('No se pudo leer el archivo'));
+        r.readAsText(f, 'utf-8');
+      });
+
+      const leerMapeo = () => {
+        const sels = resultado.querySelectorAll<HTMLSelectElement>('[data-va-mapeo]');
+        if (!sels.length) return mapeo;
+        const m: Record<string, string> = {};
+        sels.forEach((s) => { m[s.dataset.vaMapeo!] = s.value; });
+        return m;
+      };
+
+      const cuerpo = (accion: string) => {
+        const fd = new FormData(fImp);
+        const confirmar = resultado.querySelector<HTMLInputElement>('[data-va-confirmar-solape]');
+        const confirmarMapeo = resultado.querySelector<HTMLInputElement>('[data-va-confirmar-mapeo]');
+        return JSON.stringify({
+          accion,
+          plataforma: fd.get('plataforma'),
+          preset: fd.get('preset'),
+          nombreArchivo,
+          contenido,
+          mapeo: leerMapeo(),
+          formatoFecha: fd.get('formatoFecha'),
+          separadorDecimal: fd.get('separadorDecimal'),
+          monedaPorDefecto: fd.get('monedaPorDefecto') || undefined,
+          estadoPorDefecto: fd.get('estadoPorDefecto') || undefined,
+          confirmarSolapamiento: confirmar?.checked === true,
+          confirmarMapeo: confirmarMapeo?.checked === true,
+        });
+      };
+
+      const pintarInforme = (inf: any, mensaje: string, tono: 'ok' | 'malo' | 'aviso') => {
+        if (!inf) { resultado.innerHTML = `<p class="va-aviso va-aviso--${tono}" role="alert">${esc(mensaje)}</p>`; return; }
+        const opciones = (sel: string | null) => `<option value="">— Sin columna —</option>${(inf.cabeceras as string[]).map((c) => `<option value="${esc(c)}"${c === sel ? ' selected' : ''}>${esc(c)}</option>`).join('')}`;
+        const mapeoHtml = (CAMPOS as readonly string[]).map((c) => `<label class="va-campo"><span>${esc(ETIQUETA_CAMPO[c as keyof typeof ETIQUETA_CAMPO])}</span><select data-va-mapeo="${esc(c)}">${opciones(inf.mapeo?.[c] ?? null)}</select></label>`).join('');
+        const errores = (inf.errores as { fila: number; error: string }[]).map((e) => `<li>Línea ${e.fila}: ${esc(e.error)}</li>`).join('');
+        const muestra = (inf.muestra as any[]).map((m) => `<tr><td>${esc(m.fecha)}</td><td>${esc(m.tipo)}</td><td>${esc(m.estado)}</td><td class="va-mono">${esc(m.transaccionId || '—')}</td><td>${esc(m.titulo || m.productoIdPlataforma || '—')}</td><td class="va-num">${m.importeVenta == null ? '—' : esc(fmtDinero(m.importeVenta, m.moneda))}</td><td class="va-num">${m.comision == null ? '—' : esc(fmtDinero(m.comision, m.moneda))}</td></tr>`).join('');
+        const solapes = (inf.solapes as any[]).length
+          ? `<div class="va-aviso va-aviso--aviso"><p>Este informe no trae ids de pedido y se solapa con: ${(inf.solapes as any[]).map((s) => `${esc(s.nombreArchivo)} (${esc(s.periodoDesde)} – ${esc(s.periodoHasta)})`).join(', ')}. Si son los mismos datos se contarían dos veces.</p><label class="va-check"><input type="checkbox" data-va-confirmar-solape /> Confirmo que son datos distintos</label></div>`
+          : '';
+        // Formato SIN VERIFICAR (Amazon, AliExpress): el mapeo automático puede equivocarse; importar exige confirmarlo.
+        const sinVerificar = inf.presetVerificado === false
+          ? `<div class="va-aviso va-aviso--aviso" data-va-sin-verificar><p><strong>Formato sin verificar.</strong> Los nombres de columna de este informe no proceden de documentación oficial: comprueba en «Mapeo de columnas» y en la muestra que fecha, importe, comisión, estado y moneda caen en la columna correcta.</p><label class="va-check"><input type="checkbox" data-va-confirmar-mapeo /> He revisado el mapeo y es correcto</label></div>`
+          : '';
+        resultado.innerHTML = `
+          <p class="va-aviso va-aviso--${tono}" role="status">${esc(mensaje)}</p>
+          ${sinVerificar}
+          <ul class="va-recuento">
+            <li>Filas de datos: <strong>${inf.filas}</strong></li><li>Válidas: <strong>${inf.validas}</strong></li><li>Rechazadas: <strong>${inf.rechazadas}</strong></li>
+            <li>Nuevas: <strong>${inf.nuevas}</strong></li><li>Actualizadas: <strong>${inf.actualizadas}</strong></li><li>Sin cambios: <strong>${inf.sinCambios}</strong></li>
+            <li>Periodo: <strong>${esc(inf.periodoDesde ?? '—')} – ${esc(inf.periodoHasta ?? '—')}</strong></li><li>Monedas: <strong>${esc((inf.monedas as string[]).join(', ') || '—')}</strong></li>
+            ${inf.yaImportado ? '<li><strong>Este mismo archivo ya se importó antes.</strong></li>' : ''}
+          </ul>
+          ${(inf.avisos as string[]).length ? `<ul class="va-avisos">${(inf.avisos as string[]).map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+          ${solapes}
+          ${errores ? `<details class="va-detalles" open><summary>Filas rechazadas (${inf.rechazadas}${inf.rechazadas > 50 ? ', se muestran 50' : ''})</summary><ul>${errores}</ul></details>` : ''}
+          ${muestra ? `<details class="va-detalles"><summary>Muestra de las primeras operaciones</summary><div class="va-tabla-envoltorio"><table class="va-tabla"><thead><tr><th scope="col">Fecha</th><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Transacción</th><th scope="col">Producto</th><th scope="col">Venta</th><th scope="col">Comisión</th></tr></thead><tbody>${muestra}</tbody></table></div></details>` : ''}
+          <details class="va-detalles"${inf.validas ? '' : ' open'}><summary>Mapeo de columnas (cámbialo y vuelve a previsualizar)</summary><div class="va-campos">${mapeoHtml}</div></details>`;
+      };
+
+      const enviar = async (accion: 'previsualizar' | 'importar') => {
+        const f = archivo.files?.[0];
+        if (!f) { pintarInforme(null, 'Elige primero el archivo del informe.', 'malo'); return; }
+        if (/\.xlsx?$/i.test(f.name)) { pintarInforme(null, 'Los archivos Excel no se admiten: descarga el informe en CSV (Amazon lo ofrece como .txt).', 'malo'); return; }
+        if (f.size > MAX_BYTES_INFORME) { pintarInforme(null, 'El archivo supera 5 MB: descárgalo por periodos más cortos.', 'malo'); return; }
+        try {
+          if (!contenido) { contenido = await leerArchivo(f); nombreArchivo = f.name; }
+        } catch {
+          pintarInforme(null, 'No se pudo leer el archivo.', 'malo');
+          return;
+        }
+        mapeo = leerMapeo();
+        estadoImp.textContent = accion === 'importar' ? 'Importando…' : 'Analizando…';
+        btnImportar.disabled = true;
+        try {
+          const r = await fetch(`${API}/importar`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ventas-Import': '1' }, body: cuerpo(accion) });
+          const d = await r.json();
+          estadoImp.textContent = '';
+          if (!d.success) {
+            pintarInforme(d.informe ?? null, d.message || 'No se pudo procesar el informe.', d.code === 'solapamiento' || d.code === 'mapeo_sin_verificar' ? 'aviso' : 'malo');
+            if (d.code === 'solapamiento' || d.code === 'mapeo_sin_verificar') btnImportar.disabled = false;
+            return;
+          }
+          if (accion === 'previsualizar') {
+            pintarInforme(d.informe, 'Vista previa: todavía no se ha guardado nada.', 'aviso');
+            btnImportar.disabled = !(d.informe?.validas > 0);
+          } else {
+            pintarInforme(d.informe, d.guardado ? 'Importación guardada.' : 'No había cambios: el registro ya estaba al día (no se duplicó nada).', 'ok');
+            contenido = '';
+            consultar();
+          }
+        } catch {
+          estadoImp.textContent = '';
+          pintarInforme(null, 'Error de conexión: no se guardó nada.', 'malo');
+        }
+      };
+
+      fImp.addEventListener('submit', (e) => { e.preventDefault(); enviar('previsualizar'); });
+      btnImportar.addEventListener('click', () => enviar('importar'));
+    }
+  }
+</script>
+
+<style is:global>
+  .va-panel { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; color: var(--color-text-main); }
+  .va-intro { margin: 0; color: var(--color-text-muted); font-size: 0.85rem; line-height: 1.6; max-width: 960px; }
+  .va-sutil { color: var(--color-text-dim); font-size: 0.75rem; }
+  .va-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .va-filtros, .va-importar { display: flex; flex-direction: column; gap: 0.8rem; padding: 1rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-md); background: rgba(255, 255, 255, 0.02); }
+  .va-presets, .va-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .va-etq { color: var(--color-text-muted); font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; }
+  .va-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.7rem; }
+  .va-campos--linea { display: flex; flex-wrap: wrap; }
+  .va-campo { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; font-size: 0.72rem; font-weight: 700; color: var(--color-text-muted); }
+  .va-campo--ancho { grid-column: span 2; }
+  .va-campo input, .va-campo select { min-height: 44px; padding: 0.45rem 0.6rem; color: var(--color-text-main); background: var(--color-surface-subtle); border: 1px solid var(--color-border-hover); border-radius: var(--border-radius-sm); font: inherit; font-size: 0.82rem; }
+  .va-campo input:focus-visible, .va-campo select:focus-visible, .va-chip:focus-visible, .va-boton:focus-visible, .va-orden:focus-visible, .va-pag-boton:focus-visible, .va-pag-tam select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  .va-chip, .va-boton, .va-pag-boton { display: inline-flex; align-items: center; min-height: 44px; padding: 0.45rem 0.95rem; color: var(--color-text-main); background: var(--color-surface-subtle); border: 1px solid var(--color-border-hover); border-radius: 999px; cursor: pointer; font: inherit; font-size: 0.75rem; font-weight: 800; text-decoration: none; }
+  .va-chip:hover, .va-boton:hover, .va-pag-boton:hover:not(:disabled) { border-color: var(--color-primary); }
+  .va-boton--primario { color: #fff; background: var(--color-primary); border-color: var(--color-primary); }
+  .va-boton--primario:hover { background: var(--color-primary-hover); }
+  .va-boton:disabled, .va-pag-boton:disabled { opacity: 0.45; cursor: not-allowed; }
+  .va-cargando { color: var(--color-text-muted); font-size: 0.75rem; font-weight: 700; }
+  .va-vacio { margin: 0; padding: 1rem 1.1rem; color: var(--color-text-muted); border: 1px dashed var(--color-border-hover); border-radius: var(--border-radius-md); font-size: 0.85rem; line-height: 1.6; }
+  .va-aviso { margin: 0; padding: 0.7rem 0.9rem; color: var(--color-accent-amber); background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--border-radius-sm); font-size: 0.8rem; line-height: 1.5; }
+  .va-aviso--malo { color: #fda4af; background: rgba(244, 63, 94, 0.08); border-color: rgba(244, 63, 94, 0.35); }
+  .va-aviso--ok { color: #6ee7b7; background: rgba(16, 185, 129, 0.08); border-color: rgba(16, 185, 129, 0.35); }
+  .va-moneda { display: flex; flex-direction: column; gap: 0.6rem; padding-bottom: 1rem; border-bottom: 1px solid var(--color-border); }
+  .va-moneda:last-child { border-bottom: 0; }
+  .va-moneda-titulo { margin: 0; font-size: 0.95rem; font-weight: 800; }
+  .va-grupo-titulo { margin: 0.4rem 0 0; color: var(--color-text-muted); font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; }
+  .va-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.7rem; }
+  .va-kpi { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; padding: 0.85rem 0.95rem; background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--border-radius-md); }
+  .va-kpi-titulo { color: var(--color-text-muted); font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; cursor: help; }
+  .va-kpi-valor { font-size: 1.25rem; font-weight: 800; overflow-wrap: anywhere; }
+  .va-kpi-nota { color: var(--color-text-dim); font-size: 0.72rem; line-height: 1.4; }
+  .va-var { font-size: 0.72rem; font-weight: 700; }
+  .va-var--sube { color: #6ee7b7; }
+  .va-var--baja { color: #fda4af; }
+  .va-var--neutro { color: var(--color-text-muted); }
+  .va-tabla-envoltorio { overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--border-radius-md); }
+  .va-tabla { width: 100%; min-width: 760px; border-collapse: collapse; text-align: left; font-size: 0.8rem; }
+  .va-tabla th, .va-tabla td { padding: 0.65rem 0.8rem; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+  .va-tabla thead th { color: var(--color-text-muted); background: rgba(255, 255, 255, 0.02); font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; }
+  .va-tabla tbody tr:hover { background: rgba(59, 130, 246, 0.05); }
+  .va-tabla tbody th { font-weight: 800; }
+  .va-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .va-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; overflow-wrap: anywhere; }
+  .va-fuente { color: var(--color-text-muted); font-size: 0.72rem; min-width: 180px; }
+  .va-titulo-prod { font-weight: 700; }
+  .va-orden { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 32px; padding: 0; color: inherit; background: none; border: 0; cursor: pointer; font: inherit; text-transform: inherit; letter-spacing: inherit; }
+  .va-insignia { display: inline-flex; padding: 0.2rem 0.55rem; border: 1px solid; border-radius: 999px; font-size: 0.68rem; font-weight: 800; white-space: nowrap; }
+  .va-insignia--ok { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.1); }
+  .va-insignia--info { color: #93c5fd; border-color: rgba(59, 130, 246, 0.4); background: rgba(59, 130, 246, 0.1); }
+  .va-insignia--aviso { color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.1); }
+  .va-insignia--malo { color: #fda4af; border-color: rgba(244, 63, 94, 0.4); background: rgba(244, 63, 94, 0.1); }
+  .va-insignia--neutro { color: var(--color-text-muted); border-color: var(--color-border-hover); }
+  .va-paginacion { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.6rem; }
+  .va-pag-estado { margin-right: auto; color: var(--color-text-muted); font-size: 0.75rem; font-weight: 700; }
+  .va-pag-texto { color: var(--color-text-muted); font-size: 0.75rem; }
+  .va-pag-tam { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--color-text-muted); font-size: 0.72rem; font-weight: 700; }
+  .va-pag-tam select { min-height: 44px; padding: 0.3rem 0.5rem; color: var(--color-text-main); background: var(--color-surface-subtle); border: 1px solid var(--color-border-hover); border-radius: var(--border-radius-sm); font: inherit; }
+  .va-leyenda { display: flex; flex-wrap: wrap; gap: 1rem; color: var(--color-text-muted); font-size: 0.75rem; font-weight: 700; }
+  .va-leyenda i { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.3rem; border-radius: 2px; vertical-align: middle; }
+  .va-l-v, .va-barra-v { background: var(--color-primary); }
+  .va-l-c, .va-barra-c { background: var(--color-accent); }
+  /* position: relative: los textos .va-oculto (absolutos) de las barras quedan dentro del área con scroll;
+     sin él escapaban del recorte y ensanchaban la página en móvil (390 px → 509 px de ancho). */
+  .va-grafico { position: relative; display: flex; align-items: stretch; gap: 3px; height: 220px; margin: 0.6rem 0 0; padding: 0; list-style: none; overflow-x: auto; }
+  .va-barra { position: relative; display: flex; flex: 1 0 14px; flex-direction: column; align-items: center; gap: 0.3rem; min-width: 14px; }
+  .va-barra-pista { display: flex; flex: 1; align-items: flex-end; gap: 1px; width: 100%; }
+  .va-barra-v, .va-barra-c { display: block; flex: 1; border-radius: 3px 3px 0 0; }
+  .va-neg { background: repeating-linear-gradient(45deg, #f43f5e, #f43f5e 3px, transparent 3px, transparent 6px); }
+  .va-barra-etq { color: var(--color-text-dim); font-size: 0.58rem; white-space: nowrap; }
+  .va-recuento { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 0.6rem 0; padding: 0; list-style: none; font-size: 0.8rem; color: var(--color-text-muted); }
+  .va-avisos { margin: 0.4rem 0; padding-left: 1.1rem; color: var(--color-accent-amber); font-size: 0.78rem; line-height: 1.5; }
+  .va-detalles { margin-top: 0.6rem; font-size: 0.8rem; }
+  .va-detalles summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 800; }
+  .va-detalles ul { max-height: 320px; overflow-y: auto; padding-left: 1.1rem; color: var(--color-text-muted); }
+  .va-check { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; font-weight: 700; }
+  .va-subtitulo { margin: 0.5rem 0 0; font-size: 0.8rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); }
+  .va-fuentes-lista { display: flex; flex-direction: column; gap: 0.7rem; margin: 0; padding-left: 1.1rem; color: var(--color-text-muted); font-size: 0.82rem; line-height: 1.6; }
+  .va-fuentes-lista strong { color: var(--color-text-main); }
+  @media (max-width: 640px) {
+    .va-campo--ancho { grid-column: span 1; }
+    .va-kpis { grid-template-columns: 1fr 1fr; }
+    .va-kpi-valor { font-size: 1.05rem; }
+  }
+  @media (max-width: 480px) { .va-kpis { grid-template-columns: 1fr; } }
+</style>

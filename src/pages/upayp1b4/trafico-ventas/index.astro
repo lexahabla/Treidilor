@@ -16,8 +16,11 @@ import FinancialHeaderCards from '../../../components/admin/FinancialHeaderCards
 import RevenueChart from '../../../components/admin/RevenueChart.astro';
 import SalesHistoryTable from '../../../components/admin/SalesHistoryTable.astro';
 import SalesAITips from '../../../components/admin/SalesAITips.astro';
+import BloquePlegable from '../../../components/admin/BloquePlegable.astro';
+import AffiliateSalesPanel from '../../../components/admin/AffiliateSalesPanel.astro';
 import { getSessionUser } from '../../../lib/adminAuth';
 import { getRegistrosVentas, getSerieIngresos, filtrarPorRango } from '../../../lib/salesLedger';
+import { rangoDesdeParamsTrafico } from '../../../lib/ventasAfiliados/consulta';
 
 const sessionUser = getSessionUser(Astro.request);
 if (!sessionUser) return Astro.redirect('/upayp1b4');
@@ -34,6 +37,8 @@ const desdeISO = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000).toISOString().s
 const registrosVentas = getRegistrosVentas();
 const serieIngresos = getSerieIngresos(registrosVentas);
 const registrosIniciales = filtrarPorRango(registrosVentas, desdeISO, hoyISO);
+// Periodo de partida de «Ventas y comisiones»: el mismo que el calendario de tráfico (datos independientes).
+const rangoVentas = rangoDesdeParamsTrafico(Astro.url.searchParams);
 ---
 
 <Layout
@@ -51,7 +56,8 @@ const registrosIniciales = filtrarPorRango(registrosVentas, desdeISO, hoyISO);
       title="Tráfico y Ventas"
     >
       <Fragment slot="subtitle">
-        Resumen global, ranking por producto y recomendaciones de IA. Pasa el cursor sobre el
+        Dos bloques independientes y plegables: <strong>Tráfico de productos</strong> (tracker propio) y
+        <strong>Ventas y comisiones</strong> (sólo informes verificados de las plataformas). Pasa el cursor sobre el
         <strong>?</strong> de cada métrica para ver su definición.
       </Fragment>
       <div slot="actions">
@@ -64,40 +70,63 @@ const registrosIniciales = filtrarPorRango(registrosVentas, desdeISO, hoyISO);
 
     <AdminNav context="catalogo" active="analytics" user={sessionUser} />
 
-    <TrafficSalesDashboard />
+    <!-- ======================================================================
+         BLOQUE A1 — TRÁFICO DE PRODUCTOS (plegable e independiente)
+         ====================================================================== -->
+    <BloquePlegable
+      id="bloque-trafico"
+      nivel={2}
+      variante="principal"
+      icono="📊"
+      titulo="Tráfico de productos"
+      descripcion="Visitas, sesiones, fuentes, salidas a tienda (clics de afiliado), conversión y rendimiento por producto del tracker propio. Los clics no son ventas."
+    >
+      <TrafficSalesDashboard />
+    </BloquePlegable>
 
     <!-- ======================================================================
-         BLOQUE 2 — CONTROL DE VENTAS, COMISIONES E INGRESOS
+         BLOQUE A2 — VENTAS Y COMISIONES (sólo datos comerciales; plegable)
          ====================================================================== -->
-    <section class="sales-block" aria-labelledby="ventas-titulo">
-      <div class="sales-separator">
-        <h2 id="ventas-titulo" class="sales-separator-title">💰 Control de Ventas, Comisiones e Ingresos</h2>
-        <p class="sales-separator-sub">
-          Facturación bruta, comisión neta real, historial de transacciones y consejos de IA para
-          mejorar tu margen. Usa el filtro de periodo para ajustar todo el bloque.
-        </p>
-      </div>
+    <BloquePlegable
+      id="bloque-ventas"
+      nivel={2}
+      variante="principal"
+      icono="💶"
+      titulo="Ventas y comisiones"
+      descripcion="Ventas atribuidas y comisiones verificadas con los informes de Amazon, AliExpress, eBay y Temu. Sin fuente verificada, el bloque lo dice: nunca muestra estimaciones como ventas."
+    >
+      <AffiliateSalesPanel desde={rangoVentas.desde} hasta={rangoVentas.hasta} />
 
-      {registrosVentas.length === 0 && (
-        <div class="sales-empty-note">
-          Aún no hay ventas confirmadas. Este bloque se alimenta de las confirmaciones reales
-          "¿Llegaste a comprar?" del Return Flow de Mi Radar (no hay checkout propio ni webhook de
-          las redes de afiliados): en cuanto un usuario confirme una compra aquí aparecerán sus
-          cifras reales, nunca datos de ejemplo.
-        </div>
-      )}
+      <!-- Compras DECLARADAS por usuarios (Return Flow de Mi Radar): estimación separada, nunca sumada a las verificadas. -->
+      <BloquePlegable
+        id="ventas-declaradas"
+        titulo="Compras declaradas por usuarios (estimación, no verificada)"
+        descripcion="Confirmaciones «Sí, compré» de Mi Radar valoradas con el precio del catálogo y una comisión estimada. No proceden de las plataformas ni se suman a las ventas verificadas."
+        abierto={false}
+      >
+        <section class="sales-block" aria-labelledby="ventas-titulo">
+          <h3 id="ventas-titulo" class="sales-separator-title">Compras declaradas en Mi Radar</h3>
+          {registrosVentas.length === 0 && (
+            <div class="sales-empty-note">
+              Aún no hay compras declaradas. Este bloque se alimenta de las confirmaciones "¿Llegaste a comprar?" del
+              Return Flow de Mi Radar: son declaraciones de usuarios, no transacciones verificadas por las redes de
+              afiliados, y su importe es una estimación con el precio del catálogo. Nunca se muestran datos de ejemplo.
+            </div>
+          )}
 
-      <DateRangeFilter desde={desdeISO} hasta={hoyISO} />
+          <DateRangeFilter desde={desdeISO} hasta={hoyISO} />
 
-      <FinancialHeaderCards registros={registrosIniciales} />
+          <FinancialHeaderCards registros={registrosIniciales} />
 
-      <div class="sales-grid">
-        <RevenueChart serie={serieIngresos} />
-        <SalesAITips registros={registrosIniciales} />
-      </div>
+          <div class="sales-grid">
+            <RevenueChart serie={serieIngresos} />
+            <SalesAITips registros={registrosIniciales} />
+          </div>
 
-      <SalesHistoryTable registros={registrosIniciales} />
-    </section>
+          <SalesHistoryTable registros={registrosIniciales} />
+        </section>
+      </BloquePlegable>
+    </BloquePlegable>
 
     <!-- Datos embebidos para que los componentes del bloque recalculen en cliente. -->
     <script type="application/json" id="ventas-registros-json" set:html={JSON.stringify(registrosVentas)} />
@@ -155,9 +184,7 @@ const registrosIniciales = filtrarPorRango(registrosVentas, desdeISO, hoyISO);
 
   /* Bloque 2 — Control de Ventas, Comisiones e Ingresos */
   .sales-block { display: flex; flex-direction: column; gap: 1.5rem; }
-  .sales-separator { display: flex; flex-direction: column; gap: 0.75rem; padding: 2rem 0 1rem; border-top: 1px solid var(--color-border); }
-  .sales-separator-title { font-family: var(--font-heading); font-size: clamp(1.4rem, 2.8vw, 1.9rem); font-weight: 800; color: var(--color-text-main); line-height: 1.25; }
-  .sales-separator-sub { color: var(--color-text-muted); font-size: 0.92rem; max-width: 820px; line-height: 1.6; }
+  .sales-separator-title { margin: 0; font-family: var(--font-heading); font-size: clamp(1.05rem, 2.2vw, 1.3rem); font-weight: 800; color: var(--color-text-main); line-height: 1.25; }
   .sales-empty-note { padding: 0.9rem 1.1rem; color: #fbbf24; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 14px; font-size: 0.85rem; line-height: 1.6; max-width: 900px; }
   .sales-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 

@@ -43,7 +43,7 @@ const fmt = new Intl.NumberFormat('es-ES');
     )}
   </div>
 
-  <ul class="mt-5 flex flex-col gap-3.5">
+  <ul class="mt-5 flex flex-col gap-3.5" data-limite-filas data-limite-etiqueta="elementos">
     {items.map((item) => {
       const pct = maximo > 0 ? Math.max(Math.round((item.valor / maximo) * 100), 4) : 0;
       return (

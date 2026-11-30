@@ -116,7 +116,7 @@ export function getConsejosVentasIA(registros: RegistroVenta[]): ConsejoVentasIA
   if (registros.length < 3) {
     return [{
       id: 'cv-sin-datos',
-      titulo: 'Aún no hay suficientes ventas confirmadas',
+      titulo: 'Aún no hay suficientes compras declaradas',
       detalle: 'Estos consejos se calculan a partir de las compras que los propios usuarios confirman en el Return Flow de Mi Radar ("¿Llegaste a comprar?"). En cuanto haya varias confirmaciones en el periodo, aquí aparecerán oportunidades y alertas reales sobre tu mix de comisiones.',
       tipo: 'info',
     }];
@@ -147,7 +147,7 @@ export function getConsejosVentasIA(registros: RegistroVenta[]): ConsejoVentasIA
     consejos.push({
       id: 'cv-mejor-margen',
       titulo: `${mejorMargen.proveedor} tiene tu mejor margen`,
-      detalle: `Su comisión media es del ${pct(mejorMargen.pctComision)}% sobre lo vendido, con ${mejorMargen.n} venta(s) confirmada(s) en el periodo. Prioriza sus productos en portada y en el Dependiente IA para ganar ingreso sin necesitar más tráfico.`,
+      detalle: `Su comisión media es del ${pct(mejorMargen.pctComision)}% sobre lo vendido, con ${mejorMargen.n} compra(s) declarada(s) en el periodo (comisión estimada). Prioriza sus productos en portada y en el Dependiente IA para ganar ingreso sin necesitar más tráfico.`,
       tipo: 'oportunidad',
     });
   }
@@ -159,7 +159,7 @@ export function getConsejosVentasIA(registros: RegistroVenta[]): ConsejoVentasIA
     consejos.push({
       id: 'cv-peor-margen',
       titulo: `Revisa el margen de ${peorMargen.proveedor}`,
-      detalle: `Convierte (${peorMargen.n} ventas confirmadas) pero su comisión media (${pct(peorMargen.pctComision)}%) está por debajo de tu media del periodo (${pct(resumen.porcentajeComisionMedio)}%). Compara con otro programa de la misma categoría antes de seguir promocionándolo igual.`,
+      detalle: `Convierte (${peorMargen.n} compras declaradas) pero su comisión media (${pct(peorMargen.pctComision)}%) está por debajo de tu media del periodo (${pct(resumen.porcentajeComisionMedio)}%). Compara con otro programa de la misma categoría antes de seguir promocionándolo igual.`,
       tipo: 'alerta',
     });
   }
@@ -168,8 +168,8 @@ export function getConsejosVentasIA(registros: RegistroVenta[]): ConsejoVentasIA
   if (mayorVolumen && (filas.length === 1 || consejos.length < 3)) {
     consejos.push({
       id: 'cv-mayor-volumen',
-      titulo: `${mayorVolumen.proveedor} concentra tu facturación`,
-      detalle: `Supone el ${mayorVolumen.pctBruto.toFixed(0)}% de la facturación bruta confirmada del periodo (${mayorVolumen.n} venta(s)). Si su margen se mantiene estable, es tu red más previsible para planificar el promocionado.`,
+      titulo: `${mayorVolumen.proveedor} concentra el importe declarado`,
+      detalle: `Supone el ${mayorVolumen.pctBruto.toFixed(0)}% del importe declarado del periodo (${mayorVolumen.n} venta(s)). Si su margen se mantiene estable, es tu red más previsible para planificar el promocionado.`,
       tipo: 'info',
     });
   }
