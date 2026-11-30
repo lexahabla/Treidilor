@@ -82,7 +82,7 @@ export function sugerenciasSinCategoria(productos: Product[] = fichasCompletas()
 }
 
 /* ───────────────────────── escrituras ───────────────────────── */
-export function crearCategoriaAutomatizada(input: { nombre?: unknown; padre?: unknown; clave?: unknown }, clientId: string): { ok: true; status: number; categoria: { id: string; nombre: string; padre: string | null }; existente: boolean; repetida: boolean } | Fallo {
+export function crearCategoriaAutomatizada(input: { nombre?: unknown; padre?: unknown; clave?: unknown; id?: unknown }, clientId: string): { ok: true; status: number; categoria: { id: string; nombre: string; padre: string | null }; existente: boolean; repetida: boolean } | Fallo {
   const nombre = typeof input.nombre === 'string' ? input.nombre.trim().replace(/\s+/g, ' ') : '';
   const padre = input.padre === undefined || input.padre === null || input.padre === '' ? null : String(input.padre);
   const clave = typeof input.clave === 'string' ? input.clave : '';
@@ -93,7 +93,9 @@ export function crearCategoriaAutomatizada(input: { nombre?: unknown; padre?: un
   // ya existe con ese nombre en esa rama → no se duplica (se informa como existente)
   const igual = getCategories().find((c) => normalizeKey(c.name) === normalizeKey(nombre) && (c.parentId ?? null) === padre);
   if (igual) { const r = { categoria: { id: igual.id, nombre: igual.name, padre: igual.parentId ?? null }, existente: true }; anotar({ en: new Date().toISOString(), clientId, operacion: 'crear_categoria', clave, resultado: r }); return { ok: true, status: 200, ...r, repetida: false }; }
-  const res = createCategory({ name: nombre, parentId: padre, keywords: [] });
+  // id estable opcional (taxonomía de 7 categorías): si se envía, `createCategory` lo valida (formato, rama y unicidad).
+  const idEstable = typeof input.id === 'string' && input.id.trim() ? input.id.trim() : null;
+  const res = createCategory({ name: nombre, parentId: padre, keywords: [], id: idEstable });
   if (!res.ok || !res.category) return fallo(409, 'no_creada', res.message);
   const r = { categoria: { id: res.category.id, nombre: res.category.name, padre: res.category.parentId ?? null }, existente: false };
   anotar({ en: new Date().toISOString(), clientId, operacion: 'crear_categoria', clave, resultado: r });

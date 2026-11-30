@@ -360,7 +360,16 @@ export interface CategoryInput {
   keywords?: string[];
   /** ID de la categoría padre; si se envía, la categoría se crea como subcategoría. */
   parentId?: string | null;
+  /**
+   * ID ESTABLE explícito (opcional, 30/11/2026). Independiente del nombre visible: renombrar la categoría después no cambia su id
+   * ni sus URLs. Sin él, el id se deriva del nombre como siempre (compatibilidad total con el panel, el pipeline y el agente 06).
+   * Reglas: minúsculas, números y guiones; en una subcategoría debe empezar por `<padre>--`; único (ni id ni slug existentes).
+   */
+  id?: string | null;
 }
+
+/** Formato de un id estable: `raiz` o `raiz--sub` (minúsculas, números, guiones simples). */
+export const CATEGORY_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9]+(?:-[a-z0-9]+)*)?$/;
 
 export interface CategoryResult {
   ok: boolean;
@@ -397,8 +406,20 @@ export function createCategory(input: CategoryInput): CategoryResult {
     parentName = parent.name;
   }
 
+  const explicitId = String(input.id ?? '').trim();
+  if (explicitId) {
+    if (explicitId.length > 120 || !CATEGORY_ID_RE.test(explicitId)) {
+      return { ok: false, message: `El id «${explicitId}» no es válido: minúsculas, números y guiones (subcategoría: «padre--sub»).`, categories };
+    }
+    if (parentId ? !explicitId.startsWith(`${parentId}--`) || explicitId.split('--').length !== 2 : explicitId.includes('--')) {
+      return { ok: false, message: parentId ? `El id de una subcategoría debe ser «${parentId}--<sub>».` : 'El id de una categoría raíz no puede contener «--».', categories };
+    }
+    if (categories.some((c) => c.id === explicitId || c.slug === explicitId)) {
+      return { ok: false, message: `Ya existe una categoría con el id «${explicitId}»: los ids son permanentes y no se reutilizan.`, categories };
+    }
+  }
   const slugBase = slugifyCategory(name);
-  const slug = parentId ? `${parentId}--${slugBase}` : slugBase;
+  const slug = explicitId || (parentId ? `${parentId}--${slugBase}` : slugBase);
   if (
     categories.some(
       (c) =>

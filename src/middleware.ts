@@ -21,6 +21,8 @@ import { startPriceAlertScheduler } from './lib/priceAlerts';
 import { startOfferRefreshScheduler } from './lib/offerRefresh';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
+import { cargarRedirecciones, destinoRedireccion } from './lib/taxonomia/redirecciones';
+import { getCategoryById } from './lib/categories';
 
 // Los avisos diferidos de Mi Radar se envían desde el propio proceso SSR
 // (setInterval + unref): no hay cron externo. Se arranca una sola vez aquí.
@@ -101,6 +103,19 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
   // POST y el GET con el formulario se resuelven en la propia página).
   if (context.url.pathname.startsWith('/upayp1b4/') && !getSessionUser(context.request)) {
     return context.redirect('/upayp1b4');
+  }
+
+  // Categorías antiguas trasladadas a las 7 aprobadas: 301 reversible (solo si el mapa lo activa y el traslado está hecho).
+  if ((context.url.pathname === '/' || context.url.pathname === '/catalogo') && context.url.searchParams.has('category')) {
+    try {
+      const mapa = cargarRedirecciones();
+      if (mapa.size) {
+        const productos = getCatalogProducts() as unknown as Array<Record<string, unknown>>;
+        const fichas = (id: string) => productos.filter((p) => p.category_id === id || p.subcategory_id === id).length;
+        const destino = destinoRedireccion(context.url, mapa, (id) => Boolean(getCategoryById(id)), fichas);
+        if (destino) return new Response(null, { status: 301, headers: { Location: destino } });
+      }
+    } catch { /* ante cualquier duda, se sirve la página como siempre */ }
   }
 
   const startedAt = performance.now();

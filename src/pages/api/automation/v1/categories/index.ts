@@ -24,7 +24,7 @@ export const POST: APIRoute = async ({ request }) => {
   const g = gate(request, 'catalog:write', 'write'); if (!g.ok) return g.response;
   const body = await readJsonBody(request, 4 * 1024); if (!body.ok) { audited(g.base, 400, { reason: 'cuerpo' }); return body.response; }
   const v = body.value as Record<string, unknown>;
-  if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some((k) => !['nombre', 'padre', 'clave'].includes(k))) { audited(g.base, 400, { reason: 'campos' }); return automationJson(400, { success: false, code: 'campos_no_permitidos', message: 'Solo nombre, padre y clave.' }); }
+  if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some((k) => !['nombre', 'padre', 'clave', 'id'].includes(k))) { audited(g.base, 400, { reason: 'campos' }); return automationJson(400, { success: false, code: 'campos_no_permitidos', message: 'Solo nombre, padre y clave.' }); }
   const r = crearCategoriaAutomatizada(v, g.client.id);
   if (!r.ok) { audited(g.base, r.status, { reason: r.code }); return automationJson(r.status, { success: false, code: r.code, message: r.message }); }
   audited(g.base, r.status, { detail: `${r.existente ? 'existente' : 'creada'}:${r.categoria.id}${r.repetida ? ':repetida' : ''}` });
