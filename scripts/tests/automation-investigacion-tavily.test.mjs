@@ -68,10 +68,17 @@ test('ERRORES HTTP · 401, 400/422, 5xx, corte de red y JSON ilegible se traduce
 
 test('PLAN AGOTADO (432/433) · se bloquea el resto del mes SIN volver a llamar, también tras reiniciar; al cambiar de mes se libera', conClave(async () => {
   for (const estado of [432, 433]) {
-    limpiar(); const f = simula(estado, { detail: { error: 'limit' } }); const r = await runResearch('c1', IN, { fetchImpl: f, now: () => T0 }); assert.deepEqual([r.status, r.code], [429, 'creditos_agotados']); assert.equal(f.llamadas.length, 1);
-    const siguiente = await runResearch('c1', { ...IN, query: 'otra consulta distinta de afiliados' }, { fetchImpl: simula(200, respuesta()) }); assert.equal(siguiente.code, 'creditos_agotados'); const f2 = simula(200, respuesta()); await runResearch('c1', { ...IN, query: 'y otra consulta mas' }, { fetchImpl: f2 }); assert.equal(f2.llamadas.length, 0, 'ni una llamada más');
-    resetResearchCounters(); const trasReinicio = await runResearch('c1', { ...IN, query: 'consulta tras reiniciar el proceso' }, { fetchImpl: f2 }); assert.equal(trasReinicio.code, 'creditos_agotados'); assert.equal(f2.llamadas.length, 0);
-    const cb = new CreditBudget({ dir: datos, now: () => new Date('2026-12-01T00:00:01Z') }); assert.equal(cb.reserve().ok, true, 'otro mes: se libera');
+    limpiar();
+    // Reloj determinista: noviembre de 2026. Se inyecta en runResearch para que
+    // markExhausted() marque el mes de prueba (2026-11) y no el mes real del sistema.
+    const cb = new CreditBudget({ dir: datos, now: () => new Date(T0) });
+    const run = (input, fetchImpl) => runResearch('c1', input, { fetchImpl, now: () => new Date(T0), creditBudget: cb });
+    const f = simula(estado, { detail: { error: 'limit' } }); const r = await run(IN, f); assert.deepEqual([r.status, r.code], [429, 'creditos_agotados']); assert.equal(f.llamadas.length, 1);
+    const siguiente = await run({ ...IN, query: 'otra consulta distinta de afiliados' }, simula(200, respuesta())); assert.equal(siguiente.code, 'creditos_agotados');
+    const f2 = simula(200, respuesta()); await run({ ...IN, query: 'y otra consulta mas' }, f2); assert.equal(f2.llamadas.length, 0, 'ni una llamada más');
+    resetResearchCounters(); const trasReinicio = await run({ ...IN, query: 'consulta tras reiniciar el proceso' }, f2); assert.equal(trasReinicio.code, 'creditos_agotados'); assert.equal(f2.llamadas.length, 0);
+    // Cambio de mes (diciembre 2026): el plan agotado de noviembre debe liberarse.
+    const cb2 = new CreditBudget({ dir: datos, now: () => new Date('2026-12-01T00:00:01Z') }); assert.equal(cb2.reserve().ok, true, 'otro mes: se libera');
   }
 }));
 
