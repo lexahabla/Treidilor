@@ -18,7 +18,7 @@
 export const prerender = false;
 
 import Layout from '../../layouts/Layout.astro';
-import { findCatalogProduct, productKey } from '../../lib/catalog';
+import { findCatalogProduct, productKey, canonicaDeDuplicado } from '../../lib/catalog';
 import { resolveProductShipping } from '../../lib/shipping';
 import { captureDateOf, formatDateEs, ratingSupport, shownDiscount, verifiedAtOf } from '../../lib/commercialClaims';
 import { getComparableOffers } from '../../lib/comparableOffers';
@@ -28,6 +28,11 @@ import StockAlert from '../../components/StockAlert.astro';
 // ---------------------------------------------------------------------------
 // Resolución del producto (slug canónico o id legado)
 // ---------------------------------------------------------------------------
+// Duplicado histórico: 301 permanente a la pantalla puente de la ficha canónica.
+const canonicaDuplicado = canonicaDeDuplicado(Astro.params.id);
+if (canonicaDuplicado) {
+  return Astro.redirect(`/checkout/${encodeURIComponent(canonicaDuplicado)}${Astro.url.search}`, 301);
+}
 const product = findCatalogProduct(Astro.params.id);
 
 if (!product || !product.affiliateUrl) {

@@ -24,7 +24,7 @@ import StockBadge from '../../components/StockBadge.astro';
 import StockAlert from '../../components/StockAlert.astro';
 import { buildModelComparison, listingKeyOf } from '../../lib/modelComparison';
 import PriceHistoryChart from '../../components/PriceHistoryChart.astro';
-import { getCatalogProducts, findCatalogProduct, productKey } from '../../lib/catalog';
+import { getCatalogProducts, findCatalogProduct, productKey, canonicaDeDuplicado } from '../../lib/catalog';
 import { isVideoUrl, videoThumbUrl } from '../../lib/media';
 import { areSameProductType } from '../../lib/curation';
 import { resolveProductShipping } from '../../lib/shipping';
@@ -43,6 +43,11 @@ const cleanMarketplaceSuffix = (text: string) => text.replace(/\s*[\-|:]\s*(Amaz
 // ---------------------------------------------------------------------------
 // Resolución del producto (slug canónico o id legado)
 // ---------------------------------------------------------------------------
+// Duplicado histórico (misma publicación importada varias veces): 301 permanente a la ficha canónica.
+const canonicaDuplicado = canonicaDeDuplicado(Astro.params.slug);
+if (canonicaDuplicado) {
+  return Astro.redirect(`/producto/${encodeURIComponent(canonicaDuplicado)}${Astro.url.search}`, 301);
+}
 let product = findCatalogProduct(Astro.params.slug);
 const displayTitle = product ? cleanMarketplaceSuffix(product.title) : '';
 let displayDescription = product ? cleanMarketplaceSuffix(product.description) : '';

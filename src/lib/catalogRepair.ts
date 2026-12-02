@@ -29,7 +29,7 @@
 
 import { normalizarSpecs, specsNoTextuales } from './specsNormalize';
 import { brandIsMerchant, normalizeBrand, normalizeSourceId } from './offerIdentity';
-import { networkFromUrl } from './productNetwork';
+import { detectNetworkId, networkFromUrl } from './productNetwork';
 
 type AnyRecord = Record<string, any>;
 
@@ -162,12 +162,15 @@ export function planRepairs(products: AnyRecord[]): RepairPlan {
     }
   }
 
-  // Duplicados por id externo normalizado (misma red).
+  // Duplicados por id externo normalizado (misma red). La red se DEDUCE (`detectNetworkId`: red explícita, URL, ASIN o
+  // comercio) para que una ficha antigua sin `network` y otra con `network` del MISMO anuncio no queden en grupos
+  // distintos. Sigue siendo SÓLO informe; la clasificación (misma publicación, otra tienda, variante…) la hace
+  // `src/lib/abastecimiento/duplicados.ts`.
   const groups = new Map<string, string[]>();
   for (const product of products) {
     const sid = normalizeSourceId(product.sourceId || product.asin);
     if (!sid) continue;
-    const key = `${String(product.network ?? '').toLowerCase()}:${sid}`;
+    const key = `${(detectNetworkId(product as never) || String(product.network ?? '')).toLowerCase()}:${sid}`;
     groups.set(key, [...(groups.get(key) ?? []), String(product.id)]);
   }
   for (const [key, ids] of groups) {

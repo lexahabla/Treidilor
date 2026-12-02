@@ -36,7 +36,33 @@ const DATA_FILE_PATH = dataFile('products.json');
  * en cargar o pareciera "caído". Al no cambiar los ficheros entre peticiones
  * normales, se reutiliza el resultado tal cual (misma salida, cero coste).
  */
-let catalogCache: { products: Product[]; key: string } | null = null;
+let catalogCache: { products: Product[]; key: string; duplicados?: Map<string, Product> } | null = null;
+
+/**
+ * Duplicados históricos (clase 1, misma publicación importada varias veces): la ficha secundaria lleva
+ * `extra.duplicadoDe = <id de la canónica>`. Si la canónica existe y NO es a su vez secundaria (sin cadenas), la
+ * secundaria se oculta de listados, sitemap y alternativas, y su URL responde 301 a la canónica
+ * (`canonicaDeDuplicado`). Si la marca apunta a algo inexistente o encadenado, se ignora y la ficha sigue visible.
+ * No borra nada: quitar la marca restaura la ficha.
+ */
+function separarDuplicados(products: Product[]): { visibles: Product[]; duplicados: Map<string, Product> } {
+  const porId = new Map(products.map((p) => [p.id, p] as const));
+  const marca = (p: Product): string => {
+    const v = (p.extra as Record<string, unknown> | undefined)?.duplicadoDe;
+    return typeof v === 'string' ? v.trim() : '';
+  };
+  const duplicados = new Map<string, Product>();
+  for (const p of products) {
+    const destino = marca(p);
+    if (!destino || destino === p.id) continue;
+    const canonica = porId.get(destino);
+    if (!canonica || marca(canonica)) continue;
+    duplicados.set(p.id.toLowerCase(), canonica);
+    if (p.slug && p.slug.trim()) duplicados.set(p.slug.trim().toLowerCase(), canonica);
+  }
+  if (!duplicados.size) return { visibles: products, duplicados };
+  return { visibles: products.filter((p) => !duplicados.has(p.id.toLowerCase())), duplicados };
+}
 
 function statMtime(filePath: string): number {
   try {
@@ -134,8 +160,9 @@ export function getCatalogProducts(): Product[] {
     `[Catalog] Loaded ${merged.length} products (${mergedRaw.length} live + ${curatedOnly.length} curated)`
   );
 
-  catalogCache = { products: merged, key: cacheKey };
-  return [...merged];
+  const { visibles, duplicados } = separarDuplicados(merged);
+  catalogCache = { products: visibles, key: cacheKey, duplicados };
+  return [...visibles];
 }
 
 /**
@@ -150,6 +177,22 @@ export function getCatalogProducts(): Product[] {
  */
 export function invalidateCatalogCache(): void {
   catalogCache = null;
+}
+
+/**
+ * Si `key` (slug o id) es una ficha secundaria de un duplicado histórico, devuelve la clave de ruta de su canónica
+ * (para responder 301); si no, `null`.
+ */
+export function canonicaDeDuplicado(key?: string | null): string | null {
+  const raw = (key ?? '').trim().toLowerCase();
+  if (!raw) return null;
+  getCatalogProducts();
+  const mapa = catalogCache?.duplicados;
+  if (!mapa?.size) return null;
+  let decoded = raw;
+  try { decoded = decodeURIComponent(raw); } catch {}
+  const canonica = mapa.get(raw) ?? mapa.get(decoded);
+  return canonica ? productKey(canonica) : null;
 }
 
 export function productKey(product: Product): string {
