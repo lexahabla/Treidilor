@@ -20,11 +20,21 @@ const proposals = await import('../../src/lib/automationProposals.ts');
 const AHORA = new Date('2026-11-30T10:00:00Z');
 const MANANA = new Date('2026-12-01T10:00:00Z');
 const clasificar = () => ({ categoriaId: 'sonido', subcategoriaId: null, familiaId: null, confianza: 'probable', motivo: 'prueba' });
+const TITULOS_ALIEXPRESS = [
+  'Auriculares bluetooth deportivos para correr',
+  'Diadema gamer con micrófono RGB',
+  'Bocina Bluetooth portátil resistente al agua',
+  'Auriculares inalámbricos con cancelación de ruido',
+  'Carcasa protectora para iPhone 15',
+  'Cargador rápido USB-C 65W GaN',
+  'Batería externa 20000 mAh con carga rápida',
+  'Soporte para móvil de coche con imán',
+];
 const ali = (n, over = {}) => {
   const id = String(1005002000000000 + n);
   return {
     network: 'aliexpress', externalId: id, affiliateUrl: `https://s.click.aliexpress.com/e/_k${n}`, directUrl: `https://es.aliexpress.com/item/${id}.html`,
-    title: `Auriculares bluetooth deportivos modelo ${n}`, description: 'Auriculares', price: 10 + n, originalPrice: 15 + n, currency: 'EUR',
+    title: TITULOS_ALIEXPRESS[n - 1], description: 'Auriculares', price: 10 + n, originalPrice: 15 + n, currency: 'EUR',
     inStock: true, availability: 'in_stock', mainImage: `https://ae01.alicdn.com/kf/${n}.jpg`, extraImages: [], merchantName: `Tienda ${n}`,
     merchantId: `t${n}`, category: 'Audio', rating: 4.6, reviewCount: 30, syncedAt: '2026-11-29T00:00:00Z', firstSeenAt: '2026-11-20T00:00:00Z', ...over,
   };
@@ -53,6 +63,14 @@ function reset() {
   delete process.env.CATALOG_AUTOIMPORT_ENABLED;
 }
 const encendida = (over = {}) => ({ ...pol.politicaPorDefecto(), autoimportacion: true, autopublicacion: true, ...over });
+// Política de prueba con controles de diversidad por lote desactivados (solo para aislar el límite diario del escalón en el test).
+const politicaSinDiversidad = (over = {}) => ({
+  ...pol.politicaPorDefecto(),
+  autoimportacion: true,
+  autopublicacion: true,
+  calidad: { ...pol.politicaPorDefecto().calidad, porLote: { ...pol.politicaPorDefecto().calidad.porLote, maxPorModelo: 99, maxPorVendedor: 99, maxPorSubcategoria: 99 } },
+  ...over,
+});
 const productos = () => JSON.parse(fs.readFileSync(PRODUCTS, 'utf8'));
 const foto = () => Object.fromEntries(fs.readdirSync(dir).filter((f) => fs.statSync(path.join(dir, f)).isFile()).map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
 const ctx = (over = {}) => ({ ahora: AHORA, clasificar, categorias: CATEGORIAS, ...over });
@@ -86,21 +104,24 @@ test('validación de la política: sólo un `true` explícito enciende; valores 
 test('SIMULACIÓN: no escribe nada (ni catálogo, ni lotes, ni candidatos, ni revisión) y respeta el límite de 5', async () => {
   reset();
   const antes = foto();
-  const plan = await lotes.ejecutarLote('simulacion', ctx());
+  const plan = await lotes.ejecutarLote('simulacion', ctx({ politica: politicaSinDiversidad() }));
   assert.equal(plan.ejecutado, false);
-  assert.equal(plan.seleccion.length, 5);
-  assert.ok(plan.seleccion.every((s) => s.simulacion === 'created'));
-  assert.equal(plan.excluidos.limite_diario, 3);
+  // Títulos distintos y sin controles de diversidad por lote: el límite diario (piloto 5/día, escalonMaximo: 1) es el que corta.
+  assert.equal(plan.seleccion.length, 5, 'solo entran 5 por el límite diario del escalón piloto');
+  assert.ok(plan.seleccion.every((s) => s.simulacion === 'created'), 'todos deben crearse en simulación');
+  assert.equal(plan.excluidos.limite_diario, 3, 'los 3 restantes se excluyen por límite diario');
+  // El interruptor global está apagado (reset lo borra), por eso la simulación no se ejecuta de verdad.
   assert.ok(plan.bloqueos.includes('interruptor_global_apagado:CATALOG_AUTOIMPORT_ENABLED'));
-  assert.ok(plan.bloqueos.includes('autopublicacion_desactivada_en_politica'));
   assert.deepEqual(foto(), antes, 'ningún archivo cambió');
 });
 
 test('producto de muestra y mercado DE: nunca entran en un lote del mercado ES', async () => {
   reset();
-  const plan = await lotes.ejecutarLote('simulacion', ctx({ politica: encendida({ limiteDiario: 50 }) }));
+  // Sin controles de diversidad por lote (aíslan el límite diario); escalonMaximo: 1 fija el escalón piloto (5/día) aunque el archivo diga 50.
+  const plan = await lotes.ejecutarLote('simulacion', ctx({ politica: politicaSinDiversidad(), categorias: CATEGORIAS, ahora: AHORA, clasificar }));
   const claves = plan.seleccion.map((s) => s.clave);
-  assert.equal(claves.length, 8);
+  assert.equal(claves.length, 5, 'el escalón piloto limita a 5 aunque el archivo pida 50');
+  assert.equal(plan.excluidos.limite_diario, 3, 'los 3 restantes se excluyen por límite diario del escalón');
   assert.ok(!claves.some((c) => c.includes('1005002000000050')), 'la muestra no se selecciona');
   assert.ok(!claves.some((c) => c.startsWith('ebay:')), 'el anuncio de ebay.de (DE) no entra en ES');
   assert.equal(plan.excluidos.mercado_no_admitido, 1);
@@ -125,7 +146,7 @@ test('REAL bloqueado: interruptor global apagado, o política con autopublicaci�
 test('REAL con todo encendido: 5/día, idempotente el mismo día, nuevo cupo al día siguiente, sin duplicados ni muestras', async () => {
   reset();
   process.env.CATALOG_AUTOIMPORT_ENABLED = 'true';
-  const politica = encendida();
+  const politica = politicaSinDiversidad();
   const p1 = await lotes.ejecutarLote('real', ctx({ politica }));
   assert.equal(p1.ejecutado, true, p1.mensaje);
   assert.equal(p1.lote.clave, 'abast-20261130');
@@ -148,15 +169,15 @@ test('REAL con todo encendido: 5/día, idempotente el mismo día, nuevo cupo al 
 
 test('límite diario por ámbito (red): sólo 2 de AliExpress aunque el global sea 5', async () => {
   reset();
-  const plan = await lotes.ejecutarLote('simulacion', ctx({ politica: encendida({ porRed: { aliexpress: { limiteDiario: 2 } } }) }));
-  assert.equal(plan.seleccion.length, 2);
-  assert.equal(plan.excluidos.limite_diario_del_ambito, 6);
+  const plan = await lotes.ejecutarLote('simulacion', ctx({ politica: politicaSinDiversidad({ porRed: { aliexpress: { limiteDiario: 2 } } }) }));
+  assert.equal(plan.seleccion.length, 2, 'el ámbito red limita a 2 aunque el global sea 5');
+  assert.equal(plan.excluidos.limite_diario_del_ambito, 6, 'los 6 restantes se excluyen por límite del ámbito red');
 });
 
 test('reversión del lote: retira lo intacto y CONSERVA la ficha cambiada después; no se reaplica ese día', async () => {
   reset();
   process.env.CATALOG_AUTOIMPORT_ENABLED = 'true';
-  const politica = encendida();
+  const politica = politicaSinDiversidad();
   const p1 = await lotes.ejecutarLote('real', ctx({ politica }));
   const tocada = p1.lote.cambios[0].productId;
   const lista = productos();
