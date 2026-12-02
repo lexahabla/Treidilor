@@ -1,0 +1,261 @@
+---
+/**
+ * TREIDILOR — Panel de abastecimiento · bloque «Automatización» (Puerta E).
+ * Sólo los indicadores que faltaban: programador (encendido/apagado y por qué), escalón y progreso de los criterios
+ * del siguiente, parada automática con motivos y botón de reanudar (admin), últimos lotes con su verificación de
+ * integridad, alertas de la supervisión, límites diarios, presupuesto de API y autopublicación efectiva.
+ * Datos reales (src/lib/abastecimiento/vistaAutomatizacion.ts); sin datos → estado vacío explícito.
+ * Las acciones llaman a POST /api/admin/abastecimiento/automatizacion (sesión de admin + mismo origen).
+ */
+import BloquePlegable from '../BloquePlegable.astro';
+import { formatoFecha, formatoNumero } from './datos';
+import { etiquetaMotivo } from './etiquetasAutomatizacion';
+import type { VistaAutomatizacion } from '../../../lib/abastecimiento/vistaAutomatizacion';
+
+export interface Props {
+  vista: VistaAutomatizacion | null;
+  error?: string;
+}
+
+const { vista: v, error } = Astro.props;
+const avisos = v ? v.supervision.alertas.filter((a) => a.gravedad === 'aviso') : [];
+const criteriosOk = v ? v.promocion.criterios.filter((c) => c.ok).length : 0;
+---
+
+<BloquePlegable id="ab-automatizacion" nivel={2} variante="principal" icono="🤖" titulo="Automatización del abastecimiento"
+  descripcion="Programador diario, parada automática, escalones de volumen, verificación de integridad y alertas.">
+  {!v ? (
+    <p class="ab-vacio">No se pudo leer el estado de la automatización{error ? `: ${error}` : ''}. Mientras tanto, se considera APAGADA.</p>
+  ) : (
+    <div class="au" data-ab-automatizacion data-ab-programador={v.programador.activo ? 'on' : 'off'} data-ab-parada={v.parada.activa ? 'on' : 'off'}>
+      <ul class="ab-tarjetas" aria-label="Estado de la automatización">
+        <li class="ab-tarjeta">
+          <span class="ab-tarjeta-etq">Programador</span>
+          <span class="ab-tarjeta-valor au-valor" data-ab-estado="programador">{v.programador.activo ? '▶ ACTIVO' : '⏸ APAGADO'}</span>
+          <span class="ab-tarjeta-ayuda">{v.programador.activo ? `Ejecuta un lote al día desde las ${v.programador.horaEjecucionUTC}:00 UTC.` : 'No ejecutará ningún lote (motivos abajo).'}</span>
+        </li>
+        <li class="ab-tarjeta">
+          <span class="ab-tarjeta-etq">Autopublicación efectiva</span>
+          <span class="ab-tarjeta-valor au-valor" data-ab-estado="autopublicacion">{v.autopublicacion}</span>
+          <span class="ab-tarjeta-ayuda">Sólo ACTIVADA si la política existe, es válida y dice <code>true</code>.</span>
+        </li>
+        <li class="ab-tarjeta">
+          <span class="ab-tarjeta-etq">Parada automática</span>
+          <span class:list={['ab-tarjeta-valor', 'au-valor', { 'au-malo': v.parada.activa }]} data-ab-estado="parada">{v.parada.activa ? '⛔ PARADA' : '✓ Sin parada'}</span>
+          <span class="ab-tarjeta-ayuda">{v.parada.activa ? `Desde ${formatoFecha(v.parada.desde)}.` : v.parada.reanudadaEn ? `Reanudada ${formatoFecha(v.parada.reanudadaEn)} por ${v.parada.reanudadaPor}.` : 'Nunca se ha parado.'}</span>
+        </li>
+        <li class="ab-tarjeta">
+          <span class="ab-tarjeta-etq">Escalón actual</span>
+          <span class="ab-tarjeta-valor au-valor" data-ab-estado="escalon">{v.promocion.escalonActual.id}</span>
+          <span class="ab-tarjeta-ayuda">Hasta {formatoNumero(v.promocion.escalonActual.limiteDiario)} productos nuevos al día.</span>
+        </li>
+        <li class="ab-tarjeta">
+          <span class="ab-tarjeta-etq">Hoy ({v.limites.dia})</span>
+          <span class="ab-tarjeta-valor au-valor">{formatoNumero(v.limites.importadosHoy)} / {formatoNumero(v.limites.limiteEfectivo)}</span>
+          <span class="ab-tarjeta-ayuda">Importados hoy por lotes / límite efectivo (política y escalón).</span>
+        </li>
+        <li class="ab-tarjeta">
+          <span class="ab-tarjeta-etq">Presupuesto de API hoy</span>
+          <span class="ab-tarjeta-valor au-valor">{formatoNumero(v.presupuestoApi.usadas)} / {formatoNumero(v.presupuestoApi.presupuesto)}</span>
+          <span class="ab-tarjeta-ayuda">{v.presupuestoApi.nota}</span>
+        </li>
+      </ul>
+
+      <BloquePlegable id="ab-au-motivos" titulo="Por qué está encendido o apagado" descripcion="Todas las condiciones deben cumplirse para que el programador importe.">
+        {v.programador.motivos.length === 0 ? (
+          <p class="ab-nota">Se cumplen todas las condiciones.</p>
+        ) : (
+          <ul class="au-lista" data-ab-motivos-programador>
+            {v.programador.motivos.map((m) => <li><span class="ab-chip ab-chip--neutro">○</span> {etiquetaMotivo(m)} <code>{m}</code></li>)}
+          </ul>
+        )}
+        <p class="ab-sutil">
+          Interruptor global <code>CATALOG_AUTOIMPORT_ENABLED</code>: {v.interruptorGlobal ? 'encendido' : 'apagado'} ·
+          Política: {v.politica.existe ? (v.politica.errores.length ? `con ${v.politica.errores.length} error(es) (bloquea)` : 'válida') : 'no existe (todo apagado)'} ·
+          autoimportación {v.politica.autoimportacion ? 'sí' : 'no'} · autopublicación {v.politica.autopublicacion ? 'sí' : 'no'} ·
+          temporizadores en este proceso: {v.programador.iniciado ? 'sí' : 'no'}.
+        </p>
+        {v.politica.errores.length > 0 && (
+          <ul class="au-lista">{v.politica.errores.slice(0, 10).map((e) => <li><code>{e}</code></li>)}</ul>
+        )}
+      </BloquePlegable>
+
+      <BloquePlegable id="ab-au-parada" titulo="Parada automática" descripcion="Motivos de la parada y reanudación (sólo administradores).">
+        {v.parada.activa ? (
+          <>
+            <ul class="au-lista" data-ab-motivos-parada>
+              {v.parada.motivos.map((m) => (
+                <li><span class="ab-chip ab-chip--malo">✕ {etiquetaMotivo(m.codigo)}</span> {m.detalle} <span class="ab-sutil">({formatoFecha(m.en)}{m.lote ? ` · lote ${m.lote}` : ''})</span></li>
+              ))}
+            </ul>
+            <p class="ab-nota">Mientras esté parada no se ejecuta ningún lote. Reanudar NO enciende nada: siguen haciendo falta el interruptor global y la política.</p>
+          </>
+        ) : (
+          <p class="ab-vacio">No hay ninguna parada activa. Paradas anteriores registradas: {formatoNumero(v.historialParadas)}.</p>
+        )}
+        <div class="au-acciones" data-au-acciones>
+          {v.parada.activa
+            ? <button type="button" class="au-boton au-boton--principal" data-au-accion="reanudar">Reanudar la automatización</button>
+            : <button type="button" class="au-boton" data-au-accion="detener">Parar ahora</button>}
+          <button type="button" class="au-boton" data-au-accion="supervisar">Revisar productos incorporados</button>
+          <button type="button" class="au-boton" data-au-accion="promover" disabled={!v.promocion.promocionPosible}>Subir de escalón</button>
+          <span class="ab-sutil" data-au-mensaje role="status" aria-live="polite"></span>
+        </div>
+      </BloquePlegable>
+
+      <BloquePlegable id="ab-au-escalones" titulo="Escalones de volumen" descripcion={`Criterios para el siguiente: ${criteriosOk} de ${v.promocion.criterios.length} cumplidos.`}>
+        <div class="ab-tabla-envoltorio">
+          <table class="ab-tabla" data-ab-tabla="escalones">
+            <caption class="ab-sr">Escalones de volumen</caption>
+            <thead><tr><th scope="col">Escalón</th><th scope="col" class="ab-num">Límite diario</th><th scope="col">Estado</th></tr></thead>
+            <tbody>
+              {v.escalones.map((e) => (
+                <tr>
+                  <th scope="row">{e.numero}. {e.id}</th>
+                  <td class="ab-num">{formatoNumero(e.limiteDiario)}</td>
+                  <td>{e.actual ? <span class="ab-chip ab-chip--ok">● Actual</span> : e.permitido ? <span class="ab-chip ab-chip--neutro">Permitido</span> : <span class="ab-chip ab-chip--neutro">Propuesta (no permitido por la política)</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {v.promocion.siguiente ? (
+          <>
+            <h3 class="ab-subtitulo">Progreso hacia «{v.promocion.siguiente.id}» ({formatoNumero(v.promocion.siguiente.limiteDiario)}/día)</h3>
+            <div class="ab-tabla-envoltorio">
+              <table class="ab-tabla" data-ab-tabla="criterios">
+                <caption class="ab-sr">Criterios de promoción</caption>
+                <thead><tr><th scope="col">Criterio</th><th scope="col">Requerido</th><th scope="col">Actual</th><th scope="col">Cumple</th></tr></thead>
+                <tbody>
+                  {v.promocion.criterios.map((c) => (
+                    <tr><th scope="row">{c.etiqueta}</th><td>{c.requerido}</td><td>{c.actual}</td><td>{c.ok ? <span class="ab-chip ab-chip--ok">✓ Sí</span> : <span class="ab-chip ab-chip--aviso">○ No</span>}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p class="ab-sutil">
+              {v.promocion.permitidoPorConfiguracion ? 'La política permite subir a este escalón.' : `La política sólo permite hasta el escalón ${v.politica.escalonMaximo}: subir es una PROPUESTA de configuración.`}
+              {' '}Promoción automática: {v.politica.promocionAutomatica ? 'sí' : 'no'}.
+            </p>
+          </>
+        ) : <p class="ab-nota">Ya está en el último escalón configurado.</p>}
+      </BloquePlegable>
+
+      <BloquePlegable id="ab-au-lotes" titulo="Últimos lotes y verificación de integridad" descripcion="Recuento, ids únicos, originales intactos, duplicados, atribución y precios tras cada lote.">
+        {v.lotes.length === 0 ? (
+          <p class="ab-vacio">Todavía no hay lotes de abastecimiento.</p>
+        ) : (
+          <div class="ab-tabla-envoltorio" data-limite-ancla>
+            <table class="ab-tabla" data-ab-tabla="integridad">
+              <caption class="ab-sr">Lotes y verificación de integridad</caption>
+              <thead><tr><th scope="col">Lote</th><th scope="col">Estado</th><th scope="col" class="ab-num">Creados</th><th scope="col" class="ab-num">Revisión</th><th scope="col">Integridad</th><th scope="col">Detalle</th></tr></thead>
+              <tbody data-limite-filas data-limite-etiqueta="lotes">
+                {v.lotes.map((l) => (
+                  <tr>
+                    <th scope="row"><code>{l.clave}</code></th>
+                    <td>{l.estado}{l.revertidoAutomaticamente && ' (revertido automáticamente)'}</td>
+                    <td class="ab-num">{formatoNumero(l.creados)}</td>
+                    <td class="ab-num">{formatoNumero(l.revision)}</td>
+                    <td>{l.integridad === 'correcta' ? <span class="ab-chip ab-chip--ok">✓ Correcta</span> : l.integridad === 'fallida' ? <span class="ab-chip ab-chip--malo">✕ Fallida</span> : <span class="ab-chip ab-chip--neutro">— Sin verificar</span>}</td>
+                    <td class="ab-titulo-celda">{l.detalle}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </BloquePlegable>
+
+      <BloquePlegable id="ab-au-alertas" titulo="Alertas de productos incorporados" descripcion={v.supervision.en ? `Última revisión ${formatoFecha(v.supervision.en)}: ${v.supervision.revisados} ficha(s), ${avisos.length} aviso(s).` : 'Aún no se ha revisado.'}>
+        {!v.supervision.en ? (
+          <p class="ab-vacio">La supervisión todavía no se ha ejecutado («Revisar productos incorporados»). Nunca borra nada.</p>
+        ) : v.supervision.alertas.length === 0 ? (
+          <p class="ab-vacio">Sin alertas: las fichas incorporadas siguen completas, con precio reciente y oferta disponible.</p>
+        ) : (
+          <div class="ab-tabla-envoltorio" data-limite-ancla>
+            <table class="ab-tabla" data-ab-tabla="alertas">
+              <caption class="ab-sr">Alertas de la supervisión</caption>
+              <thead><tr><th scope="col">Ficha</th><th scope="col">Lote</th><th scope="col">Alerta</th><th scope="col">Detalle</th></tr></thead>
+              <tbody data-limite-filas data-limite-etiqueta="alertas">
+                {v.supervision.alertas.map((a) => (
+                  <tr>
+                    <th scope="row" class="ab-titulo-celda"><a href={`/producto/${a.productId}`}>{a.productId}</a></th>
+                    <td><code>{a.lote}</code></td>
+                    <td><span class:list={['ab-chip', a.gravedad === 'aviso' ? 'ab-chip--aviso' : 'ab-chip--neutro']}>{etiquetaMotivo(a.tipo)}</span></td>
+                    <td>{a.detalle}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </BloquePlegable>
+
+      <BloquePlegable id="ab-au-ejecuciones" abierto={false} descripcion="Intentos del programador (los bloqueos repetidos del mismo día se agrupan).">
+        <h2 class="ab-subtitulo" id="ab-au-ejecuciones-titulo">Ejecuciones del circuito</h2>
+        {v.ejecuciones.length === 0 ? (
+          <p class="ab-vacio">El circuito automático no se ha ejecutado nunca.</p>
+        ) : (
+          <div class="ab-tabla-envoltorio" data-limite-ancla>
+            <table class="ab-tabla" data-ab-tabla="ejecuciones">
+              <caption class="ab-sr">Ejecuciones del circuito</caption>
+              <thead><tr><th scope="col">Fecha</th><th scope="col">Resultado</th><th scope="col">Lote</th><th scope="col">Mensaje</th></tr></thead>
+              <tbody data-limite-filas data-limite-etiqueta="ejecuciones">
+                {v.ejecuciones.map((e) => (
+                  <tr><th scope="row">{formatoFecha(e.en)}</th><td>{e.resultado}</td><td>{e.lote ? <code>{e.lote}</code> : '—'}</td><td class="ab-titulo-celda">{e.mensaje}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p class="ab-sutil">Prioridad comercial: {v.retroalimentacion.nota} Los clics y las compras declaradas no influyen.</p>
+      </BloquePlegable>
+    </div>
+  )}
+</BloquePlegable>
+
+<script>
+  // Acciones de administrador: POST same-origin con la cookie de sesión (la API comprueba rol admin y origen).
+  const contenedor = document.querySelector('[data-au-acciones]');
+  const salida = contenedor?.querySelector('[data-au-mensaje]');
+  const textos: Record<string, string> = {
+    reanudar: '¿Reanudar la automatización? Revisa antes los motivos de la parada. No enciende nada por sí sola.',
+    detener: '¿Parar la automatización ahora? No se ejecutará ningún lote hasta reanudar.',
+    promover: '¿Subir un escalón? Sólo se aplica si se cumplen todos los criterios y la política lo permite.',
+  };
+  contenedor?.addEventListener('click', async (evento) => {
+    const boton = evento.target.closest('[data-au-accion]');
+    if (!boton || boton.disabled) return;
+    const accion = boton.dataset.auAccion ?? '';
+    if (textos[accion] && !window.confirm(textos[accion])) return;
+    boton.disabled = true;
+    if (salida) salida.textContent = 'Procesando…';
+    try {
+      const r = await fetch('/api/admin/abastecimiento/automatizacion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ accion, confirmar: accion === 'reanudar' ? true : undefined }),
+      });
+      const datos = await r.json().catch(() => ({}));
+      if (salida) salida.textContent = datos?.message ?? (r.ok ? 'Hecho.' : 'No se pudo completar.');
+      if (r.ok) window.setTimeout(() => window.location.reload(), 900);
+      else boton.disabled = false;
+    } catch {
+      if (salida) salida.textContent = 'Error de red: no se ha cambiado nada.';
+      boton.disabled = false;
+    }
+  });
+</script>
+
+<style>
+  .au { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+  .au-valor { font-size: 1.15rem; }
+  .au-malo { color: #fca5a5; }
+  .au-lista { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.82rem; color: var(--color-text-muted); }
+  .au-acciones { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 0.6rem; }
+  .au-boton { padding: 0.5rem 0.9rem; border-radius: var(--border-radius-sm); border: 1px solid var(--color-border-hover); background: var(--color-surface-subtle); color: var(--color-text-main); font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+  .au-boton:disabled { opacity: 0.5; cursor: not-allowed; }
+  .au-boton--principal { border-color: rgba(16, 185, 129, 0.5); color: var(--color-accent); }
+  @media (max-width: 640px) { .au-boton { flex: 1 1 100%; } }
+</style>

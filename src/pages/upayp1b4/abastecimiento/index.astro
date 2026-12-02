@@ -14,6 +14,7 @@ import AdminUserMenu from '../../../components/AdminUserMenu.astro';
 import PanelAbastecimiento from '../../../components/admin/abastecimiento/PanelAbastecimiento.astro';
 import { leerDatosAbastecimiento, type NodoTaxonomiaMin } from '../../../components/admin/abastecimiento/datos';
 import { getSessionUser } from '../../../lib/adminAuth';
+import { vistaAutomatizacion } from '../../../lib/abastecimiento/vistaAutomatizacion';
 
 const sessionUser = getSessionUser(Astro.request);
 if (!sessionUser) return Astro.redirect('/upayp1b4');
@@ -27,6 +28,10 @@ const modulosTaxonomia = import.meta.glob('../../../lib/taxonomia/arbol.ts', { e
 const taxonomia = Object.values(modulosTaxonomia)[0]?.TAXONOMIA ?? null;
 
 const resumen = leerDatosAbastecimiento({ taxonomia });
+// Automatización (programador, parada, escalones, integridad, supervisión): sólo lectura. Si falla, el panel lo dice (sin cifras inventadas).
+let automatizacion: import('../../../lib/abastecimiento/vistaAutomatizacion').VistaAutomatizacion | null = null;
+let errorAutomatizacion = '';
+try { automatizacion = vistaAutomatizacion(); } catch (error) { errorAutomatizacion = String((error as Error)?.message ?? error); }
 ---
 
 <Layout
@@ -46,7 +51,7 @@ const resumen = leerDatosAbastecimiento({ taxonomia });
 
     <AdminNav context="catalogo" active="abastecimiento" user={sessionUser} />
 
-    <PanelAbastecimiento resumen={resumen} />
+    <PanelAbastecimiento resumen={resumen} automatizacion={automatizacion} errorAutomatizacion={errorAutomatizacion} />
   </div>
 </Layout>
 

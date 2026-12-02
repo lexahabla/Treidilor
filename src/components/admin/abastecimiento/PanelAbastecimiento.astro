@@ -7,6 +7,7 @@
  * política diga expresamente lo contrario.
  */
 import BloquePlegable from '../BloquePlegable.astro';
+import PanelAutomatizacion from './PanelAutomatizacion.astro';
 import {
   formatoFecha, formatoNumero, ETIQUETA_FUENTE, ETIQUETA_REVERSION, ARCHIVOS,
   type ResumenAbastecimiento, type NombreFuente,
@@ -14,9 +15,12 @@ import {
 
 export interface Props {
   resumen: ResumenAbastecimiento;
+  /** Estado de la automatización (sólo lectura); null si no hay datos. */
+  automatizacion?: import('../../../lib/abastecimiento/vistaAutomatizacion').VistaAutomatizacion | null;
+  errorAutomatizacion?: string;
 }
 
-const { resumen: r } = Astro.props;
+const { resumen: r, automatizacion: v, errorAutomatizacion: errorAuto } = Astro.props;
 const t = r.totales;
 const origen = r.origenEmbudo === 'candidatos'
   ? 'Cifras del archivo de candidatos del abastecimiento.'
@@ -305,6 +309,8 @@ const hayEvolucion = r.evolucion.some((m) => m.descubiertos || m.importados || m
     </ul>
     <p class="ab-sutil">Generado: {formatoFecha(r.generadoEn)}.</p>
   </BloquePlegable>
+
+  <PanelAutomatizacion vista={v ?? null} error={errorAuto} />
 </div>
 
 <style>
