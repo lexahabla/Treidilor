@@ -84,6 +84,59 @@ export interface ReglaPolitica {
   maxDiasSincronizacion?: number;
   /** Límite diario propio del ámbito (además del global). */
   limiteDiario?: number;
+  /** Precio mínimo (EUR) para autopublicar en el ámbito (gana el MAYOR de los ámbitos aplicables). */
+  precioMinimo?: number;
+  /** Llamadas externas a la API de la red permitidas al día en el ámbito (gana el MENOR). */
+  presupuestoApiDiario?: number;
+}
+
+/* ───────────────────── ESCALONES (crecimiento gradual) ───────────────────── */
+
+export interface Escalon {
+  /** Identificador estable (`piloto`, `escalon-2`…). */
+  id: string;
+  /** Productos nuevos al día como máximo en este escalón. */
+  limiteDiario: number;
+}
+
+/** Criterios VERIFICABLES para proponer (o aplicar) el paso al escalón siguiente. */
+export interface CriteriosPromocion {
+  /** Lotes aplicados del escalón actual que se evalúan (ventana). */
+  ventanaLotes: number;
+  /** Días mínimos en el escalón actual sin paradas automáticas. */
+  diasEstabilidad: number;
+  /** Proporción máxima de lotes fallidos en la ventana (0-1). */
+  tasaErrorMaxima: number;
+  /** Duplicados creados por los lotes de la ventana (siempre 0 en la práctica). */
+  duplicadosMaximos: number;
+  /** Lotes revertidos en la ventana. */
+  lotesRevertidosMaximos: number;
+  /** Proporción mínima de fichas con atribución de afiliado verificada (0-1; 1 = 100 %). */
+  atribucionMinima: number;
+  /** Todos los lotes de la ventana deben tener verificación de integridad correcta. */
+  integridadObligatoria: boolean;
+}
+
+/** Umbrales de la PARADA AUTOMÁTICA (cortacircuitos). */
+export interface UmbralesParada {
+  /** Variación de precio máxima frente a la caché verificada (0-1; 0,5 = 50 %). */
+  variacionPrecioMaxima: number;
+  /** Registros que el motor deja en revisión por lote antes de parar. */
+  maxRevisionPorLote: number;
+}
+
+/** Controles de calidad que pidió el integrador tras analizar los 83 candidatos (30/11/2026). */
+export interface ControlesCalidad {
+  /** Precio mínimo (EUR) para autopublicar: por debajo, nunca (correas y fundas de 0,77-4,99 €). */
+  precioMinimo: number;
+  /** Marcas de alto riesgo de falsificación o de no ser nuevas (minúsculas, palabra completa en el título). */
+  marcasPremium: string[];
+  /** Redes en las que una marca premium manda el candidato a REVISIÓN (por defecto, eBay). */
+  redesMarcaPremiumRevision: string[];
+  /** Redes en las que un título que afirma «original/oficial/genuino» va a REVISIÓN (por defecto, eBay). */
+  redesAfirmacionOriginalRevision: string[];
+  /** Diversidad por lote. */
+  porLote: { maxPorModelo: number; maxPorVendedor: number; maxPorSubcategoria: number };
 }
 
 export interface Politica {
@@ -106,6 +159,21 @@ export interface Politica {
   porMercado: Record<string, ReglaPolitica>;
   /** Las excepciones (candidatos en revisión) van a la cola `import-review.json` del motor JSON. */
   colaRevision: 'import-review.json';
+  /** Escalones de volumen (piloto 5 → 10 → 25 → 50). El límite efectivo es min(limiteDiario, escalón actual). */
+  escalones: Escalon[];
+  /** Escalón más alto PERMITIDO por el propietario (1 = sólo piloto: las promociones quedan como propuesta). */
+  escalonMaximo: number;
+  /** Si true, el programador sube de escalón solo cuando se cumplen TODOS los criterios (por defecto false). */
+  promocionAutomatica: boolean;
+  criteriosPromocion: CriteriosPromocion;
+  parada: UmbralesParada;
+  calidad: ControlesCalidad;
+  /** Llamadas externas a APIs permitidas al día (el circuito actual usa SOLO la caché: 0). */
+  presupuestoApiDiario: number;
+  /** Hora UTC a partir de la cual el programador ejecuta el lote del día. */
+  horaEjecucionUTC: number;
+  /** Supervisión: días tras los que un precio se considera caducado. */
+  diasPrecioCaducado: number;
   actualizadaEn: string | null;
 }
 

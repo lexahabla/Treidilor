@@ -19,6 +19,7 @@ import { ensureExtraAdapters } from './lib/offerRefresh';
 import { recordVisit as recordAlertVisit, startPriceAlertCenterScheduler } from './lib/priceAlertCenter';
 import { startPriceAlertScheduler } from './lib/priceAlerts';
 import { startOfferRefreshScheduler } from './lib/offerRefresh';
+import { startAbastecimientoScheduler } from './lib/abastecimiento/programador';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { cargarRedirecciones, destinoRedireccion } from './lib/taxonomia/redirecciones';
@@ -39,6 +40,9 @@ startPriceAlertScheduler();
 startOfferRefreshScheduler();
 // Centro «Alertas de precio» (independiente de Mi Radar): vigila los precios objetivo que crean los usuarios. Registra sus ejecuciones.
 startPriceAlertCenterScheduler();
+// Abastecimiento automático diario: APAGADO por defecto. Sin CATALOG_AUTOIMPORT_ENABLED=true no crea ningún temporizador; con él,
+// sólo ejecuta si además la política (abastecimiento-politica.json) activa autoimportación y autopublicación y no hay parada.
+startAbastecimientoScheduler();
 // Fuentes adicionales de actualización (AliExpress/eBay por id): sólo si OFFER_REFRESH_EXTRA_SOURCES las activa; sin ella no hace nada.
 void ensureExtraAdapters();
 
