@@ -58,7 +58,12 @@ const resolvedCanonical = canonicalUrl
 const resolvedImage = toAbsolute(image);
 
 // Categorías para el desplegable del buscador de cabecera (misma taxonomía que la barra de categorías).
-const headerCategories = getCategories();
+// Solo se muestran raíces comerciales aprobadas; las categorías históricas se conservan como URLs
+// de salida pero no como raíces independientes del menú.
+import { resolverRaizAprobada, esCategoriaHistorica } from '../lib/categoriasComerciales';
+const headerCategories = getCategories().filter((cat) =>
+  !esCategoriaHistorica(cat.slug) || resolverRaizAprobada(cat.slug) !== null
+);
 const headerRoots = headerCategories.filter((cat) => !cat.parentId);
 const headerSubsByParent = new Map<string, Category[]>();
 for (const cat of headerCategories) {

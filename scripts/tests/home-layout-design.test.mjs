@@ -134,7 +134,7 @@ test('estático: panel de categorías (escritorio dos columnas, móvil acordeón
   assert.doesNotMatch(l, /<nav[^>]*categor[^>]*>[\s\S]{0,200}cm2/i, 'no hay una segunda barra de categorías');
   const page = code('src/pages/categorias.astro');
   assert.match(page, /getCategories\(\)/);
-  assert.match(page, /makeCategoryResolver/);
+  assert.match(page, /resolverRaizAprobada/);
   assert.doesNotMatch(page, /Informática|Sonido|Portabilidad|Gaming/, 'ninguna categoría escrita a mano');
   for (const c of ['src/components/home/HomeProductCard.astro', 'src/components/home/HomeLayoutBlocks.astro']) {
     const src = read(c);

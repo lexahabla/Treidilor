@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import { dataFile } from '../lib/paths';
 import { getCategories, type Category } from '../lib/categories';
+import { resolverRaizAprobada } from '../lib/categoriasComerciales';
 
 export interface Props {
   activeCategory?: string;
@@ -48,6 +49,19 @@ try {
 if (!categories || categories.length === 0) {
   categories = getCategories();
 }
+
+// Filtrar: solo raíces comerciales aprobadas y sus subcategorías.
+// Las categorías históricas no se muestran como raíces independientes,
+// pero sus URLs (por ejemplo, ?category=hogar) siguen funcionando.
+categories = categories.filter((cat) => {
+  if (!cat.parentId) {
+    // Categoría raíz: solo mostrar si es una de las 7 aprobadas
+    return resolverRaizAprobada(cat.slug) === cat.slug;
+  }
+  // Subcategoría: mostrar solo si su raíz es aprobada
+  const raiz = resolverRaizAprobada(cat.slug);
+  return raiz !== null;
+});
 
 const isAllActive = currentCategory === 'all' || currentCategory === '' || !urlCategory;
 ---

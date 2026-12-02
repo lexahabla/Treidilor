@@ -1,0 +1,153 @@
+/**
+ * ==============================================================================
+ * TREIDILOR — CATEGORÍAS COMERCIALES (navegación pública)
+ * ==============================================================================
+ * Navegación basada en las 7 raíces comerciales aprobadas por el propietario
+ * (taxonomía en `src/lib/taxonomia/arbol.ts`). Las 11 categorías históricas de
+ * producción se mapean a estas raíces mediante el campo `legado` y siguen
+ * siendo accesibles (sus URLs no cambian, sus productos no quedan huérfanos).
+ *
+ * Requisitos:
+ *  - Solo mostrar en la navegación comercial raíces y subcategorías con
+ *    productos reales.
+ *  - No presentar las categorías históricas como raíces comerciales
+ *    independientes.
+ *  - Mantener accesibles los productos asignados a categorías antiguas.
+ *  - Calcular conteos reales sin duplicar productos.
+ *  - No generar enlaces hacia categorías inexistentes o páginas vacías.
+ *  - Conservar URLs históricas, indexación y compatibilidad SEO.
+ *  - No modificar `categories.json` ni `products.json` reales.
+ *  - No cambiar identificadores ni slugs de productos.
+ *
+ * Archivo PURO: solo lectura sobre `categories.ts`, `taxonomia/arbol.ts` y
+ * `catalogListing.ts`. No escribe en disco, no llama a red.
+ * ==============================================================================
+ */
+
+import { RAICES_APROBADAS, CATEGORIAS_LEGADO, TAXONOMIA } from './taxonomia/arbol';
+import { getCategories, type Category } from './categories';
+import { getCatalogProducts } from './catalog';
+import { makeCategoryResolver } from './catalogListing';
+
+/**
+ * Mapeo explícito de categoría histórica (slug) → raíz aprobada (id).
+ * Construido a partir del campo `legado` de la taxonomía (arbol.ts).
+ * Las 11 categorías históricas de producción (CATEGORIAS_LEGADO) se mapean
+ * a las 7 raíces aprobadas.
+ */
+const LEGADO_A_RAIZ: Map<string, string> = new Map([
+  // electronica-tecnologia (raíz 1)
+  ['informatica', 'electronica-tecnologia'],
+  ['portabilidad', 'electronica-tecnologia'],
+  ['sonido', 'electronica-tecnologia'],
+  ['fotografia-video', 'electronica-tecnologia'],
+  ['gaming', 'electronica-tecnologia'],
+  ['informatica--portatiles', 'electronica-tecnologia'],
+  // hogar-cocina (raíz 3)
+  ['hogar', 'hogar-cocina'],
+  // electrodomesticos (raíz 2)
+  ['hogar--calefaccion', 'electrodomesticos'],
+  // motor-movilidad (raíz 6)
+  ['movilidad', 'motor-movilidad'],
+  // jardin-bricolaje-herramientas (raíz 4)
+  ['herramientas-bricolaje', 'jardin-bricolaje-herramientas'],
+  // deportes-outdoor (raíz 5)
+  ['accesorios-de-viaje', 'deportes-outdoor'],
+]);
+
+/** Verifica que el mapeo cubra todas las categorías históricas. */
+for (const legado of CATEGORIAS_LEGADO) {
+  if (!LEGADO_A_RAIZ.has(legado)) {
+    throw new Error(`categoriasComerciales: categoría histórica '${legado}' no tiene mapeo a raíz aprobada`);
+  }
+}
+
+/** ¿Es un slug de categoría histórica? */
+export function esCategoriaHistorica(slug: string): boolean {
+  return CATEGORIAS_LEGADO.includes(slug);
+}
+
+/** Resuelve la raíz aprobada a la que pertenece una categoría (histórica o aprobada). */
+export function resolverRaizAprobada(categoriaSlugOId: string): string | null {
+  if (RAICES_APROBADAS.includes(categoriaSlugOId)) return categoriaSlugOId;
+  return LEGADO_A_RAIZ.get(categoriaSlugOId) ?? null;
+}
+
+/** Nombre de visualización de una raíz aprobada. */
+export function nombreRaizAprobada(id: string): string {
+  const nodo = TAXONOMIA.find((n) => n.id === id && n.nivel === 1);
+  return nodo?.nombre ?? id;
+}
+
+/** Icono de una raíz aprobada. */
+export function iconoRaizAprobada(id: string): string {
+  const iconosPorDefecto: Record<string, string> = {
+    'electronica-tecnologia': '💻',
+    'electrodomesticos': '🏠',
+    'hogar-cocina': '🍳',
+    'jardin-bricolaje-herramientas': '🛠️',
+    'deportes-outdoor': '🏃',
+    'motor-movilidad': '🚗',
+    'belleza-salud-cuidado-personal': '💄',
+  };
+  return iconosPorDefecto[id] ?? '📦';
+}
+
+/** Productos del catálogo (lista real, puede estar vacía en local). */
+export function obtenerProductos(): Array<Record<string, any>> {
+  return getCatalogProducts() as Array<Record<string, any>>;
+}
+
+/** Resuelve las categorías (slugs) de un producto usando el resolver del catálogo. */
+export function categoriasDeProducto(producto: Record<string, any>): string[] {
+  const resolver = makeCategoryResolver(getCategories());
+  return resolver.idsOf(producto as never);
+}
+
+/** ¿Pertenece un producto a una raíz aprobada dada? */
+export function productoPerteneceARaiz(producto: Record<string, any>, raizId: string): boolean {
+  const cats = categoriasDeProducto(producto);
+  return cats.some((c) => resolverRaizAprobada(c) === raizId);
+}
+
+/** Conteo real de productos por raíz aprobada (sin duplicar). */
+export function conteosPorRaiz(): Map<string, number> {
+  const productos = obtenerProductos();
+  const conteos = new Map<string, number>();
+  for (const raiz of RAICES_APROBADAS) conteos.set(raiz, 0);
+  for (const p of productos) {
+    const cats = categoriasDeProducto(p);
+    const raices = new Set(cats.map((c) => resolverRaizAprobada(c)).filter(Boolean));
+    for (const raiz of raices) conteos.set(raiz, (conteos.get(raiz) ?? 0) + 1);
+  }
+  return conteos;
+}
+
+/** Raíces aprobadas que tienen al menos un producto real. */
+export function raícesConProductos(): Array<{ id: string; nombre: string; conteo: number }> {
+  const conteos = conteosPorRaiz();
+  return RAICES_APROBADAS
+    .map((id) => ({ id, nombre: nombreRaizAprobada(id), conteo: conteos.get(id) ?? 0 }))
+    .filter((r) => r.conteo > 0);
+}
+
+/** Todas las categorías históricas que mapean a una raíz aprobada dada. */
+export function categoríasHistóricasDeRaiz(raizId: string): string[] {
+  return CATEGORIAS_LEGADO.filter((slug) => resolverRaizAprobada(slug) === raizId);
+}
+
+/** Verifica que una raíz aprobada tenga productos (para no mostrar páginas vacías). */
+export function raízTieneProductos(raizId: string): boolean {
+  return (conteosPorRaiz().get(raizId) ?? 0) > 0;
+}
+
+/** Filtra productos que pertenecen a una raíz aprobada dada. */
+export function filtrarProductosPorRaiz(
+  productos: Array<Record<string, any>>,
+  raizId: string
+): Array<Record<string, any>> {
+  return productos.filter((p) => productoPerteneceARaiz(p, raizId));
+}
+
+/** Re-exporta las 7 raíces aprobadas para uso en componentes públicos. */
+export { RAICES_APROBADAS };

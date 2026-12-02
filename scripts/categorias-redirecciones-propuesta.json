@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "actualizadoEn": "2026-12-02T00:00:00Z",
+  "nota": "PROPUESTA DE REDIRECCIONES 301 — Equipo A. No activar hasta que cada categoría antigua quede vacía (sin fichas). Las URLs de fichas (/producto/<clave>) nunca cambian. Reversible: eliminar este archivo desactiva todas las redirecciones.",
+  "entradas": [
+    { "desde": "informatica", "hacia": "electronica-tecnologia", "activa": false, "motivo": "categoría antigua mapeada a raíz aprobada; activar solo cuando quede vacía" },
+    { "desde": "portabilidad", "hacia": "electronica-tecnologia", "activa": false, "motivo": "idem" },
+    { "desde": "sonido", "hacia": "electronica-tecnologia", "activa": false, "motivo": "idem; aún tiene 1 ficha (dudosa), no activar hasta reclasificar" },
+    { "desde": "hogar", "hacia": "hogar-cocina", "activa": false, "motivo": "idem; aún tiene 1 ficha (dudosa), no activar hasta reclasificar" },
+    { "desde": "movilidad", "hacia": "motor-movilidad", "activa": false, "motivo": "idem" },
+    { "desde": "fotografia-video", "hacia": "electronica-tecnologia", "activa": false, "motivo": "idem" },
+    { "desde": "gaming", "hacia": "electronica-tecnologia", "activa": false, "motivo": "idem" },
+    { "desde": "herramientas-bricolaje", "hacia": "jardin-bricolaje-herramientas", "activa": false, "motivo": "idem" },
+    { "desde": "hogar--calefaccion", "hacia": "electrodomesticos", "activa": false, "motivo": "idem" },
+    { "desde": "informatica--portatiles", "hacia": "electronica-tecnologia", "activa": false, "motivo": "idem" },
+    { "desde": "accesorios-de-viaje", "hacia": "deportes-outdoor", "activa": false, "motivo": "idem" }
+  ]
+}

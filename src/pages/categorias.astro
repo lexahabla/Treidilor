@@ -1,38 +1,77 @@
 ---
 /**
- * Todas las categorías: categorías principales con una imagen representativa y sus subcategorías agrupadas debajo. Usa las categorías y subcategorías
- * REALES del administrador (se actualiza sola al cambiarlas; sin código). La imagen es la de un producto real de la categoría (nunca inventado); sin
- * producto con imagen se usa el icono de la categoría. Sin datos de afiliación ni llamadas externas.
+ * Todas las categorías comerciales: navegación basada en las 7 raíces aprobadas
+ * por el propietario (taxonomía en `src/lib/taxonomia/arbol.ts`).
+ *
+ * Las 11 categorías históricas de producción NO se muestran como raíces
+ * independientes: se mapean a su raíz aprobada mediante `legado` y sus productos
+ * siguen siendo accesibles. Las URLs históricas (`/?category=<histórica>`)
+ * conservan su funcionamiento (sin redirección automática; el listado filtra
+ * por esa categoría histórica si existe).
+ *
+ * Requisitos:
+ *  - Solo mostrar en la navegación comercial raíces y subcategorías con
+ *    productos reales.
+ *  - No presentar las categorías históricas como raíces comerciales
+ *    independientes.
+ *  - Mantener accesibles los productos asignados a categorías antiguas.
+ *  - Calcular conteos reales sin duplicar productos.
+ *  - No generar enlaces hacia categorías inexistentes o páginas vacías.
+ *  - Conservar URLs históricas, indexación y compatibilidad SEO.
+ *  - No modificar `categories.json` ni `products.json` reales.
+ *  - No cambiar identificadores ni slugs de productos.
  */
 import Layout from '../layouts/Layout.astro';
 import { getCategories } from '../lib/categories';
 import { getCatalogProducts } from '../lib/catalog';
-import { makeCategoryResolver } from '../lib/catalogListing';
+import { RAICES_APROBADAS } from '../lib/taxonomia/arbol';
+import {
+  nombreRaizAprobada,
+  iconoRaizAprobada,
+  esCategoriaHistorica,
+  resolverRaizAprobada,
+  categoríasHistóricasDeRaiz,
+  raícesConProductos,
+  categoriasDeProducto,
+} from '../lib/categoriasComerciales';
 
 export const prerender = false;
 
 const categories = getCategories();
-const roots = categories.filter((c) => !c.parentId);
-const subsOf = (id: string) => categories.filter((c) => c.parentId === id);
-const resolver = makeCategoryResolver(categories);
+const productos = getCatalogProducts() as Array<Record<string, any>>;
 
-// Una imagen y un recuento reales por categoría principal (a partir de los productos publicados).
-const imageFor = new Map<string, string>();
-const countFor = new Map<string, number>();
-for (const p of getCatalogProducts() as Array<Record<string, any>>) {
-  let ids: string[] = [];
-  try {
-    ids = resolver.idsOf(p as never);
-  } catch {
-    ids = [];
-  }
-  for (const root of roots) {
-    if (!ids.includes(root.slug)) continue;
-    countFor.set(root.id, (countFor.get(root.id) ?? 0) + 1);
-    const img = typeof p.image === 'string' ? p.image.trim() : '';
-    if (img && !imageFor.has(root.id) && (img.startsWith('/') || img.startsWith('https://'))) imageFor.set(root.id, img);
-  }
+// Raíces aprobadas con productos reales (para navegación comercial)
+const raicesConProductos = raícesConProductos();
+
+// Conteo de productos por raíz aprobada (sin duplicar: un producto en varias
+// raíces cuenta en cada una; si un producto no clasifica en ninguna, no cuenta)
+const conteosRaiz = new Map<string, number>();
+for (const r of RAICES_APROBADAS) conteosRaiz.set(r, 0);
+for (const p of productos) {
+  const cats = categoriasDeProducto(p);
+  const raices = new Set(cats.map((c) => resolverRaizAprobada(c)).filter(Boolean));
+  for (const raiz of raices) conteosRaiz.set(raiz, (conteosRaiz.get(raiz) ?? 0) + 1);
 }
+
+// Subcategorías reales de categories.json que pertenecen a cada raíz aprobada
+const subcategoríasPorRaiz = new Map<string, Array<{ id: string; name: string; slug: string; conteo: number }>>();
+for (const raiz of RAICES_APROBADAS) {
+  const subs: Array<{ id: string; name: string; slug: string; conteo: number }> = [];
+  for (const c of categories) {
+    if (c.parentId && resolverRaizAprobada(c.id) === raiz) {
+      const n = productos.filter((p) => categoriasDeProducto(p).includes(c.id)).length;
+      if (n > 0) subs.push({ id: c.id, name: c.name, slug: c.slug, conteo: n });
+    }
+  }
+  if (subs.length) subcategoríasPorRaiz.set(raiz, subs);
+}
+
+// Categoría histórica consultada en la URL (para mantener acceso a productos antiguos)
+const url = new URL(Astro.request.url);
+const categoriaHistóricaConsultada = url.searchParams.get('category');
+const productosHistóricos = categoriaHistóricaConsultada
+  ? productos.filter((p) => categoriasDeProducto(p).includes(categoriaHistóricaConsultada))
+  : [];
 
 const title = 'Todas las categorías | Treidilor';
 const description = 'Explora todas las categorías y subcategorías de Treidilor y encuentra productos con su precio y la fecha de captura de cada dato.';
@@ -44,34 +83,51 @@ const description = 'Explora todas las categorías y subcategorías de Treidilor
       <nav class="cats-crumbs" aria-label="Migas de pan"><a href="/">Inicio</a> <span aria-hidden="true">›</span> <span aria-current="page">Categorías</span></nav>
       <h1 class="cats-title">Todas las categorías</h1>
       <p class="cats-lead">Elige una categoría o una subcategoría para ver sus productos.</p>
-      {roots.length === 0 ? (
-        <p class="cats-empty">Todavía no hay categorías. <a href="/#catalogo">Ver el catálogo</a></p>
-      ) : (
-        <div class="cats-grid">
-          {roots.map((root) => {
-            const subs = subsOf(root.id);
-            const img = imageFor.get(root.id);
-            const n = countFor.get(root.id) ?? 0;
-            return (
-              <section class="cats-group" aria-labelledby={`cat-${root.id}`}>
-                <a class="cats-media" href={`/?category=${encodeURIComponent(root.slug)}#catalogo`} tabindex="-1" aria-hidden="true">
-                  {img ? <img src={img} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> : <span class="cats-icon">{root.icon}</span>}
-                </a>
-                <h2 class="cats-name" id={`cat-${root.id}`}>
-                  <a href={`/?category=${encodeURIComponent(root.slug)}#catalogo`}>{root.name}<span aria-hidden="true"> ›</span></a>
-                </h2>
-                {n > 0 && <p class="cats-count">{n} producto{n > 1 ? 's' : ''}</p>}
-                {subs.length > 0 && (
-                  <ul class="cats-subs">
-                    {subs.map((s) => (
-                      <li><a href={`/?category=${encodeURIComponent(s.slug)}#catalogo`}>{s.name}</a></li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            );
-          })}
-        </div>
+
+      {categoriaHistóricaConsultada && esCategoriaHistorica(categoriaHistóricaConsultada) ? (
+        <section class="cats-grupo-histórico" aria-label={`Categoría histórica: ${categoriaHistóricaConsultada}`}>
+          <h2 class="cats-nombre-histórico">
+            <a href={`/?category=${encodeURIComponent(categoriaHistóricaConsultada)}#catalogo`}>{categoriaHistóricaConsultada}</a>
+            <span class="cats-etiqueta-histórico">Categoría histórica</span>
+          </h2>
+          <p class="cats-desc-histórico">
+            Esta categoría histórica se conserva para compatibilidad. Sus productos se muestran bajo su
+            categoría comercial actual: <strong>{resolverRaizAprobada(categoriaHistóricaConsultada)}</strong>.
+          </p>
+          {productosHistóricos.length > 0 ? (
+            <p class="cats-cont-histórico">{productosHistóricos.length} producto{productosHistóricos.length !== 1 ? 's' : ''} encontrado{productosHistóricos.length !== 1 ? 's' : ''}</p>
+          ) : (
+            <p class="cats-cont-histórico cats-vacío">Sin productos en esta categoría histórica.</p>
+          )}
+        </section>
+      ) : null}
+
+      <div class="cats-grid">
+        {raicesConProductos.map((raiz) => {
+          const subs = subcategoríasPorRaiz.get(raiz.id) ?? [];
+          return (
+            <section class="cats-group" aria-labelledby={`cat-${raiz.id}`}>
+              <a class="cats-media" href={`/?category=${encodeURIComponent(raiz.id)}#catalogo`} tabindex="-1" aria-hidden="true">
+                <span class="cats-icon">{iconoRaizAprobada(raiz.id)}</span>
+              </a>
+              <h2 class="cats-name" id={`cat-${raiz.id}`}>
+                <a href={`/?category=${encodeURIComponent(raiz.id)}#catalogo`}>{raiz.nombre}<span aria-hidden="true"> ›</span></a>
+              </h2>
+              <p class="cats-count">{raiz.conteo} producto{raiz.conteo !== 1 ? 's' : ''}</p>
+              {subs.length > 0 && (
+                <ul class="cats-subs">
+                  {subs.map((s) => (
+                    <li><a href={`/?category=${encodeURIComponent(s.slug)}#catalogo`}>{s.name} ({s.conteo})</a></li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </div>
+
+      {raícesConProductos.length === 0 && (
+        <p class="cats-empty">Todavía no hay categorías con productos. <a href="/#catalogo">Ver el catálogo</a></p>
       )}
     </div>
   </main>
@@ -98,7 +154,16 @@ const description = 'Explora todas las categorías y subcategorías de Treidilor
   .cats-subs a { display: block; padding: 0.4rem 0; color: #cbd5e1; font-size: 0.9rem; text-decoration: none; }
   .cats-subs a:hover { color: #ffffff; text-decoration: underline; }
   .cats-page a:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
+
+  /* Categoría histórica consultada por URL */
+  .cats-grupo-histórico { margin-bottom: 2rem; padding: 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; }
+  .cats-nombre-histórico { margin: 0 0 0.5rem 0; font-size: 1.25rem; display: flex; align-items: center; gap: 0.5rem; }
+  .cats-etiqueta-histórico { font-size: 0.75rem; background: #dbeafe; color: #1e40af; padding: 0.15rem 0.5rem; border-radius: 999px; font-weight: 600; }
+  .cats-desc-histórico { margin: 0 0 0.5rem 0; font-size: 0.9rem; color: #475569; }
+  .cats-cont-histórico { margin: 0; font-size: 0.9rem; color: #475569; }
+  .cats-cont-histórico.cats-vacío { color: #9ca3af; font-style: italic; }
+
   @media (max-width: 1100px) { .cats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  @media (max-width: 760px) { .cats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 1rem; } .cats-media { height: 110px; } }
+  @media (max-width: 760px) { .cats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 1rem; .cats-media { height: 110px; } } }
   @media (max-width: 440px) { .cats-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

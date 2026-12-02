@@ -13,6 +13,7 @@ import CatalogFilters from '../components/CatalogFilters.astro';
 import { buildListing, hasActiveFilters, listingHref, makeCategoryResolver, parseListingParams } from '../lib/catalogListing';
 import { applyCatalogDiversity } from '../lib/catalogDiversity';
 import { getGlobalCatalogSort, sortCatalogProducts, DIVERSITY_EXEMPT_SORTS } from '../lib/catalogSort';
+import { resolverRaizAprobada, filtrarProductosPorRaiz } from '../lib/categoriasComerciales';
 
 export const prerender = false;
 
@@ -46,7 +47,21 @@ const belowCatalogSections = publishedSections.filter((s) => s.position !== 'abo
 // ?q (sólo título, marca y categoría, sin tildes) · ?category · ?brand · ?min/?max · ?deal=1 · ?f_<atributo> · ?sort · ?page.
 // OR dentro de un grupo, AND entre grupos. Los recuentos y opciones salen de los productos publicados (nunca inventados).
 const listingParams = parseListingParams(Astro.url.searchParams);
-const listing = buildListing(allProducts, listingParams, { resolver: makeCategoryResolver() });
+
+// Si el filtro de categoría es una raíz aprobada comercial, filtrar por raíz
+// en lugar de por categoría del catálogo (las raíces aprobadas no son slugs
+// de categories.json, sino nodos de la taxonomía aprobada).
+let productosParaListado = allProducts;
+const categoriaUnica = listingParams.category.length === 1 ? listingParams.category[0] : null;
+if (categoriaUnica && resolverRaizAprobada(categoriaUnica)) {
+  productosParaListado = allProducts.filter((p) =>
+    filtrarProductosPorRaiz([p], categoriaUnica).length > 0
+  );
+  // Limpiar el filtro de categoría para que buildListing no intente filtrar
+  // por categoría del catálogo (que no coincidiría con la raíz aprobada).
+  listingParams.category = [];
+}
+const listing = buildListing(productosParaListado, listingParams, { resolver: makeCategoryResolver() });
 const activeCategory = listingParams.category.length === 1 ? getCategoryById(listingParams.category[0]) ?? null : null;
 const parentCategory = activeCategory?.parentId ? getCategoryById(activeCategory.parentId) ?? null : null;
 const queryParam = listingParams.q;

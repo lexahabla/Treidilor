@@ -1,13 +1,16 @@
 ---
 import { getCategories } from '../lib/categories';
 import type { Category } from '../lib/categories';
+import { resolverRaizAprobada, esCategoriaHistorica } from '../lib/categoriasComerciales';
 
 export interface Props {
   activeSlug?: string;
 }
 
 const { activeSlug } = Astro.props;
-const categories = getCategories();
+const categories = getCategories().filter((cat) =>
+  !esCategoriaHistorica(cat.slug) || resolverRaizAprobada(cat.slug) !== null
+);
 
 // La barra se monta en el Layout de todas las páginas públicas: si la página
 // no pasa el prop, la categoría activa se deduce de ?category= en la URL.
