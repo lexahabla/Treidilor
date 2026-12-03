@@ -13,7 +13,7 @@ import CatalogFilters from '../components/CatalogFilters.astro';
 import { buildListing, hasActiveFilters, listingHref, makeCategoryResolver, parseListingParams } from '../lib/catalogListing';
 import { applyCatalogDiversity } from '../lib/catalogDiversity';
 import { getGlobalCatalogSort, sortCatalogProducts, DIVERSITY_EXEMPT_SORTS } from '../lib/catalogSort';
-import { resolverRaizAprobada, filtrarProductosPorRaiz } from '../lib/categoriasComerciales';
+import { resolverRaizAprobada, esCategoriaHistorica, filtrarProductosPorRaiz, nombreRaizAprobada } from '../lib/categoriasComerciales';
 
 export const prerender = false;
 
@@ -51,15 +51,21 @@ const listingParams = parseListingParams(Astro.url.searchParams);
 // Si el filtro de categoría es una raíz aprobada comercial, filtrar por raíz
 // en lugar de por categoría del catálogo (las raíces aprobadas no son slugs
 // de categories.json, sino nodos de la taxonomía aprobada).
+// Las categorías históricas (hogar, sonido…) no se interceptan como raíz:
+// buildListing las filtra por su categoría de categories.json y conservan
+// su semántica histórica (se muestra la indicación «Categoría histórica»).
 let productosParaListado = allProducts;
+let categoriaHistoricaConsultada: string | null = null;
 const categoriaUnica = listingParams.category.length === 1 ? listingParams.category[0] : null;
-if (categoriaUnica && resolverRaizAprobada(categoriaUnica)) {
+if (categoriaUnica && resolverRaizAprobada(categoriaUnica) && !esCategoriaHistorica(categoriaUnica)) {
   productosParaListado = allProducts.filter((p) =>
     filtrarProductosPorRaiz([p], categoriaUnica).length > 0
   );
   // Limpiar el filtro de categoría para que buildListing no intente filtrar
   // por categoría del catálogo (que no coincidiría con la raíz aprobada).
   listingParams.category = [];
+} else if (categoriaUnica && esCategoriaHistorica(categoriaUnica)) {
+  categoriaHistoricaConsultada = categoriaUnica;
 }
 const listing = buildListing(productosParaListado, listingParams, { resolver: makeCategoryResolver() });
 const activeCategory = listingParams.category.length === 1 ? getCategoryById(listingParams.category[0]) ?? null : null;
@@ -233,6 +239,13 @@ const formatCurrency = (amount: number) =>
                 )}
               </nav>
             ) : 'Catálogo Completo'}
+              {categoriaHistoricaConsultada && esCategoriaHistorica(categoriaHistoricaConsultada) ? (
+                <span class="section-historica" aria-label="Categoría histórica">
+                  <span class="etiqueta-historica">Categoría histórica</span>
+                  {' '}
+                  <span>Pertenece a la raíz comercial: <strong>{nombreRaizAprobada(resolverRaizAprobada(categoriaHistoricaConsultada))}</strong></span>
+                </span>
+              ) : null}
           </div>
           <h2 class="section-title">
             {activeCategory ? (activeCategory.icon ? `${activeCategory.icon} ${activeCategory.name}` : activeCategory.name) : 'Todos los Productos Analizados'}
@@ -1587,5 +1600,30 @@ const formatCurrency = (amount: number) =>
       height: 36px;
       font-size: 0.8rem;
     }
+  }
+
+  /* Indicación de categoría histórica en el listado */
+  .section-historica {
+    display: inline-block;
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+    color: #9ca3af;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.4rem 0.75rem;
+    max-width: 100%;
+  }
+  .section-historica .etiqueta-historica {
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: #dbeafe;
+    color: #1e40af;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    margin-right: 0.5rem;
+  }
+  .section-historica strong {
+    color: #1e40af;
   }
 </style>

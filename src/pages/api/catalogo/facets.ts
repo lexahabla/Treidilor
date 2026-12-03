@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { getCatalogProducts } from '../../../lib/catalog';
 import { buildListing, makeCategoryResolver, parseListingParams, summarizeGroups } from '../../../lib/catalogListing';
+import { opcionesCategoriaPorRaiz } from '../../../lib/categoriasComerciales';
 
 export const prerender = false;
 
@@ -9,17 +10,30 @@ export const prerender = false;
  * Recuentos EN VIVO del panel de filtros (público, sin auth, sólo lectura). Usa exactamente el mismo motor que el listado
  * (`buildListing`), así que el total del botón «Ver N productos» del drawer móvil coincide con lo que mostrará la página.
  * Devuelve sólo datos reales del catálogo publicado; nunca cifras inventadas.
+ *
+ * La faceta de categoría se agrupa por raíces comerciales aprobadas: las categorías históricas
+ * (hogar, sonido…) contribuyen al conteo de su raíz y no aparecen como opciones independientes.
  */
 export const GET: APIRoute = ({ url }) => {
   const params = parseListingParams(url.searchParams);
   const listing = buildListing(getCatalogProducts(), params, { resolver: makeCategoryResolver() });
+
+  // Agrupar la faceta de categoría por raíces comerciales aprobadas
+  const groups = listing.groups.map((g) => {
+    if (g.key === 'category') {
+      const raices = opcionesCategoriaPorRaiz(g.options);
+      return { ...g, options: raices.map((r) => ({ value: r.id, label: r.label, count: r.count, selected: false })) };
+    }
+    return g;
+  });
+
   return new Response(
     JSON.stringify({
       success: true,
       total: listing.filtered.length,
       deals: listing.deals,
       price: listing.price,
-      groups: summarizeGroups(listing.groups),
+      groups: summarizeGroups(groups),
       chips: listing.chips.map((c) => ({ key: c.key, label: c.label })),
     }),
     { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } },

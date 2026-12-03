@@ -149,5 +149,36 @@ export function filtrarProductosPorRaiz(
   return productos.filter((p) => productoPerteneceARaiz(p, raizId));
 }
 
+/** Mapea las opciones de una faceta de categoría (slugs/ids de categories.json) a raíces comerciales aprobadas y agrega sus conteos.
+ * Las categorías que no resuelven a raíz aprobada se descartan (no son raíces comerciales).
+ * Devuelve solo raíces con conteo > 0, ordenadas por conteo descendente y luego por nombre.
+ */
+export function opcionesCategoriaPorRaiz(
+  opciones: Array<{ value: string; label: string; count: number }>
+): Array<{ id: string; label: string; count: number }> {
+  const porRaiz = new Map<string, { label: string; count: number }>();
+  for (const o of opciones) {
+    const raiz = resolverRaizAprobada(String(o.value));
+    if (!raiz) continue;
+    const existente = porRaiz.get(raiz) ?? { label: nombreRaizAprobada(raiz), count: 0 };
+    existente.count += o.count;
+    porRaiz.set(raiz, existente);
+  }
+  return [...porRaiz.entries()]
+    .map(([id, v]) => ({ id, label: v.label, count: v.count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'es'));
+}
+
+/** Indica si un slug de categoría de la URL es una categoría histórica (debe conservar su semántica histórica, no interceptarse como raíz comercial). */
+export function esCategoriaHistoricaUrl(slug: string | null): slug is string {
+  return typeof slug === 'string' && esCategoriaHistorica(slug);
+}
+
+/** Resuelve la raíz comercial aprobada para un slug de categoría de la URL.
+ * Devuelve la raíz si es una categoría histórica o una raíz aprobada; null si no corresponde a ninguna raíz comercial. */
+export function raizParaUrl(slug: string): string | null {
+  return resolverRaizAprobada(slug);
+}
+
 /** Re-exporta las 7 raíces aprobadas para uso en componentes públicos. */
 export { RAICES_APROBADAS };

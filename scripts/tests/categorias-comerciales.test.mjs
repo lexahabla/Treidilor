@@ -20,6 +20,7 @@ const {
   nombreRaizAprobada,
   iconoRaizAprobada,
   categoriasDeProducto,
+  opcionesCategoriaPorRaiz,
 } = await import('../../src/lib/categoriasComerciales.ts');
 const { getCatalogProducts } = await import('../../src/lib/catalog.ts');
 const { getCategories } = await import('../../src/lib/categories.ts');
@@ -150,6 +151,45 @@ test('categorías históricas mapeadas correctamente por raíz', () => {
   const sonidoHist = categoríasHistóricasDeRaiz('electronica-tecnologia');
   assert.ok(sonidoHist.includes('sonido'), 'sonido debe mapear a electronica-tecnologia');
   assert.ok(sonidoHist.includes('informatica'), 'informatica debe mapear a electronica-tecnologia');
+});
+
+// ── GATE A-5: opcionesCategoriaPorRaiz agrega categorías a raíces comerciales ──
+test('opcionesCategoriaPorRaiz mapea categorías de categories.json a raíces y agrega conteos', () => {
+  const opciones = [
+    { value: 'informatica', label: 'Informática', count: 130 },
+    { value: 'fotografia-video', label: 'Fotografía y Vídeo', count: 5 },
+    { value: 'sonido', label: 'Sonido', count: 1 },
+    { value: 'hogar', label: 'Hogar', count: 1 },
+    { value: 'hogar-cocina', label: 'Hogar y cocina', count: 5 },
+  ];
+  const resultado = opcionesCategoriaPorRaiz(opciones);
+  // informatica + fotografia-video + sonido → electronica-tecnologia = 136
+  const electronica = resultado.find((r) => r.id === 'electronica-tecnologia');
+  assert.ok(electronica, 'debe existir electronica-tecnologia');
+  assert.equal(electronica.count, 136, `esperado 136 en electronica-tecnologia, encontrado ${electronica.count}`);
+  assert.equal(electronica.label, 'Electrónica y tecnología');
+  // hogar + hogar-cocina → hogar-cocina = 6
+  const hogar = resultado.find((r) => r.id === 'hogar-cocina');
+  assert.ok(hogar, 'debe existir hogar-cocina');
+  assert.equal(hogar.count, 6, `esperado 6 en hogar-cocina, encontrado ${hogar.count}`);
+  assert.equal(hogar.label, 'Hogar y cocina');
+  // No deben aparecer categorías históricas como raíces independientes
+  assert.ok(!resultado.find((r) => r.id === 'hogar'), 'hogar no debe aparecer como raíz independiente');
+  assert.ok(!resultado.find((r) => r.id === 'sonido'), 'sonido no debe aparecer como raíz independiente');
+});
+
+test('opcionesCategoriaPorRaiz descarta categorías sin raíz aprobada', () => {
+  const opciones = [
+    { value: 'smartwatches', label: 'Smartwatches', count: 3 },
+    { value: 'electronica-tecnologia', label: 'Electrónica y tecnología', count: 10 },
+  ];
+  const resultado = opcionesCategoriaPorRaiz(opciones);
+  assert.equal(resultado.length, 1, 'solo las que mapean a raíz aprobada deben aparecer');
+  assert.equal(resultado[0].id, 'electronica-tecnologia');
+});
+
+test('opcionesCategoriaPorRaiz con array vacío devuelve array vacío', () => {
+  assert.deepEqual(opcionesCategoriaPorRaiz([]), []);
 });
 
 // ── GATE E: No cambios en Director/Ollama/iaMotor ──

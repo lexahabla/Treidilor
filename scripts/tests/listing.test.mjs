@@ -265,6 +265,33 @@ test('/api/catalogo/facets devuelve el mismo total que el listado', async () => 
   assert.ok(Array.isArray(body.groups));
 });
 
+test('/api/catalogo/facets agrupa la faceta de categoría por raíces comerciales aprobadas', async () => {
+  const productos = [
+    { id: 'p1', title: 'Hub USB', category: 'Informática', category_id: 'informatica', price: 20, currency: 'EUR', network: 'amazon', merchant: 'Amazon', affiliateUrl: 'https://www.amazon.es/dp/B0TESTP1', inStock: true, specs: {}, extra: {} },
+    { id: 'p2', title: 'Cámara', category: 'Fotografía y Vídeo', category_id: 'fotografia-video', price: 30, currency: 'EUR', network: 'amazon', merchant: 'Amazon', affiliateUrl: 'https://www.amazon.es/dp/B0TESTP2', inStock: true, specs: {}, extra: {} },
+    { id: 'p3', title: 'Taladro', category: 'Herramientas y Bricolaje', category_id: 'herramientas-bricolaje', price: 40, currency: 'EUR', network: 'amazon', merchant: 'Amazon', affiliateUrl: 'https://www.amazon.es/dp/B0TESTP3', inStock: true, specs: {}, extra: {} },
+    { id: 'p4', title: 'Portátil', category: 'Informática', category_id: 'informatica', price: 500, currency: 'EUR', network: 'amazon', merchant: 'Amazon', affiliateUrl: 'https://www.amazon.es/dp/B0TESTP4', inStock: true, specs: {}, extra: {} },
+  ];
+  writeCatalog(dir, productos);
+  const res = await facetsRoute.GET({ url: new URL('http://localhost/api/catalogo/facets') });
+  const body = await res.json();
+  assert.equal(body.success, true);
+  const catGroup = body.groups.find((g) => g.key === 'category');
+  assert.ok(catGroup, 'debe existir el grupo de categoría');
+  const byId = Object.fromEntries(catGroup.options.map((o) => [o.value, o.count]));
+  // informatica (p1, p4) + fotografia-video (p2) → electronica-tecnologia = 3
+  assert.equal(byId['electronica-tecnologia'], 3, `electronica-tecnologia debe tener 3, tiene ${byId['electronica-tecnologia']}`);
+  // herramientas-bricolaje (p3) → jardin-bricolaje-herramientas = 1
+  assert.equal(byId['jardin-bricolaje-herramientas'], 1, `jardin-bricolaje-herramientas debe tener 1, tiene ${byId['jardin-bricolaje-herramientas']}`);
+  // No deben aparecer categorías históricas como opciones independientes
+  assert.ok(!byId['informatica'], 'informatica no debe aparecer como categoría independiente');
+  assert.ok(!byId['fotografia-video'], 'fotografia-video no debe aparecer como categoría independiente');
+  assert.ok(!byId['herramientas-bricolaje'], 'herramientas-bricolaje no debe aparecer como categoría independiente');
+  // Total de conteos de categoría = total de productos
+  const suma = Object.values(byId).reduce((a, b) => a + b, 0);
+  assert.equal(suma, productos.length, 'los conteos de categoría deben sumar el total de productos');
+});
+
 /* ───────────── Interfaz y navegación (comprobación sobre el código fuente) ───────────── */
 
 const read = (p) => fs.readFileSync(RAIZ_WEB + '/' + p, 'utf8');
@@ -299,6 +326,26 @@ test('el borde superior del panel coincide con el de las tarjetas (panel y rejil
 test('migas «INICIO / CATEGORÍA» en la cabecera del listado con enlace a la portada', () => {
   const index = read('src/pages/index.astro');
   assert.ok(index.includes('<a href="/" class="section-crumb-link">Inicio</a>') && index.includes('aria-current="page">Categoría</span>'));
+});
+
+test('Layout.astro: desplegable de cabecera excluye categorías históricas como raíces', () => {
+  const layout = read('src/layouts/Layout.astro');
+  assert.ok(layout.includes("const headerCategories = getCategories().filter((cat) => !esCategoriaHistorica(cat.slug));"),
+    'headerCategories debe filtrar excluyendo esCategoriaHistorica');
+  assert.ok(!layout.includes("!esCategoriaHistorica(cat.slug) || resolverRaizAprobada(cat.slug) !== null"),
+    'no debe usar la condición que siempre incluía categorías históricas');
+});
+
+test('index.astro: no intercepta categorías históricas como raíz comercial en ?category=', () => {
+  const index = read('src/pages/index.astro');
+  assert.ok(index.includes("!esCategoriaHistorica(categoriaUnica)"),
+    'index.astro debe excluir categorías históricas del intercepto de raíz comercial');
+  assert.ok(index.includes('categoriaHistoricaConsultada'),
+    'index.astro debe rastrear la categoría histórica consultada');
+  assert.ok(index.includes('etiqueta-historica'),
+    'index.astro debe mostrar la indicación de categoría histórica');
+  assert.ok(index.includes('Pertenece a la raíz comercial'),
+    'la indicación debe explicar a qué raíz comercial corresponde');
 });
 
 test('panel: drawer modal accesible en móvil con retorno del foco al botón «Filtrar», acordeones, buscadores internos y doble tirador', () => {
