@@ -121,6 +121,7 @@ export function politicaPorDefecto(): Politica {
     descubrimiento: structuredClone(DESCUBRIMIENTO_POR_DEFECTO),
     taxonomia: { ...TAXONOMIA_POR_DEFECTO },
     ebayCampanaValidada: false,
+    exigirInformacionComercial: true,
     presupuestoApiDiario: 0,
     horaEjecucionUTC: 6,
     diasPrecioCaducado: 14,
@@ -333,6 +334,7 @@ export function validarPolitica(raw: unknown): { politica: Politica; errores: st
   p.descubrimiento = leerDescubrimiento(raw.descubrimiento, errores);
   p.taxonomia = leerTaxonomia(raw.taxonomia, errores);
   if (raw.ebayCampanaValidada !== undefined) { if (typeof raw.ebayCampanaValidada === 'boolean') p.ebayCampanaValidada = raw.ebayCampanaValidada; else errores.push('ebayCampanaValidada: true/false'); }
+  if (raw.exigirInformacionComercial !== undefined && raw.exigirInformacionComercial !== true) errores.push('exigirInformacionComercial: no se puede relajar desde el archivo');
   if (raw.presupuestoApiDiario !== undefined) {
     if (entero(raw.presupuestoApiDiario, 0, 100_000)) p.presupuestoApiDiario = raw.presupuestoApiDiario; else errores.push('presupuestoApiDiario: entero ≥ 0');
   }
@@ -413,6 +415,29 @@ export function evaluarCandidato(p: Politica, c: Candidato, ahora = new Date()):
   return { admitido: motivos.length === 0, motivos };
 }
 
+/* ───────────────────── PUERTA DE PUBLICACIÓN (05/12/2026) ───────────────────── */
+
+export const DESCRIPCION_MINIMA = 80;
+export const DIAS_VERIFICACION = 2;
+
+/**
+ * Requisitos para PUBLICAR sin una persona, además de ser admisible: variante identificada cuyo precio y moneda son los
+ * del candidato, disponibilidad confirmada, descripción suficiente y comprobación reciente. Falla cerrada.
+ */
+export function motivosPublicacion(p: Politica, c: Pick<Candidato, 'precio' | 'moneda' | 'verificacion'>, ahora = new Date()): string[] {
+  if (p.exigirInformacionComercial === false) return [];
+  const v = c.verificacion;
+  if (!v) return ['sin_verificacion_comercial'];
+  const m: string[] = [];
+  if (!String(v.varianteId ?? '').trim() || !String(v.varianteNombre ?? '').trim()) m.push('variante_no_identificada');
+  if (typeof c.precio !== 'number' || typeof v.precio !== 'number' || Math.abs(v.precio - c.precio) >= 0.005 || v.moneda !== c.moneda) m.push('precio_no_corresponde_a_la_variante');
+  if (v.disponibilidad !== 'in_stock') m.push('disponibilidad_no_confirmada');
+  if (String(v.descripcion ?? '').trim().length < DESCRIPCION_MINIMA) m.push('informacion_comercial_insuficiente');
+  const t = Date.parse(v.verificadoEn ?? '');
+  if (!String(v.fuente ?? '').trim() || !Number.isFinite(t) || t > ahora.getTime() + 3_600_000 || (ahora.getTime() - t) / 86_400_000 > DIAS_VERIFICACION) m.push('verificacion_caducada_o_sin_fuente');
+  return m;
+}
+
 /* ───────────────────── CONTROLES DE CALIDAD (integrador, 30/11/2026) ───────────────────── */
 
 /** Texto normalizado: minúsculas, sin tildes, sólo letras/dígitos separados por un espacio. */
@@ -464,6 +489,13 @@ export function motivosCalidad(p: Politica, c: Pick<Candidato, 'red' | 'titulo' 
  */
 export function variantesAmbiguas(titulo: string): boolean {
   const t = String(titulo ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // Cantidades con la unidad repetida («12 uds/15 uds»), medidas alternativas («50mm/75mm», «20/30w») o tres o más valores de una medida.
+  if (/\b\d{1,4}\s*(uds?|pcs?|pzas?|piezas?|unidades|pares?)\s*[\/,]\s*\d{1,4}\s*(uds?|pcs?|pzas?|piezas?|unidades|pares?)\b/.test(t)) return true;
+  if (/\b\d+([.,]\d+)?\s*(mm|cm|ml|m|w)\s*\/\s*\d+([.,]\d+)?\s*\2\b/.test(t) || /\b\d+([.,]\d+)?(\s*\/\s*\d+([.,]\d+)?)+\s*(mm|cm|ml|w)\b/.test(t)) return true;
+  if (/(\b\d+\s*gb\s*\/\s*){2,}\d+\s*gb\b/.test(t)) return true;
+  for (const unidad of ['mm', 'cm', 'ml']) {
+    if (new Set([...t.matchAll(new RegExp(`\\b(\\d+(?:[.,]\\d+)?)\\s*${unidad}\\b`, 'g'))].map((x) => x[1])).size >= 3) return true;
+  }
   return /\b\d{1,3}(\s*\/\s*\d{1,3})+\s*(pieza|pza|pcs|pc|unidad|ud|uds|pack|par|pares|rollos?)(es|s)?\b/.test(t)
     || /\b(varios|varias|multiples|diferentes|distint[oa]s)\s+(modelos|tamanos|tallas|opciones|versiones|medidas)\b/.test(t);
 }

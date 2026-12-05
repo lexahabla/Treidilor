@@ -309,6 +309,7 @@ export function construirCandidato(p: Any, opts: OpcionesCandidatos, ctx: { cata
     clasificacion,
     envioAMercado,
     disponible,
+    verificacion: p.verificacion && typeof p.verificacion === 'object' ? p.verificacion : null,
     origen: { archivo: opts.archivo ?? 'affiliate-catalog.json', sincronizadoEn },
     estado,
     motivos: motivos.map((m) => m.replace(/^revision:/, '')),
@@ -351,7 +352,7 @@ export function resumirCandidatos(candidatos: Candidato[]): ResumenCandidatos {
 export function registroDeImportacion(c: Candidato, p: Any): Record<string, unknown> {
   return {
     title: c.titulo,
-    description: limpiarTexto(cleanText(p.description, 5000)) || undefined,
+    description: limpiarTexto(cleanText(c.verificacion?.descripcion ?? p.description, 5000)) || undefined,
     brand: p.brand || undefined,
     gtin: c.gtin || undefined,
     images: [c.imagen, ...(Array.isArray(p.extraImages) ? p.extraImages : [])].filter(Boolean),
@@ -364,7 +365,7 @@ export function registroDeImportacion(c: Candidato, p: Any): Record<string, unkn
     price: c.precio,
     originalPrice: c.precioOriginal ?? undefined,
     currency: c.moneda,
-    availability: c.disponible === true ? 'in_stock' : c.disponible === false ? 'out_of_stock' : 'unknown',
+    availability: c.verificacion?.disponibilidad ?? (c.disponible === true ? 'in_stock' : c.disponible === false ? 'out_of_stock' : 'unknown'),
     condition: 'new',
     category: c.categoriaOrigen ?? undefined,
     capturedAt: c.origen.sincronizadoEn ?? undefined,

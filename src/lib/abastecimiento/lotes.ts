@@ -42,7 +42,7 @@ import { isBuildCatalogJobRunning } from '../buildCatalog/job';
 import { ARCHIVO_CANDIDATOS, escribirJson, leerCandidatosGuardados } from './almacen';
 import { construirCandidatos, registroDeImportacion, resumirCandidatos, type ResumenCandidatos } from './candidatos';
 import { cargarClasificador, type Clasificador } from './clasificacion';
-import { autoimportacionGlobalActiva, cargarPolitica, evaluarCandidato, limiteDeEscalon, modelosDeTitulo, titulosCasiIdenticos } from './politica';
+import { autoimportacionGlobalActiva, cargarPolitica, evaluarCandidato, motivosPublicacion, limiteDeEscalon, modelosDeTitulo, titulosCasiIdenticos } from './politica';
 import { leerEstado } from './estado';
 import { leerHistorial, leerRechazados, precioDeReferencia } from './memoria';
 import { calcularCambios, guardarLote, leerLote, leerLotes, revertirLote } from './registroLotes';
@@ -169,6 +169,8 @@ export async function ejecutarLote(modo: 'simulacion' | 'real', ctx: Contexto = 
   for (const c of ordenados) {
     const ev = evaluarCandidato(politica, c, ahora);
     if (!ev.admitido) { ev.motivos.forEach(excluir); continue; }
+    const publicacion = motivosPublicacion(politica, c, ahora);
+    if (publicacion.length) { publicacion.forEach(excluir); continue; }
     const destino = destinoDe(c, categorias);
     if (!destino) { excluir('categoria_no_existe_en_catalogo'); continue; }
     if (seleccion.length >= cupoRestante) { excluir('limite_diario'); continue; }

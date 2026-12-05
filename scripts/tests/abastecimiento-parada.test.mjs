@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setupIsolatedData } from './_helpers.mjs';
+import { setupIsolatedData, conVerificacion } from './_helpers.mjs';
 
 const dir = setupIsolatedData('treidilor-abast-parada-');
 delete process.env.CATALOG_AUTOIMPORT_ENABLED;
@@ -43,7 +43,7 @@ function reset({ politica = true } = {}) {
   }
   fs.writeFileSync(PRODUCTS, JSON.stringify([ORIGINAL], null, 2));
   fs.writeFileSync(path.join(dir, 'categories.json'), JSON.stringify(CATEGORIAS));
-  fs.writeFileSync(path.join(dir, 'affiliate-catalog.json'), JSON.stringify({ syncedAt: '2026-11-29T00:00:00Z', products: Array.from({ length: 12 }, (_, i) => ali(i + 1)) }));
+  fs.writeFileSync(path.join(dir, 'affiliate-catalog.json'), JSON.stringify({ syncedAt: '2026-11-29T00:00:00Z', products: (Array.from({ length: 12 }, (_, i) => ali(i + 1))).map((p) => conVerificacion(p, '2026-12-01T08:30:00Z')) }));
   if (politica) fs.writeFileSync(path.join(dir, 'abastecimiento-politica.json'), JSON.stringify(POLITICA_ARCHIVO));
   process.env.CATALOG_AUTOIMPORT_ENABLED = 'true';
 }

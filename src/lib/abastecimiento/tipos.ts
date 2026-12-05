@@ -37,7 +37,23 @@ export interface ResultadoClasificacion {
 
 export type EstadoCandidato = 'descubierto' | 'valido' | 'revision' | 'descartado' | 'importado' | 'publicado';
 
+/**
+ * Comprobación comercial de UNA variante concreta, aportada por la fuente. Sin ella un candidato puede ser admisible
+ * (calidad y clasificación) pero NUNCA se publica solo. Ninguna fuente conectada hoy la entrega.
+ */
+export interface VerificacionComercial {
+  varianteId: string;
+  varianteNombre: string;
+  precio: number;
+  moneda: string;
+  disponibilidad: 'in_stock' | 'out_of_stock' | 'unknown';
+  descripcion: string;
+  fuente: string;
+  verificadoEn: string;
+}
+
 export interface Candidato {
+  verificacion?: VerificacionComercial | null;
   /** `red:sourceId:mercado` (sourceId normalizado con `normalizeSourceId`). */
   clave: string;
   red: string;
@@ -202,6 +218,8 @@ export interface Politica {
   descubrimiento: PoliticaDescubrimiento;
   taxonomia: PoliticaTaxonomia;
   /** El propietario ha confirmado que la campaña de eBay configurada es suya. Sin ello, el descubrimiento no busca en eBay. */
+  /** Publicar exige variante, disponibilidad y descripción verificadas. El archivo no puede apagarlo. */
+  exigirInformacionComercial?: boolean;
   ebayCampanaValidada: boolean;
   /** Llamadas externas a APIs permitidas al día (el circuito actual usa SOLO la caché: 0). */
   presupuestoApiDiario: number;

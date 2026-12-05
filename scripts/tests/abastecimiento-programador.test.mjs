@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setupIsolatedData } from './_helpers.mjs';
+import { setupIsolatedData, conVerificacion } from './_helpers.mjs';
 
 const dir = setupIsolatedData('treidilor-abast-programador-');
 delete process.env.CATALOG_AUTOIMPORT_ENABLED;
@@ -35,7 +35,7 @@ function reset() {
   for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
   fs.writeFileSync(PRODUCTS, '[]');
   fs.writeFileSync(path.join(dir, 'categories.json'), JSON.stringify(CATEGORIAS));
-  fs.writeFileSync(path.join(dir, 'affiliate-catalog.json'), JSON.stringify({ syncedAt: '2026-11-29T00:00:00Z', products: [1, 2, 3].map(ali) }));
+  fs.writeFileSync(path.join(dir, 'affiliate-catalog.json'), JSON.stringify({ syncedAt: '2026-11-29T00:00:00Z', products: ([1, 2, 3].map(ali)).map((p) => conVerificacion(p, '2026-11-30T20:00:00Z')) }));
   delete process.env.CATALOG_AUTOIMPORT_ENABLED;
 }
 const ficheros = () => fs.readdirSync(dir).sort();

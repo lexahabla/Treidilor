@@ -90,3 +90,10 @@ export async function importRecords(records, defaults = { category: 'Audio' }) {
     indexOffset: 0,
   });
 }
+
+/** Comprobación comercial sintética de un producto de caché, fechada en su sincronización (puerta de publicación). */
+export const conVerificacion = (p, verificadoEn = p.syncedAt) => ({
+  ...p,
+  verificacion: { varianteId: `v-${p.externalId}`, varianteNombre: 'Única', precio: p.price, moneda: p.currency, disponibilidad: 'in_stock', fuente: 'prueba', verificadoEn,
+    descripcion: 'Descripción sintética de prueba, suficientemente larga para superar la exigencia de información comercial.' },
+});

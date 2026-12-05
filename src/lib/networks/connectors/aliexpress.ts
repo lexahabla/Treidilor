@@ -206,8 +206,19 @@ function responseNode(payload: Record<string, unknown>, method: string): Record<
   return (resp.result ?? resp) as Record<string, unknown>;
 }
 
+/** «The result is empty» (resp_code 405) es una búsqueda sin resultados, no un fallo del proveedor. */
+export function busquedaSinResultados(error: unknown): boolean {
+  return /result is empty.*c[oó]digo 405/i.test(String((error as Error)?.message ?? ''));
+}
+
 function extractProducts(payload: Record<string, unknown>): AliProduct[] {
-  const result = responseNode(payload, 'aliexpress.affiliate.product.query');
+  let result: Record<string, unknown>;
+  try {
+    result = responseNode(payload, 'aliexpress.affiliate.product.query');
+  } catch (error) {
+    if (busquedaSinResultados(error)) return [];
+    throw error;
+  }
   const buckets = [result.products, result];
   for (const bucket of buckets) {
     if (Array.isArray(bucket)) return bucket as AliProduct[];
