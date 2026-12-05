@@ -16,6 +16,10 @@ export const POST: APIRoute = async ({ request }) => {
   if (!sessionUser) {
     return new Response('Autenticacion requerida', { status: 401 });
   }
+  // Cambia el orden que ve TODO el público: no basta con tener sesión.
+  if (sessionUser.role !== 'admin') {
+    return new Response('Solo un administrador puede cambiar el orden del catalogo', { status: 403 });
+  }
 
   const body = await request.json().catch(() => ({}));
   const sort = typeof body?.sort === 'string' ? body.sort.trim() : '';

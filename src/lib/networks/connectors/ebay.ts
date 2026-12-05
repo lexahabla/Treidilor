@@ -25,7 +25,13 @@
  */
 
 import { ConnectorError, canonicalToUnified, fetchWithTimeout, sampleProducts, type NetworkConnector } from './base';
-import { getCredentialValues, setNetworkStatus } from '../credentials';
+import { getMergedCredentialValues, setNetworkStatus } from '../credentials';
+
+/** Panel de Redes y, para lo que falte, variables de entorno. Sin ningún dato = null (no configurada). */
+function credencialesEbay(networkId: string): Record<string, string> | null {
+  const v = getMergedCredentialValues(networkId);
+  return Object.keys(v).length ? v : null;
+}
 import { MERCADO_POR_DEFECTO, mercadoEbay, normalizarMercado, type MercadoEbay } from '../mercados';
 import { registrarEstado } from '../estado';
 import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../types';
@@ -63,7 +69,7 @@ export class EbayConnector implements NetworkConnector {
   readonly networkId = 'ebay';
 
   async validate(): Promise<{ ok: boolean; message: string }> {
-    const creds = getCredentialValues(this.networkId);
+    const creds = credencialesEbay(this.networkId);
     if (!creds?.clientId || !creds?.clientSecret || !creds?.campaignId) {
       const message = 'Faltan credenciales obligatorias (Client ID, Client Secret o Campaign ID).';
       setNetworkStatus(this.networkId, 'error', message);
@@ -100,7 +106,7 @@ export class EbayConnector implements NetworkConnector {
   }
 
   private async getAccessToken(): Promise<string> {
-    const creds = getCredentialValues(this.networkId);
+    const creds = credencialesEbay(this.networkId);
     if (!creds?.clientId || !creds?.clientSecret) {
       throw new ConnectorError(this.networkId, 'Faltan credenciales de eBay (Client ID o Client Secret).');
     }
@@ -167,7 +173,7 @@ export class EbayConnector implements NetworkConnector {
 
   /** Consulta la Browse API y devuelve los itemSummaries crudos de eBay. */
   private async fetchItemSummaries(params: UnifiedSearchParams, mercado: MercadoEbay): Promise<EbayItemSummary[]> {
-    const creds = getCredentialValues(this.networkId);
+    const creds = credencialesEbay(this.networkId);
     if (!creds) {
       throw new ConnectorError(this.networkId, 'eBay Partner Network no está conectado. Añade sus credenciales primero.');
     }
@@ -259,7 +265,7 @@ export class EbayConnector implements NetworkConnector {
       registrarEstado(this.networkId, /no está conectado|Faltan credenciales/.test(motivo) ? 'sin_configurar' : 'error', motivo, { mercado: pais });
       throw error;
     }
-    const creds = getCredentialValues(this.networkId);
+    const creds = credencialesEbay(this.networkId);
     const campaignId = creds?.campaignId ?? '';
     const adapter = new EbayProductAdapter(campaignId, params);
     const porId = new Map(items.map((item) => [item.itemId ?? item.legacyItemId ?? '', item]));

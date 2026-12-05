@@ -1,5 +1,6 @@
 import type { Product } from '../data/products';
 import { amazonCartToProductUrl, appendAmazonTag } from '../utils/amazon';
+import { getMergedCredentialValues } from './networks/credentials';
 
 const FALLBACK_ASSOCIATE_TAG = 'tradylor-21';
 const AMAZON_HOST_RE = /(^|\.)amazon\.[a-z]{2,3}(\.[a-z]{2})?$/i;
@@ -52,14 +53,26 @@ const EBAY_SITIOS: Record<string, { mkrid: string; siteid: string }> = {
   'ebay.fr': { mkrid: '709-53476-19255-0', siteid: '71' },
   'ebay.it': { mkrid: '724-53478-19255-0', siteid: '101' },
 };
-function ebayCampaign(): string {
-  const v = process.env.EBAY_CAMPAIGN_ID ?? import.meta.env?.EBAY_CAMPAIGN_ID;
-  return typeof v === 'string' && /^\d{6,12}$/.test(v.trim()) ? v.trim() : '';
+/** Dominios OFICIALES. Un parecido (ebay.otracosa.com, amazon.xyz…) no recibe campaña ni cuenta como afiliado. */
+const DOMINIOS_EBAY = ['ebay.com', 'ebay.es', 'ebay.co.uk', 'ebay.de', 'ebay.fr', 'ebay.it', 'ebay.nl', 'ebay.be', 'ebay.at', 'ebay.ch', 'ebay.ie', 'ebay.pl', 'ebay.com.au', 'ebay.ca', 'ebay.com.hk', 'ebay.com.sg', 'ebay.com.my', 'ebay.ph'];
+const DOMINIOS_AMAZON = ['amazon.es', 'amazon.com', 'amazon.de', 'amazon.fr', 'amazon.it', 'amazon.co.uk', 'amazon.nl', 'amazon.se', 'amazon.pl', 'amazon.com.be', 'amazon.ie', 'amazon.com.tr', 'amazon.ca', 'amazon.com.mx', 'amazon.com.br', 'amazon.co.jp', 'amazon.in', 'amazon.com.au', 'amazon.ae', 'amazon.sa', 'amazon.sg', 'amazon.eg', 'amazon.co.za'];
+const DOMINIOS_ALIEXPRESS = ['aliexpress.com', 'aliexpress.us', 'aliexpress.ru'];
+const deDominio = (host: string, lista: string[]): boolean => { const h = host.toLowerCase().replace(/\.$/, ''); return lista.some((d) => h === d || h.endsWith(`.${d}`)); };
+
+const campanaValida = (v: unknown): string => (typeof v === 'string' && /^\d{6,12}$/.test(v.trim()) ? v.trim() : '');
+/** Campaña propia de eBay: la variable de entorno y, si no está, la guardada en el panel de Redes. */
+export function ebayCampaignId(): string {
+  const deEntorno = campanaValida(process.env.EBAY_CAMPAIGN_ID ?? import.meta.env?.EBAY_CAMPAIGN_ID);
+  if (deEntorno) return deEntorno;
+  try { return campanaValida(getMergedCredentialValues('ebay').campaignId); } catch { return ''; }
 }
-/** Enlace de eBay con la campaña de afiliado (si hay campaña configurada y el enlace no la trae ya). Otros enlaces, sin cambios. */
+/**
+ * Enlace de eBay con la campaña de afiliado (si hay campaña configurada y el enlace no la trae ya: una cuenta puede usar varias).
+ * Fuera de los dominios oficiales de eBay no se toca. Una campaña distinta de la configurada no verifica la atribución (politica.ts).
+ */
 export function withEbayCampaign(value: string): string {
-  const url = parseHttpUrl(value); const campid = ebayCampaign();
-  if (!url || !campid || !/(^|\.)ebay\.[a-z.]{2,6}$/i.test(url.hostname) || url.searchParams.has('campid')) return value;
+  const url = parseHttpUrl(value); const campid = ebayCampaignId();
+  if (!url || !campid || !deDominio(url.hostname, DOMINIOS_EBAY) || url.searchParams.has('campid')) return value;
   const sitio = EBAY_SITIOS[url.hostname.replace(/^www\./, '')];
   url.searchParams.set('mkcid', '1'); if (sitio) { url.searchParams.set('mkrid', sitio.mkrid); url.searchParams.set('siteid', sitio.siteid); }
   url.searchParams.set('campid', campid); url.searchParams.set('toolid', '10001'); url.searchParams.set('mkevt', '1');
@@ -70,10 +83,10 @@ export function withEbayCampaign(value: string): string {
 export function hasAffiliateTracking(value: string): boolean {
   const url = parseHttpUrl(value); if (!url) return false;
   const h = url.hostname.toLowerCase(); const q = url.searchParams;
-  if (AMAZON_HOST_RE.test(h)) return q.has('tag') || q.has('AssociateTag');
+  if (deDominio(h, DOMINIOS_AMAZON)) return q.has('tag') || q.has('AssociateTag');
   if (/(^|\.)s\.click\.aliexpress\.com$/.test(h)) return true;
-  if (/aliexpress\./.test(h)) return ['aff_fcid', 'aff_trace_key', 'aff_platform', 'aff_short_key', 'sk'].some((k) => q.has(k));
-  if (/(^|\.)ebay\./.test(h)) return q.has('campid');
+  if (deDominio(h, DOMINIOS_ALIEXPRESS)) return ['aff_fcid', 'aff_trace_key', 'aff_platform', 'aff_short_key', 'sk'].some((k) => q.has(k));
+  if (deDominio(h, DOMINIOS_EBAY)) return q.has('campid');
   if (/(^|\.)awin1?\.com$/.test(h)) return true;
   return false;
 }

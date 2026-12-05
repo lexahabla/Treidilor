@@ -8970,7 +8970,16 @@ function renderTableRows(products, resetPage = true) {
         });
         const data = await res.json();
         if (data.success) {
-          if (opencodeStatus) { opencodeStatus.hidden = false; opencodeStatus.className = 'admin-modal-status is-ok'; opencodeStatus.textContent = data.message || 'Comando ejecutado correctamente.'; }
+          let mensaje = data.message || 'Comando ejecutado correctamente.';
+          const pendientes = Array.isArray(data.pendingDelete) ? data.pendingDelete : [];
+          if (pendientes.length) {
+            if (window.confirm(`El asistente propone ELIMINAR ${pendientes.length} producto(s). ¿Eliminarlos?`)) {
+              const borrado = await (await fetch('/api/products/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ product_ids: pendientes }) })).json();
+              mensaje = borrado.success ? `${borrado.deleted} producto(s) eliminados.` : (borrado.message || 'No se eliminó ningún producto.');
+              data.reload = true;
+            } else mensaje = 'No se ha eliminado ningún producto.';
+          }
+          if (opencodeStatus) { opencodeStatus.hidden = false; opencodeStatus.className = 'admin-modal-status is-ok'; opencodeStatus.textContent = mensaje; }
           if (data.reload) await reloadProductsTable();
           selectedProductIds.clear();
           updateProdSelCount();

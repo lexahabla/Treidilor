@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { requireAdminAuth } from '../../../../lib/adminAuth';
+import { recalcConversionScores } from '../../../../lib/curation';
 import { readProductsFromFile, commitOwnChanges, updateCatalog, type Product } from '../../../../lib/productStore';
 import { recordProductDeletion } from '../../../../lib/deletedIdentity';
 import { getCategories, suggestCategory } from '../../../../lib/categories';
@@ -253,7 +254,8 @@ function buildCatalogContext(products: Product[], productIds: string[]): string 
   ].join('\n');
 }
 
-async function executeActions(actions: OpenCodeAction[], products: Product[], productIds: string[]): Promise<{ applied: number; errors: string[]; warnings: string[]; reload: boolean }> {
+async function executeActions(actions: OpenCodeAction[], products: Product[], productIds: string[], borradoConfirmado = false): Promise<{ applied: number; errors: string[]; warnings: string[]; reload: boolean; pendingDelete: string[] }> {
+  const pendingDelete: string[] = [];
   const targetProducts = products.filter((p) => productIds.includes(p.id));
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -469,7 +471,13 @@ async function executeActions(actions: OpenCodeAction[], products: Product[], pr
             warnings.push('bulk_delete: requiere confirm=true para ejecutarse');
             break;
           }
-          const toDelete = new Set(deleteIds.length ? deleteIds : productIds);
+          const toDelete = new Set<string>(deleteIds.length ? deleteIds : productIds);
+          // El `confirm` anterior lo escribe el modelo: para borrar hace falta además la confirmación de una persona.
+          if (!borradoConfirmado) {
+            pendingDelete.push(...toDelete);
+            warnings.push(`bulk_delete: ${toDelete.size} producto(s) pendientes de tu confirmación; no se ha borrado nada.`);
+            break;
+          }
           // Borrado sobre el catálogo ACTUAL y con tombstone + identidad (antes no
           // dejaba ningún rastro, así que los productos podían volver).
           const { result: removed } = updateCatalog<Product[]>((current) => {
@@ -488,19 +496,11 @@ async function executeActions(actions: OpenCodeAction[], products: Product[], pr
         }
 
         case 'recalculate_scores': {
-          const res = await fetch('/api/products/curation', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'recalc' }),
-          });
-          const data = await res.json();
-          if (data.success) {
-            reload = true;
-            applied += data.updated ?? 0;
-            warnings.push(`recalculate_scores: ${data.updated ?? 0} scores recalculados`);
-          } else {
-            errors.push(`recalculate_scores: ${data.message}`);
-          }
+          // Llamada directa: una petición HTTP relativa desde el servidor no llegaba a ejecutarse.
+          const { updated, total } = recalcConversionScores();
+          reload = true;
+          applied += updated;
+          warnings.push(`recalculate_scores: ${updated}/${total} puntuaciones actualizadas`);
           break;
         }
 
@@ -518,7 +518,7 @@ async function executeActions(actions: OpenCodeAction[], products: Product[], pr
     }
   }
 
-  return { applied, errors, warnings, reload };
+  return { applied, errors, warnings, reload, pendingDelete };
 }
 
 export const POST: APIRoute = async ({ request }) => {
@@ -569,7 +569,7 @@ export const POST: APIRoute = async ({ request }) => {
 
     // La llamada al LLM puede tardar minutos: se vuelve a leer el catálogo para que las
     // acciones partan de su estado ACTUAL (y no de la copia anterior a la espera).
-    const result = await executeActions(actions, readProductsFromFile(), targetIds);
+    const result = await executeActions(actions, readProductsFromFile(), targetIds, (body as { confirmDelete?: unknown }).confirmDelete === true);
 
     return jsonResponse(
       {
@@ -581,6 +581,7 @@ export const POST: APIRoute = async ({ request }) => {
         errors: result.errors,
         warnings: result.warnings,
         reload: result.reload,
+        pendingDelete: result.pendingDelete,
       },
       result.errors.length ? 207 : 200
     );

@@ -182,7 +182,11 @@ test('borrado masivo (curation) y opencode bulk_delete también registran la ide
   const actions = { actions: [{ type: 'bulk_delete', params: { productIds: [b], confirm: true }, description: 'x' }], summary: 's' };
   const restore = mockFetch(async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(actions) } }] }), { status: 200, headers: { 'content-type': 'application/json' } }));
   try {
-    const res = await jsonOf(await opencodeRoute.POST({ request: apiRequest('/api/v1/admin/opencode-command', { cookie, body: { prompt: 'borra', productIds: [b, c], context: 'selected' } }) }));
+    // Sin confirmación de una persona la IA no borra, aunque el modelo ponga confirm=true.
+    const sin = await jsonOf(await opencodeRoute.POST({ request: apiRequest('/api/v1/admin/opencode-command', { cookie, body: { prompt: 'borra', productIds: [b, c], context: 'selected' } }) }));
+    assert.deepEqual(sin.pendingDelete, [b]);
+    assert.deepEqual(readCatalog(dir).map((p) => p.id).sort(), [b, c].sort());
+    const res = await jsonOf(await opencodeRoute.POST({ request: apiRequest('/api/v1/admin/opencode-command', { cookie, body: { prompt: 'borra', productIds: [b, c], context: 'selected', confirmDelete: true } }) }));
     assert.equal(res.success, true, JSON.stringify(res).slice(0, 200));
   } finally { restore(); delete process.env.OPENAI_API_KEY; delete process.env.TEXT_AI_PROVIDER; }
   assert.deepEqual(readCatalog(dir).map((p) => p.id), [c]);

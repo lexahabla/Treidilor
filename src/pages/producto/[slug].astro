@@ -1,4 +1,5 @@
 ---
+import { jsonLd } from '../../lib/jsonLd';
 /**
  * ==============================================================================
  * TREIDILOR — FICHA DE PRODUCTO (ANÁLISIS TÉCNICO NEUTRAL)
@@ -262,7 +263,7 @@ const productSchema = {
   ogDescription="Historial de precios y análisis de la mejor opción calidad-precio."
 >
   <!-- Schema.org Product estructurado -->
-  <script type="application/ld+json" set:html={JSON.stringify(productSchema)} />
+  <script type="application/ld+json" set:html={jsonLd(productSchema)} />
 
   <div class="product-detail-page">
 
