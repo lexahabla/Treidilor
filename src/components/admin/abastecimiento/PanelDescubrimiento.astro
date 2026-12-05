@@ -1,0 +1,146 @@
+---
+/**
+ * TREIDILOR — Panel de abastecimiento · bloque «Descubrimiento».
+ * Estado y motivos, consumo, cobertura de las 7 categorías, rondas, categorías por crear o cerca del umbral, productos que
+ * necesitan una decisión (con rechazar) y rechazados (con restaurar). Todo se pinta en el servidor (Astro escapa los textos);
+ * las acciones llaman a POST /api/admin/abastecimiento/descubrimiento. No lanza búsquedas.
+ */
+import BloquePlegable from '../BloquePlegable.astro';
+import { formatoFecha, formatoNumero } from './datos';
+import type { vistaDescubrimiento } from '../../../lib/abastecimiento/descubrimiento';
+
+export interface Props {
+  vista: ReturnType<typeof vistaDescubrimiento> | null;
+  error?: string;
+}
+
+const { vista: v, error } = Astro.props;
+
+const MOTIVOS: Record<string, string> = {
+  'interruptor_global_apagado:CATALOG_DISCOVERY_ENABLED': 'falta CATALOG_DISCOVERY_ENABLED=true en el servidor',
+  politica_inexistente: 'no hay archivo de política', politica_con_errores: 'la política tiene errores',
+  descubrimiento_desactivado_en_politica: 'desactivado en la política', presupuesto_api_cero: 'presupuesto diario de peticiones a 0',
+  estado_ilegible: 'estado ilegible', parada_automatica_activa: 'parada automática activa', ronda_del_dia_terminada: 'la ronda de hoy ya terminó',
+  otro_proceso_de_catalogo_en_marcha: 'otro proceso de catálogo en marcha', circuito_en_curso: 'circuito en curso',
+  revision_variantes_ambiguas: 'el título anuncia varias opciones', 'precio_no_fiable:descuento': 'descuento poco creíble', 'precio_no_fiable:variacion': 'salto de precio',
+  atribucion_afiliada_no_verificada: 'afiliación sin verificar', clasificacion_dudosa: 'categoría dudosa', clasificacion_sin_clasificar: 'sin categoría',
+  sin_categoria_destino: 'sin categoría de destino', envio_al_mercado_no_verificado: 'envío a España sin verificar', disponibilidad_en_mercado_no_verificada: 'disponibilidad sin verificar',
+};
+const legible = (codigo: string) => MOTIVOS[codigo] ?? codigo.replace(/_/g, ' ');
+---
+
+<BloquePlegable id="ab-descubrimiento" nivel={2} variante="principal" icono="🔎" titulo="Descubrimiento de productos"
+  descripcion="Búsqueda diaria en los proveedores, clasificación y categorías. No importa ni publica.">
+  {!v ? (
+    <p class="ab-vacio">No se pudo leer el estado del descubrimiento{error ? `: ${error}` : ''}. Mientras tanto, se considera APAGADO.</p>
+  ) : (
+    <div class="de" data-ab-descubrimiento={v.activo ? 'on' : 'off'}>
+      <ul class="ab-tarjetas" aria-label="Estado del descubrimiento">
+        <li class="ab-tarjeta">
+          <span class="ab-tarjeta-etq">Búsqueda automática</span>
+          <span class="ab-tarjeta-valor">{v.activo ? '▶ LISTA' : '⏸ DETENIDA'}</span>
+          <span class="ab-tarjeta-ayuda">{v.activo ? `Una ronda al día desde las ${v.politica.descubrimiento.horaUTC}:00 UTC.` : v.motivos.map(legible).join(' · ')}</span>
+        </li>
+        <li class="ab-tarjeta">
+          <span class="ab-tarjeta-etq">Peticiones hoy</span>
+          <span class="ab-tarjeta-valor">{formatoNumero(v.consumo.usadas)} / {formatoNumero(v.consumo.presupuesto)}</span>
+          <span class="ab-tarjeta-ayuda">{Object.entries(v.consumo.porRed).map(([red, n]) => `${red}: ${n}`).join(' · ') || 'Sin peticiones.'}</span>
+        </li>
+        <li class="ab-tarjeta">
+          <span class="ab-tarjeta-etq">Necesitan decisión</span>
+          <span class="ab-tarjeta-valor">{formatoNumero(v.revision.total)}</span>
+          <span class="ab-tarjeta-ayuda">{v.candidatosGeneradosEn ? `Candidatos de ${formatoFecha(v.candidatosGeneradosEn)}.` : 'Aún no hay candidatos guardados.'}</span>
+        </li>
+      </ul>
+
+      <h3 class="de-titulo">Cobertura de las 7 categorías</h3>
+      <div class="de-tabla"><table>
+        <thead><tr><th>Categoría</th><th>Publicados</th><th>Admisibles</th><th>En revisión</th><th>Rondas sin válidos</th></tr></thead>
+        <tbody>{v.cobertura.map((f) => (
+          <tr><th scope="row">{f.nombre}</th><td>{f.publicados}</td><td>{f.admisibles}</td><td>{f.revision}</td><td>{f.rondasSinValidos >= 3 ? `⚠ ${f.rondasSinValidos}` : f.rondasSinValidos}</td></tr>
+        ))}</tbody>
+      </table></div>
+
+      {v.redesEnPausa.length > 0 && (
+        <ul class="de-lista">{v.redesEnPausa.map((r) => (
+          <li><strong>{r.red}</strong> en pausa {r.hasta ? `hasta ${formatoFecha(r.hasta)}` : 'hasta que la reanudes'}: {r.motivo}
+            <button type="button" class="btn-secondary btn-sm" data-de-accion="reanudar_red" data-de-red={r.red}>Reanudar</button></li>
+        ))}</ul>
+      )}
+
+      <h3 class="de-titulo">Categorías</h3>
+      <p>{v.categoriasPorCrear.length ? `Por crear: ${v.categoriasPorCrear.map((c) => c.padre ? `${c.nombre} (${c.candidatos})` : c.nombre).join(', ')}.` : 'No hay categorías pendientes de crear.'}
+        {v.politica.taxonomia.crearCategorias ? ' Creación automática activada.' : ' Creación automática apagada.'}</p>
+      {v.categoriasCercanas.length > 0 && <p>Cerca del umbral: {v.categoriasCercanas.map((c) => `${c.nombre} (${c.candidatos} de ${v.politica.taxonomia.minimoCandidatos}, ${c.vendedores} vendedor/es)`).join(', ')}.</p>}
+
+      <h3 class="de-titulo">Últimas rondas</h3>
+      {v.rondas.length === 0 ? <p class="ab-vacio">Todavía no se ha ejecutado ninguna ronda.</p> : (
+        <div class="de-tabla"><table>
+          <thead><tr><th>Día</th><th>Búsquedas</th><th>Peticiones</th><th>Nuevos</th><th>Admisibles</th><th>Errores</th></tr></thead>
+          <tbody>{v.rondas.map((r) => (
+            <tr><th scope="row">{r.dia}</th><td>{r.metricas.consultas}/{r.planificadas}{r.metricas.sinPresupuesto ? ' (sin presupuesto)' : ''}</td><td>{r.metricas.peticiones}</td><td>{r.metricas.nuevos}</td><td>{r.veredictos?.admisible ?? 0}</td><td>{r.error ?? r.metricas.errores.length}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+
+      <h3 class="de-titulo">Necesitan decisión ({v.revision.total}; se muestran {v.revision.muestra.length})</h3>
+      {v.revision.muestra.length === 0 ? <p class="ab-vacio">Nada pendiente.</p> : (
+        <ul class="de-lista">{v.revision.muestra.map((c) => (
+          <li><span><strong>{c.titulo}</strong> · {c.red} · {c.categoria ?? 'sin categoría'} ({c.confianza}) · {[...new Set(c.motivos.map(legible))].join(', ')}</span>
+            <button type="button" class="btn-secondary btn-sm" data-de-accion="rechazar" data-de-clave={c.clave}>Rechazar</button></li>
+        ))}</ul>
+      )}
+
+      {v.rechazados.length > 0 && (
+        <>
+          <h3 class="de-titulo">Rechazados (últimos {v.rechazados.length})</h3>
+          <ul class="de-lista">{v.rechazados.map((r) => (
+            <li><span>{r.titulo ?? r.clave} · {r.motivo}</span><button type="button" class="btn-secondary btn-sm" data-de-accion="restaurar" data-de-clave={r.clave}>Restaurar</button></li>
+          ))}</ul>
+        </>
+      )}
+      <p><a href="/api/admin/abastecimiento/descubrimiento?formato=importacion" target="_blank" rel="noopener">Ver el paquete para el importador JSON</a> (no importa nada).</p>
+      <p class="de-aviso" data-de-aviso role="status"></p>
+    </div>
+  )}
+</BloquePlegable>
+
+<script>
+  const raiz = document.querySelector<HTMLElement>('[data-ab-descubrimiento]');
+  raiz?.addEventListener('click', async (evento) => {
+    const boton = (evento.target as HTMLElement).closest<HTMLButtonElement>('[data-de-accion]');
+    if (!boton) return;
+    const aviso = raiz.querySelector<HTMLElement>('[data-de-aviso]');
+    boton.disabled = true;
+    try {
+      const res = await fetch('/api/admin/abastecimiento/descubrimiento', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion: boton.dataset.deAccion, clave: boton.dataset.deClave, red: boton.dataset.deRed, motivo: 'rechazado desde el panel' }),
+      });
+      const datos = await res.json().catch(() => ({}));
+      if (aviso) aviso.textContent = datos.message ?? (res.ok ? 'Hecho.' : 'No se pudo completar.');
+      if (res.ok) boton.closest('li')?.remove();
+      else boton.disabled = false;
+    } catch {
+      if (aviso) aviso.textContent = 'Error de red.';
+      boton.disabled = false;
+    }
+  });
+</script>
+
+<style>
+  .de { display: flex; flex-direction: column; gap: 0.75rem; }
+  .de .ab-tarjetas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
+  .de .ab-tarjeta { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.75rem 0.9rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-md); background: var(--color-bg-card); }
+  .de .ab-tarjeta-etq { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-text-muted); }
+  .de .ab-tarjeta-valor { font-size: 1.25rem; font-weight: 800; }
+  .de .ab-tarjeta-ayuda { font-size: 0.75rem; color: var(--color-text-muted); }
+  .de-titulo { margin: 0.5rem 0 0; font-size: 0.95rem; }
+  .de-tabla { overflow-x: auto; }
+  .de table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  .de th, .de td { padding: 0.35rem 0.5rem; text-align: left; border-bottom: 1px solid var(--color-border); }
+  .de-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.85rem; }
+  .de-lista li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+  .de-aviso { min-height: 1.2em; font-size: 0.85rem; }
+</style>

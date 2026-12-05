@@ -316,9 +316,24 @@ export const FUERA_DE_TAXONOMIA: TemaFueraDeTaxonomia[] = [
       'tarifa de luz', 'tarifa de gas', 'tarifa de fibra', 'fibra y movil',
     ],
   },
+  // Excluida temporalmente por el propietario. Frases y productos inequívocos: «café» o «vino» sueltos atraparían cafeteras y vinotecas.
+  { id: 'alimentacion', nombre: 'Alimentación y bebidas', sinonimos: ['alimentacion', 'alimentos', 'chocolate', 'cafe molido', 'cafe en grano', 'capsulas de cafe', 'aceite de oliva', 'galletas', 'snacks', 'frutos secos', 'jamon', 'embutidos', 'conservas', 'especias', 'cerveza artesana', 'vino tinto', 'vino blanco', 'bebida energetica', 'suplemento alimenticio', 'proteina en polvo', 'proteina whey', 'grocery', 'groceries', 'lebensmittel', 'schokolade', 'epicerie', 'alimentari'] },
   { id: 'mascotas', nombre: 'Mascotas', sinonimos: ['mascota', 'mascotas', 'articulos para mascotas', 'perro', 'gato', 'comedero', 'rascador', 'pet', 'pets', 'haustier', 'animaux', 'animali'] },
   { id: 'papeleria-oficina', nombre: 'Papelería y material de oficina', sinonimos: ['papeleria', 'material de oficina', 'boligrafo', 'cuaderno', 'agenda', 'archivador', 'grapadora', 'office supplies', 'burobedarf', 'fournitures de bureau', 'cancelleria'] },
 ];
+
+/**
+ * EXCLUSIONES EXPLÍCITAS (propietario, 05/12/2026): bebés/niños y moda quedan fuera AUNQUE el título contenga una palabra más fuerte de
+ * otra categoría («Monitor de bebé» no es un monitor; una cremallera de bolso no es bricolaje). Una sola coincidencia de frase completa,
+ * en el título o en la categoría de origen, excluye. Sólo términos inequívocos: «niño», «bolso», «botas» o «mochila» sueltos no están
+ * (siguen decidiéndose por puntuación, porque hay equipamiento deportivo y de moto legítimo).
+ */
+export const EXCLUSIONES_EXPLICITAS: ReadonlyArray<{ tema: string; frases: string[] }> = [
+  { tema: 'infantil-juguetes', frases: ['bebe', 'bebes', 'baby', 'babies', 'vigilabebes', 'recien nacido', 'biberon', 'biberones', 'chupete', 'chupetes', 'panal', 'panales', 'cochecito', 'cochecitos', 'sacaleches', 'lactancia', 'infantil', 'infantiles', 'para ninos', 'para ninas', 'para nino', 'para nina', 'madres ninos'] },
+  { tema: 'moda-bolsos-equipaje', frases: ['moda mujer', 'moda hombre', 'camiseta', 'camisetas', 'sudadera', 'sudaderas', 'vestido mujer', 'vestido de mujer', 'vestidos de mujer', 'falda mujer', 'ropa interior', 'calzoncillos', 'lenceria', 'bolso mujer', 'bolso de mujer', 'bolsos de mujer', 'bolso de mano', 'zapatos mujer', 'zapatos de mujer', 'zapatos hombre', 'zapatos de hombre', 'bufanda', 'cremallera desmontable', 'cabeza cremallera', 'cabeza de cremallera', 'cabezal de cremallera', 'tirador de cremallera', 'tiradores de cremallera', 'deslizador de cremallera', 'zipper pull', 'zipper head', 'zipper slider'] },
+];
+/** Expresiones que contienen una palabra excluida pero no describen un producto excluido (se retiran antes de comparar). */
+export const FRASES_QUE_NO_EXCLUYEN: readonly string[] = ['bloqueo infantil', 'bloqueo para ninos', 'seguro para ninos', 'seguridad para ninos', 'a prueba de ninos', 'proteccion infantil', 'baby blue', 'baby pink'];
 
 /**
  * Categorías de ORIGEN que no dicen nada del tipo de producto (cajones de sastre de las redes): se

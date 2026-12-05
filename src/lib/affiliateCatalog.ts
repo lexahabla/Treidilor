@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dataFile } from './paths';
 import { normalizeCatalogProducts } from './networks/connectors/base';
+import { stampFirstSeen } from './aliCatalogMerge';
 
 const CATALOG_FILE = dataFile('affiliate-catalog.json');
 
@@ -30,6 +31,63 @@ export function readAffiliateCatalog(): AffiliateCatalogSnapshot | null {
   } catch {
     return null;
   }
+}
+
+export interface OpcionesFusion {
+  ahora?: string;
+  /** Claves `red:externalId` que nunca se retiran (publicados). */
+  conservar?: Set<string>;
+  /** Retira los no conservados sin sincronizar desde hace más de estos días. */
+  retencionDias?: number;
+  maximo?: number;
+}
+
+export interface ResultadoFusion { guardado: boolean; total: number; nuevos: number; actualizados: number; retirados: number; mensaje?: string }
+
+const claveCache = (p: { network?: unknown; externalId?: unknown }) => `${p.network}:${p.externalId}`;
+
+/**
+ * ÚNICA forma de añadir descubiertos a la caché: relee en el momento de escribir (sin `await` entre leer y escribir, así dos
+ * sincronizaciones no se pisan) y escribe de forma atómica con copia `.bak`. Si la caché existe y no se puede leer, NO la sobrescribe.
+ */
+export function fusionarEnCatalogoAfiliados(productos: any[], opciones: OpcionesFusion = {}): ResultadoFusion {
+  const ahora = opciones.ahora ?? new Date().toISOString();
+  const previo = readAffiliateCatalog();
+  if (!previo && fs.existsSync(CATALOG_FILE)) return { guardado: false, total: 0, nuevos: 0, actualizados: 0, retirados: 0, mensaje: 'La caché de afiliados existe pero no se puede leer: no se ha sobrescrito.' };
+  const existentes = previo?.products ?? [];
+  const mapa = new Map<string, any>(existentes.map((p) => [claveCache(p), p]));
+  const recibidos = new Set<string>();
+  let nuevos = 0;
+  let actualizados = 0;
+  for (const p of productos) {
+    if (!p || p.estimated === true || !p.externalId || !p.network) continue;
+    const k = claveCache(p);
+    if (!recibidos.has(k)) { if (mapa.has(k)) actualizados += 1; else nuevos += 1; }
+    recibidos.add(k);
+    mapa.set(k, p);
+  }
+  let lista = stampFirstSeen([...mapa.values()], existentes, previo?.syncedAt, ahora);
+  const antes = lista.length;
+  const retirable = (p: any) => !recibidos.has(claveCache(p)) && !opciones.conservar?.has(claveCache(p));
+  if (opciones.retencionDias) {
+    const limite = Date.parse(ahora) - opciones.retencionDias * 86_400_000;
+    lista = lista.filter((p: any) => !retirable(p) || !(Date.parse(p.syncedAt ?? '') < limite));
+  }
+  if (opciones.maximo && lista.length > opciones.maximo) {
+    const sobran = new Set(lista.filter(retirable).sort((a: any, b: any) => String(a.syncedAt ?? '').localeCompare(String(b.syncedAt ?? ''))).slice(0, lista.length - opciones.maximo).map(claveCache));
+    lista = lista.filter((p: any) => !sobran.has(claveCache(p)));
+  }
+  try {
+    fs.mkdirSync(path.dirname(CATALOG_FILE), { recursive: true });
+    const tmp = `${CATALOG_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ syncedAt: ahora, products: lista }), 'utf-8');
+    if (fs.existsSync(CATALOG_FILE)) fs.copyFileSync(CATALOG_FILE, `${CATALOG_FILE}.bak`);
+    fs.renameSync(tmp, CATALOG_FILE);
+  } catch (error) {
+    return { guardado: false, total: existentes.length, nuevos: 0, actualizados: 0, retirados: 0, mensaje: `No se pudo escribir la caché: ${(error as Error).message}` };
+  }
+  cache = null;
+  return { guardado: true, total: lista.length, nuevos, actualizados, retirados: antes - lista.length };
 }
 
 // Caché en memoria del mapa externalId → description (el catálogo no cambia

@@ -7,6 +7,8 @@
  */
 export const prerender = false;
 
+import PanelDescubrimiento from '../../../components/admin/abastecimiento/PanelDescubrimiento.astro';
+import { vistaDescubrimiento } from '../../../lib/abastecimiento/descubrimiento';
 import Layout from '../../../layouts/Layout.astro';
 import AdminNav from '../../../components/AdminNav.astro';
 import AdminSectionHeader from '../../../components/admin/AdminSectionHeader.astro';
@@ -32,6 +34,9 @@ const resumen = leerDatosAbastecimiento({ taxonomia });
 let automatizacion: import('../../../lib/abastecimiento/vistaAutomatizacion').VistaAutomatizacion | null = null;
 let errorAutomatizacion = '';
 try { automatizacion = vistaAutomatizacion(); } catch (error) { errorAutomatizacion = String((error as Error)?.message ?? error); }
+let descubrimiento: ReturnType<typeof vistaDescubrimiento> | null = null;
+let errorDescubrimiento = '';
+try { descubrimiento = vistaDescubrimiento(); } catch (error) { errorDescubrimiento = String((error as Error)?.message ?? error); }
 ---
 
 <Layout
@@ -50,6 +55,8 @@ try { automatizacion = vistaAutomatizacion(); } catch (error) { errorAutomatizac
     />
 
     <AdminNav context="catalogo" active="abastecimiento" user={sessionUser} />
+
+    <PanelDescubrimiento vista={descubrimiento} error={errorDescubrimiento} />
 
     <PanelAbastecimiento resumen={resumen} automatizacion={automatizacion} errorAutomatizacion={errorAutomatizacion} />
   </div>

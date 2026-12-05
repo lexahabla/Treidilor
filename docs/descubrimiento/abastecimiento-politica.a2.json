@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "autoimportacion": false,
+  "autopublicacion": false,
+  "mercados": ["ES"],
+  "presupuestoApiDiario": 100,
+  "ebayCampanaValidada": false,
+  "descubrimiento": {
+    "activo": true,
+    "horaUTC": 3,
+    "redes": { "aliexpress": true, "ebay": false, "awin": false, "cj": false, "admitad": false },
+    "consultasPorRonda": { "aliexpress": 30, "ebay": 0, "awin": 0, "cj": 0, "admitad": 0 },
+    "minimoPorRaiz": 2,
+    "enfriamientoDias": 3,
+    "resultadosPorConsulta": 20,
+    "erroresParaPausa": 3,
+    "pausaHoras": 24,
+    "retencionDias": 90,
+    "maxCache": 6000
+  },
+  "taxonomia": { "crearCategorias": true, "minimoCandidatos": 3, "minimoVendedores": 2 }
+}

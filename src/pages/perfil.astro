@@ -25,6 +25,7 @@ export const prerender = false;
 
 import Layout from '../layouts/Layout.astro';
 import { getCategories } from '../lib/categories';
+import { categoriasVisibles } from '../lib/categoriasComerciales';
 import { confirmRadarEmailChange, getRadarSessionUser, RadarAuthError } from '../lib/radarAuth';
 
 // Enlace del correo de confirmación del nuevo email (un solo uso).
@@ -54,9 +55,12 @@ const notice = NOTICES[Astro.url.searchParams.get('notice') ?? ''] ?? null;
 
 const user = getRadarSessionUser(Astro.request);
 
-const categories = getCategories();
-const knownSlugs = new Set(categories.map((category) => category.slug));
+const todasLasCategorias = getCategories();
+const knownSlugs = new Set(todasLasCategorias.map((category) => category.slug));
 const selected = new Set((user?.preferences?.categories ?? []).filter((slug) => knownSlugs.has(slug)));
+// Sólo categorías con fichas; las que el usuario ya eligió se conservan.
+const visibles = new Set(categoriasVisibles(todasLasCategorias).map((category) => category.slug));
+const categories = todasLasCategorias.filter((category) => visibles.has(category.slug) || selected.has(category.slug));
 
 const baseName = user ? user.name || user.email.split('@')[0] : '';
 const displayName = user ? [baseName, user.lastName].filter(Boolean).join(' ') : '';

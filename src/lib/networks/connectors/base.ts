@@ -11,6 +11,7 @@
  * ==============================================================================
  */
 
+import { antesDePeticion } from '../contadorPeticiones';
 import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../types';
 
 export interface NetworkConnector {
@@ -339,6 +340,7 @@ export class ConnectorError extends Error {
 
 /** Helper: fetch con timeout para que una red caída nunca bloquee la búsqueda global. */
 export async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 12000): Promise<Response> {
+  antesDePeticion(); // presupuesto del descubrimiento (sin contador activo no hace nada)
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {

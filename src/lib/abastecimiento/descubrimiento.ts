@@ -1,0 +1,355 @@
+/**
+ * ==============================================================================
+ * TREIDILOR — ABASTECIMIENTO · DESCUBRIMIENTO RECURRENTE (APAGADO por defecto)
+ * ==============================================================================
+ * Etapa PREVIA del circuito ABAS2, con su mismo programador, cerrojo, parada y contadores de API. Una ronda al día:
+ *
+ *   elegir búsquedas (reparto entre las 7 raíces, huecos primero, sin repetir) → buscar con los conectores existentes
+ *   → fusionar en la caché de afiliados → clasificar y evaluar con la política → crear las categorías que lo justifiquen
+ *   → guardar candidatos, historial y métricas.
+ *
+ * NUNCA importa ni publica: products.json no se toca. Importar sigue siendo cosa del circuito, con sus propios interruptores.
+ *
+ * Condiciones (TODAS): `CATALOG_DISCOVERY_ENABLED=true`, política válida con `descubrimiento.activo`, `presupuestoApiDiario` > 0,
+ * sin parada y sin otro trabajo de catálogo. Cada petición de red (incluidas las puertas alternativas) pide permiso antes de salir.
+ * Interrupciones: punto de control tras cada búsqueda; el siguiente tick continúa la ronda sin repetir lo hecho.
+ * ==============================================================================
+ */
+import { readAffiliateCatalog, fusionarEnCatalogoAfiliados } from '../affiliateCatalog';
+import { readProductsFromFile } from '../productStore';
+import { getCategories } from '../categories';
+import { conteosPorRaiz } from '../categoriasComerciales';
+import { normalizeSourceId } from '../offerIdentity';
+import { resolveImportTarget } from '../jsonImport/categoryResolver';
+import { isBuildCatalogJobRunning } from '../buildCatalog/job';
+import { isPipelineJobRunning } from '../pipeline/job';
+import { getConnector } from '../networks';
+import { buscarConEstado } from '../networks/estado';
+import { conContador, nuevoContador } from '../networks/contadorPeticiones';
+import { PLAN_BUSQUEDAS } from '../taxonomia/busquedas';
+import { RAICES_APROBADAS, nodoPorId } from '../taxonomia/arbol';
+import type { UnifiedSearchParams } from '../networks/types';
+import { escribirJson, leerJson } from './almacen';
+import { indiceCatalogo, registroDeImportacion } from './candidatos';
+import { circuitoEnCurso, soltarCerrojo, tomarCerrojo } from './circuito';
+import { consumoApiDelDia, leerEstado, registrarConsumoApi } from './estado';
+import { calcularCandidatos, guardarCandidatos, leerCandidatosGuardados } from './lotes';
+import { anotarHallazgos, leerRechazados } from './memoria';
+import { cargarPolitica, evaluarCandidato } from './politica';
+import { aplicarPlanTaxonomia, planTaxonomia } from './taxonomiaDinamica';
+import type { Candidato, Politica } from './tipos';
+
+export const ARCHIVO_DESCUBRIMIENTO = 'abastecimiento-descubrimiento.json';
+const MAX_RONDAS = 60;
+const SIN_FECHA = '9999-12-31T00:00:00.000Z';
+
+export interface Consulta { clave: string; red: string; termino: string; subcategoriaId: string | null; raizId: string | null; prioridad: number }
+interface EstadoConsulta { ultima: string; resultados: number; nuevos: number; sinNuevosSeguidos: number }
+interface EstadoRed { erroresSeguidos: number; pausadaHasta: string | null; motivo?: string }
+export interface Metricas { consultas: number; peticiones: number; recibidos: number; nuevos: number; actualizados: number; retirados: number; sinPresupuesto: boolean; errores: Array<{ red: string; termino: string; motivo: string }> }
+export interface Ronda {
+  clave: string; dia: string; empezada: string; terminada: string | null; plan: Consulta[]; hechas: string[]; metricas: Metricas;
+  veredictos?: Record<string, number>; categoriasCreadas?: string[]; motivosRechazo?: Record<string, number>; error?: string;
+}
+export interface EstadoDescubrimiento {
+  version: 1;
+  consultas: Record<string, EstadoConsulta>;
+  redes: Record<string, EstadoRed>;
+  ronda: Ronda | null;
+  rondas: Array<Omit<Ronda, 'plan' | 'hechas'> & { planificadas: number }>;
+  raicesSinValidos: Record<string, number>;
+}
+
+export const descubrimientoGlobalActivo = () => String(process.env.CATALOG_DISCOVERY_ENABLED ?? '').trim().toLowerCase() === 'true';
+export const claveRonda = (ahora: Date) => `desc-${ahora.toISOString().slice(0, 10).replace(/-/g, '')}`;
+const estadoVacio = (): EstadoDescubrimiento => ({ version: 1, consultas: {}, redes: {}, ronda: null, rondas: [], raicesSinValidos: {} });
+
+export function leerEstadoDescubrimiento(): EstadoDescubrimiento {
+  const raw = leerJson<Partial<EstadoDescubrimiento> | null>(ARCHIVO_DESCUBRIMIENTO, null);
+  return raw && raw.version === 1 ? { ...estadoVacio(), ...raw } : estadoVacio();
+}
+const guardar = (e: EstadoDescubrimiento) => escribirJson(ARCHIVO_DESCUBRIMIENTO, e);
+
+/* ───────────────────────── Condiciones ───────────────────────── */
+export interface ContextoDescubrimiento {
+  ahora?: Date;
+  /** Sólo pruebas y simulaciones: política en memoria y conectores sin red. */
+  politica?: Politica;
+  conector?: (red: string) => unknown;
+}
+
+function politicaDe(ctx: ContextoDescubrimiento) {
+  return ctx.politica ? { politica: ctx.politica, errores: [] as string[], existe: true } : cargarPolitica();
+}
+
+export function condicionesDescubrimiento(ahora = new Date(), ctx: ContextoDescubrimiento = {}) {
+  const { politica, errores, existe } = politicaDe(ctx);
+  const motivos: string[] = [];
+  const clave = claveRonda(ahora);
+  if (!descubrimientoGlobalActivo()) motivos.push('interruptor_global_apagado:CATALOG_DISCOVERY_ENABLED');
+  if (!existe) motivos.push('politica_inexistente');
+  if (errores.length) motivos.push('politica_con_errores');
+  if (!politica.descubrimiento.activo) motivos.push('descubrimiento_desactivado_en_politica');
+  if (politica.presupuestoApiDiario <= 0) motivos.push('presupuesto_api_cero');
+  const lectura = leerEstado();
+  if (!lectura.legible) motivos.push('estado_ilegible');
+  else if (lectura.estado.parada.activa) motivos.push('parada_automatica_activa');
+  const ronda = leerEstadoDescubrimiento().ronda;
+  if (ronda?.clave === clave && ronda.terminada) motivos.push('ronda_del_dia_terminada');
+  if (isBuildCatalogJobRunning() || isPipelineJobRunning()) motivos.push('otro_proceso_de_catalogo_en_marcha');
+  if (circuitoEnCurso()) motivos.push('circuito_en_curso');
+  return { puede: motivos.length === 0, motivos, clave, dia: ahora.toISOString().slice(0, 10), politica };
+}
+
+/* ───────────────────────── Planificación (pura) ───────────────────────── */
+export function consultasPosibles(politica: Politica): Consulta[] {
+  const mercado = politica.mercados[0] ?? 'ES';
+  const out: Consulta[] = [];
+  const vistas = new Set<string>();
+  for (const [red, activa] of Object.entries(politica.descubrimiento.redes)) {
+    // eBay sólo se busca cuando el propietario ha confirmado que la campaña configurada es suya.
+    if (!activa || (red === 'ebay' && !politica.ebayCampanaValidada)) continue;
+    if (red === 'awin') { out.push({ clave: `awin|${mercado}|`, red, termino: '', subcategoriaId: null, raizId: null, prioridad: 1 }); continue; }
+    for (const e of PLAN_BUSQUEDAS) {
+      for (const termino of red === 'ebay' ? e.ebay : e.aliexpress) {
+        const clave = `${red}|${mercado}|${termino}`;
+        if (vistas.has(clave)) continue;
+        vistas.add(clave);
+        out.push({ clave, red, termino, subcategoriaId: e.sub, raizId: e.sub.split('--')[0], prioridad: e.prioridad });
+      }
+    }
+  }
+  return out;
+}
+
+export function planificarRonda(politica: Politica, estado: EstadoDescubrimiento, cobertura: Record<string, number>, ahora = new Date()): Consulta[] {
+  const d = politica.descubrimiento;
+  const pausada = (red: string) => { const h = estado.redes[red]?.pausadaHasta; return Boolean(h && Date.parse(h) > ahora.getTime()); };
+  const enfriando = (c: Consulta) => { const u = estado.consultas[c.clave]?.ultima; return Boolean(u && (ahora.getTime() - Date.parse(u)) / 86_400_000 < d.enfriamientoDias); };
+  const agotada = (c: Consulta) => ((estado.consultas[c.clave]?.sinNuevosSeguidos ?? 0) >= 2 ? 1 : 0);
+  const libres = consultasPosibles(politica).filter((c) => !pausada(c.red) && !enfriando(c))
+    .sort((a, b) => agotada(a) - agotada(b) || (estado.consultas[a.clave]?.ultima ?? '').localeCompare(estado.consultas[b.clave]?.ultima ?? '') || a.prioridad - b.prioridad || a.clave.localeCompare(b.clave));
+  const porRed: Record<string, number> = {};
+  const porRaiz: Record<string, number> = {};
+  const elegidas: Consulta[] = [];
+  const cabe = (c: Consulta) => (porRed[c.red] ?? 0) < (d.consultasPorRonda[c.red] ?? 0) && !elegidas.includes(c);
+  const tomar = (c: Consulta) => { elegidas.push(c); porRed[c.red] = (porRed[c.red] ?? 0) + 1; if (c.raizId) porRaiz[c.raizId] = (porRaiz[c.raizId] ?? 0) + 1; };
+  libres.filter((c) => !c.raizId && cabe(c)).forEach(tomar);
+  const raices = [...RAICES_APROBADAS].sort((a, b) => (cobertura[a] ?? 0) - (cobertura[b] ?? 0));
+  // Cada vuelta da una búsqueda a la raíz que menos lleva (a igualdad, la que menos productos tiene): reparto parejo con ventaja a los huecos.
+  for (;;) {
+    const siguiente = [...raices].sort((a, b) => (porRaiz[a] ?? 0) - (porRaiz[b] ?? 0) || raices.indexOf(a) - raices.indexOf(b))
+      .map((r) => libres.find((c) => c.raizId === r && cabe(c))).find(Boolean);
+    if (!siguiente) break;
+    tomar(siguiente);
+  }
+  return elegidas;
+}
+
+/* ───────────────────────── Veredictos y cobertura ───────────────────────── */
+export type Veredicto = 'admisible' | 'publicado' | 'revision' | 'caducado' | 'rechazado';
+
+export function veredictoDe(c: Candidato, politica: Politica, ahora = new Date()): { veredicto: Veredicto; motivos: string[] } {
+  if (c.estado === 'publicado') return { veredicto: 'publicado', motivos: [] };
+  const ev = evaluarCandidato(politica, c, ahora);
+  if (ev.admitido) return { veredicto: 'admisible', motivos: [] };
+  const motivos = [...new Set([...c.motivos.filter((m) => !m.startsWith('aviso:')), ...ev.motivos.filter((m) => !m.startsWith('estado_'))])];
+  const fuera = c.clasificacion?.motivo?.startsWith('fuera_de_taxonomia');
+  if (c.estado === 'descartado' || fuera || motivos.includes('precio_bajo_minimo')) return { veredicto: 'rechazado', motivos: fuera ? ['fuera_de_taxonomia', ...motivos] : motivos };
+  // Un dato caducado no pide una decisión: la próxima búsqueda lo refresca (o lo retira).
+  if (motivos.includes('sincronizacion_antigua')) return { veredicto: 'caducado', motivos };
+  return { veredicto: 'revision', motivos };
+}
+
+export function coberturaPorRaiz(candidatos: Candidato[], politica: Politica, ahora = new Date()) {
+  const publicados = conteosPorRaiz();
+  const out: Record<string, { nombre: string; publicados: number; admisibles: number; revision: number }> = {};
+  for (const id of RAICES_APROBADAS) out[id] = { nombre: nodoPorId(id)!.nombre, publicados: publicados.get(id) ?? 0, admisibles: 0, revision: 0 };
+  for (const c of candidatos) {
+    const fila = out[c.clasificacion?.categoriaId ?? ''];
+    if (!fila) continue;
+    const v = veredictoDe(c, politica, ahora).veredicto;
+    if (v === 'admisible') fila.admisibles += 1;
+    else if (v === 'revision') fila.revision += 1;
+  }
+  return out;
+}
+
+/* ───────────────────────── Ronda ───────────────────────── */
+export interface ResultadoRonda { ejecutada: boolean; mensaje: string; motivos: string[]; ronda?: Ronda }
+
+const metricasVacias = (): Metricas => ({ consultas: 0, peticiones: 0, recibidos: 0, nuevos: 0, actualizados: 0, retirados: 0, sinPresupuesto: false, errores: [] });
+
+function restanteDe(politica: Politica, red: string, ahora: Date): { global: number; red: number; limiteRed?: number } {
+  const consumo = consumoApiDelDia(leerEstado().estado, ahora.toISOString().slice(0, 10));
+  const global = Math.max(0, politica.presupuestoApiDiario - consumo.llamadas);
+  const limiteRed = politica.porRed[red]?.presupuestoApiDiario;
+  return { global, red: Math.min(global, typeof limiteRed === 'number' ? Math.max(0, limiteRed - (consumo.porRed[red] ?? 0)) : global), limiteRed };
+}
+
+function publicadosEnCache(): Set<string> {
+  const indice = indiceCatalogo(readProductsFromFile());
+  const out = new Set<string>();
+  for (const p of readAffiliateCatalog()?.products ?? []) if (indice.has(`${String(p.network).toLowerCase()}:${normalizeSourceId(String(p.externalId ?? ''))}`)) out.add(`${p.network}:${p.externalId}`);
+  return out;
+}
+
+export async function ejecutarRonda(ctx: ContextoDescubrimiento = {}): Promise<ResultadoRonda> {
+  const ahora = ctx.ahora ?? new Date();
+  const cond = condicionesDescubrimiento(ahora, ctx);
+  if (!cond.puede) return { ejecutada: false, mensaje: `No se ejecuta: ${cond.motivos.join(', ')}.`, motivos: cond.motivos };
+  if (!tomarCerrojo()) return { ejecutada: false, mensaje: 'Hay otro trabajo de abastecimiento en curso.', motivos: ['circuito_en_curso'] };
+  try {
+    const politica = cond.politica;
+    const d = politica.descubrimiento;
+    const estado = leerEstadoDescubrimiento();
+    if (estado.ronda?.clave !== cond.clave) {
+      const previos = leerCandidatosGuardados()?.candidatos ?? [];
+      const filas = coberturaPorRaiz(previos, politica, ahora);
+      const cobertura = Object.fromEntries(Object.entries(filas).map(([id, f]) => [id, f.publicados + f.admisibles]));
+      estado.ronda = { clave: cond.clave, dia: cond.dia, empezada: ahora.toISOString(), terminada: null, plan: planificarRonda(politica, estado, cobertura, ahora), hechas: [], metricas: metricasVacias() };
+      guardar(estado);
+    }
+    const ronda = estado.ronda!;
+    const m = ronda.metricas;
+    const conservar = publicadosEnCache();
+    for (const q of ronda.plan) {
+      if (ronda.hechas.includes(q.clave)) continue;
+      if (leerEstado().estado.parada.activa) return { ejecutada: true, mensaje: 'Ronda interrumpida por la parada automática.', motivos: ['parada_automatica_activa'], ronda };
+      const red = (estado.redes[q.red] ??= { erroresSeguidos: 0, pausadaHasta: null });
+      if (red.pausadaHasta && Date.parse(red.pausadaHasta) > ahora.getTime()) { ronda.hechas.push(q.clave); continue; }
+      const quedan = restanteDe(politica, q.red, ahora);
+      if (quedan.global <= 0) { m.sinPresupuesto = true; break; }
+      if (quedan.red <= 0) { m.sinPresupuesto = true; ronda.hechas.push(q.clave); continue; }
+      const contador = nuevoContador(quedan.red);
+      const params: UnifiedSearchParams = { ...(q.termino ? { query: q.termino } : {}), limit: d.resultadosPorConsulta, page: 1, mercado: politica.mercados[0] ?? 'ES' };
+      const conector = (ctx.conector ? ctx.conector(q.red) : getConnector(q.red)) as Parameters<typeof buscarConEstado>[0];
+      const { productos, estado: resultado } = await conContador(contador, () => buscarConEstado(conector, params));
+      if (contador.enviadas) {
+        m.peticiones += contador.enviadas;
+        registrarConsumoApi(q.red, contador.enviadas, { global: politica.presupuestoApiDiario, porRed: { [q.red]: quedan.limiteRed } }, ahora);
+      }
+      m.consultas += 1;
+      if (resultado.estado === 'ok' || resultado.estado === 'sin_resultados') {
+        const fusion = fusionarEnCatalogoAfiliados(productos, { conservar, retencionDias: d.retencionDias, maximo: d.maxCache });
+        if (!fusion.guardado) throw new Error(fusion.mensaje);
+        m.recibidos += productos.length; m.nuevos += fusion.nuevos; m.actualizados += fusion.actualizados; m.retirados += fusion.retirados;
+        const previa = estado.consultas[q.clave];
+        estado.consultas[q.clave] = { ultima: ahora.toISOString(), resultados: productos.length, nuevos: fusion.nuevos, sinNuevosSeguidos: fusion.nuevos ? 0 : (previa?.sinNuevosSeguidos ?? 0) + 1 };
+        red.erroresSeguidos = 0; red.pausadaHasta = null; delete red.motivo;
+      } else if (contador.bloqueadas) {
+        m.sinPresupuesto = true; // se quedó sin presupuesto a mitad: no es un fallo de la red
+      } else {
+        m.errores.push({ red: q.red, termino: q.termino, motivo: `${resultado.estado}: ${resultado.motivo}`.slice(0, 200) });
+        red.erroresSeguidos += 1; red.motivo = `${resultado.estado}: ${resultado.motivo}`.slice(0, 200);
+        if (['sin_configurar', 'credenciales_rechazadas', 'sin_conector', 'mercado_no_soportado'].includes(resultado.estado)) red.pausadaHasta = SIN_FECHA;
+        else if (red.erroresSeguidos >= d.erroresParaPausa) red.pausadaHasta = new Date(ahora.getTime() + d.pausaHoras * 3_600_000).toISOString();
+      }
+      ronda.hechas.push(q.clave); // sin reintento dentro de la misma ronda
+      guardar(estado);          // punto de control
+    }
+    await cerrarRonda(estado, politica, ahora);
+    guardar(estado);
+    return { ejecutada: true, mensaje: `Ronda ${ronda.clave}: ${m.consultas} búsqueda(s), ${m.peticiones} petición(es), ${m.nuevos} producto(s) nuevo(s). No se ha importado nada.`, motivos: [], ronda };
+  } finally {
+    soltarCerrojo();
+  }
+}
+
+/** Evalúa lo descubierto, crea las categorías que lo justifiquen y guarda candidatos, historial y métricas. */
+async function cerrarRonda(estado: EstadoDescubrimiento, politica: Politica, ahora: Date): Promise<void> {
+  const ronda = estado.ronda!;
+  try {
+    const { candidatos } = await calcularCandidatos({ ahora, politica });
+    if (politica.taxonomia.crearCategorias) ronda.categoriasCreadas = aplicarPlanTaxonomia(planTaxonomia(candidatos, politica, ahora)).creadas;
+    guardarCandidatos(candidatos, { origen: 'descubrimiento', ronda: ronda.clave });
+    const veredictos: Record<string, number> = {};
+    const motivosRechazo: Record<string, number> = {};
+    const hallazgos = candidatos.map((c) => {
+      const v = veredictoDe(c, politica, ahora);
+      veredictos[v.veredicto] = (veredictos[v.veredicto] ?? 0) + 1;
+      if (v.veredicto === 'rechazado') for (const x of v.motivos.slice(0, 1)) motivosRechazo[x] = (motivosRechazo[x] ?? 0) + 1;
+      return { clave: c.clave, veredicto: v.veredicto, motivos: v.motivos, precio: c.precio };
+    });
+    anotarHallazgos(hallazgos, ahora);
+    ronda.veredictos = veredictos; ronda.motivosRechazo = motivosRechazo;
+    for (const [id, fila] of Object.entries(coberturaPorRaiz(candidatos, politica, ahora))) estado.raicesSinValidos[id] = fila.admisibles ? 0 : (estado.raicesSinValidos[id] ?? 0) + 1;
+  } catch (error) {
+    ronda.error = String((error as Error)?.message ?? error).slice(0, 300);
+    console.error('[Descubrimiento] No se pudo cerrar la ronda:', error);
+  }
+  ronda.terminada = new Date(ahora).toISOString();
+  const { plan, hechas: _hechas, ...resumen } = ronda;
+  estado.rondas = [...estado.rondas, { ...resumen, planificadas: plan.length }].slice(-MAX_RONDAS);
+}
+
+/** Tick del programador: como mucho una ronda al día, a partir de la hora configurada. */
+export async function tickDescubrimiento(ahora = new Date()): Promise<ResultadoRonda> {
+  if (!descubrimientoGlobalActivo()) return { ejecutada: false, mensaje: 'Descubrimiento apagado.', motivos: ['interruptor_global_apagado:CATALOG_DISCOVERY_ENABLED'] };
+  const { politica } = cargarPolitica();
+  if (ahora.getUTCHours() < politica.descubrimiento.horaUTC) return { ejecutada: false, mensaje: `Antes de las ${politica.descubrimiento.horaUTC}:00 UTC.`, motivos: ['antes_de_hora'] };
+  return ejecutarRonda({ ahora });
+}
+
+export function reanudarRed(red: string): { ok: boolean; mensaje: string } {
+  const estado = leerEstadoDescubrimiento();
+  if (!estado.redes[red]?.pausadaHasta) return { ok: false, mensaje: 'Esa red no está en pausa.' };
+  estado.redes[red] = { erroresSeguidos: 0, pausadaHasta: null };
+  guardar(estado);
+  return { ok: true, mensaje: 'Red reanudada: volverá a consultarse en la próxima ronda.' };
+}
+
+/* ───────────────────────── Vista y entrega al importador JSON ───────────────────────── */
+export function vistaDescubrimiento(ahora = new Date()) {
+  const cond = condicionesDescubrimiento(ahora);
+  const politica = cond.politica;
+  const estado = leerEstadoDescubrimiento();
+  const guardados = leerCandidatosGuardados();
+  const candidatos = guardados?.candidatos ?? [];
+  const plan = planTaxonomia(candidatos, politica, ahora);
+  const dudosos = candidatos
+    .map((c) => ({ c, v: veredictoDe(c, politica, ahora) }))
+    .filter((x) => x.v.veredicto === 'revision')
+    .sort((a, b) => a.c.clave.localeCompare(b.c.clave));
+  const rechazados = leerRechazados();
+  const consumo = consumoApiDelDia(leerEstado().estado, cond.dia);
+  return {
+    activo: cond.puede,
+    motivos: cond.motivos,
+    interruptorGlobal: descubrimientoGlobalActivo(),
+    politica: { descubrimiento: politica.descubrimiento, taxonomia: politica.taxonomia, ebayCampanaValidada: politica.ebayCampanaValidada, presupuestoApiDiario: politica.presupuestoApiDiario, existeCategorias: getCategories().length },
+    consumo: { usadas: consumo.llamadas, presupuesto: politica.presupuestoApiDiario, porRed: consumo.porRed },
+    candidatosGeneradosEn: guardados?.generadoEn ?? null,
+    cobertura: Object.entries(coberturaPorRaiz(candidatos, politica, ahora)).map(([id, f]) => ({ id, ...f, rondasSinValidos: estado.raicesSinValidos[id] ?? 0 })),
+    categoriasPorCrear: plan.crear,
+    categoriasCercanas: plan.cercanas,
+    redesEnPausa: Object.entries(estado.redes).filter(([, r]) => r.pausadaHasta && Date.parse(r.pausadaHasta) > ahora.getTime()).map(([red, r]) => ({ red, hasta: r.pausadaHasta === SIN_FECHA ? null : r.pausadaHasta, motivo: r.motivo ?? '' })),
+    rondas: estado.rondas.slice(-10).reverse(),
+    revision: { total: dudosos.length, muestra: dudosos.slice(0, 10).map(({ c, v }) => ({ clave: c.clave, titulo: c.titulo, red: c.red, categoria: c.clasificacion?.categoriaId ?? null, confianza: c.clasificacion?.confianza ?? 'sin_clasificar', motivos: v.motivos.slice(0, 4) })) },
+    rechazados: Object.entries(rechazados).slice(-20).reverse().map(([clave, r]) => ({ clave, ...r })),
+  };
+}
+
+/**
+ * Candidatos admisibles AHORA, listos para el importador JSON existente (POST /api/admin/json-import): un grupo por categoría de destino
+ * con sus `records`. No importa nada. Los que aún no tienen categoría de destino se cuentan aparte.
+ */
+export async function paqueteImportacion(ahora = new Date()) {
+  const { politica } = cargarPolitica();
+  const { candidatos, cache } = await calcularCandidatos({ ahora, politica });
+  const categorias = getCategories();
+  const grupos = new Map<string, { target: { categoryId: string; subcategoryId?: string }; claves: string[]; records: Array<Record<string, unknown>> }>();
+  let sinCategoria = 0;
+  for (const c of candidatos) {
+    if (!evaluarCandidato(politica, c, ahora).admitido) continue;
+    const categoryId = c.clasificacion!.categoriaId!;
+    const destino = resolveImportTarget({ categoryId, subcategoryId: c.clasificacion?.subcategoriaId ?? '' }, categorias).target ?? resolveImportTarget({ categoryId }, categorias).target;
+    if (!destino) { sinCategoria += 1; continue; }
+    const k = `${destino.categoryId}|${destino.subcategoryId ?? ''}`;
+    const g = grupos.get(k) ?? { target: { categoryId: destino.categoryId, ...(destino.subcategoryId ? { subcategoryId: destino.subcategoryId } : {}) }, claves: [], records: [] };
+    g.claves.push(c.clave);
+    g.records.push(registroDeImportacion(c, cache.get(c.clave) ?? {}));
+    grupos.set(k, g);
+  }
+  return { generadoEn: ahora.toISOString(), formato: 'json-import', grupos: [...grupos.values()], sinCategoriaDeDestino: sinCategoria };
+}

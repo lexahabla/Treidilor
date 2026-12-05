@@ -21,7 +21,7 @@
  * ==============================================================================
  */
 
-import { FUERA_DE_TAXONOMIA, ORIGENES_GENERICOS, SINONIMOS_SOLO_ORIGEN, TAXONOMIA, nodoPorId, nodoPorLegado, rutaDe, type NodoTaxonomia } from './arbol';
+import { EXCLUSIONES_EXPLICITAS, FRASES_QUE_NO_EXCLUYEN, FUERA_DE_TAXONOMIA, ORIGENES_GENERICOS, SINONIMOS_SOLO_ORIGEN, TAXONOMIA, nodoPorId, nodoPorLegado, rutaDe, type NodoTaxonomia } from './arbol';
 
 export type Confianza = 'segura' | 'probable' | 'dudosa' | 'sin_clasificar';
 
@@ -171,8 +171,24 @@ const CONECTORES = new Set(['para', 'for', 'fur', 'pour', 'per', 'compatible', '
 
 const nuevaEvidencia = (): Evidencia => ({ puntos: 0, tipos: new Set(), nodos: [], pistas: [], temas: new Set() });
 
+/** Primera exclusión explícita presente en el título o en el origen (frases completas), o null. */
+export function exclusionExplicita(p: Pick<EntradaClasificacion, 'titulo' | 'categoriaOrigen' | 'subcategoriaOrigen'>): { tema: string; frase: string } | null {
+  for (const texto of [p.titulo, p.categoriaOrigen, p.subcategoriaOrigen]) {
+    let t = ` ${tokenizar(texto).join(' ')} `;
+    if (t.length < 3) continue;
+    for (const n of FRASES_QUE_NO_EXCLUYEN) t = t.split(` ${tokenizar(n).join(' ')} `).join(' ');
+    for (const { tema, frases } of EXCLUSIONES_EXPLICITAS) {
+      const frase = frases.find((f) => t.includes(` ${tokenizar(f).join(' ')} `));
+      if (frase) return { tema, frase };
+    }
+  }
+  return null;
+}
+
 export function clasificarProducto(p: EntradaClasificacion): ResultadoClasificacion {
   const U = UMBRALES_CLASIFICACION;
+  const excluido = exclusionExplicita(p);
+  if (excluido) return { categoriaId: null, subcategoriaId: null, familiaId: null, confianza: 'sin_clasificar', motivo: `fuera_de_taxonomia: ${excluido.tema} [exclusión explícita «${excluido.frase}»]` };
   const porRaiz = new Map<string, Evidencia>();
   const ev = (raiz: string) => { let e = porRaiz.get(raiz); if (!e) { e = nuevaEvidencia(); porRaiz.set(raiz, e); } return e; };
 

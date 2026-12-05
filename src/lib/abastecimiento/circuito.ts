@@ -99,7 +99,8 @@ export function condicionesCircuito(ahora = new Date(), ctx: { politica?: Politi
 
 let enCurso = false;
 
-function tomarCerrojo(): boolean {
+/** Cerrojo compartido por el circuito y el descubrimiento: nunca dos trabajos de abastecimiento a la vez. */
+export function tomarCerrojo(): boolean {
   if (enCurso) return false;
   const ruta = dataFile(ARCHIVO_CERROJO);
   fs.mkdirSync(path.dirname(ruta), { recursive: true });
@@ -119,7 +120,7 @@ function tomarCerrojo(): boolean {
   return false;
 }
 
-function soltarCerrojo(): void {
+export function soltarCerrojo(): void {
   enCurso = false;
   try { fs.rmSync(dataFile(ARCHIVO_CERROJO), { force: true }); } catch { /* sin cerrojo */ }
 }

@@ -135,8 +135,39 @@ export interface ControlesCalidad {
   redesMarcaPremiumRevision: string[];
   /** Redes en las que un título que afirma «original/oficial/genuino» va a REVISIÓN (por defecto, eBay). */
   redesAfirmacionOriginalRevision: string[];
+  /** Descuento declarado máximo creíble (0-1); por encima, revisión. */
+  descuentoMaximo: number;
   /** Diversidad por lote. */
   porLote: { maxPorModelo: number; maxPorVendedor: number; maxPorSubcategoria: number };
+}
+
+/* ───────────────────── DESCUBRIMIENTO Y TAXONOMÍA ───────────────────── */
+
+export interface PoliticaDescubrimiento {
+  /** Además de CATALOG_DISCOVERY_ENABLED=true y de presupuestoApiDiario > 0. */
+  activo: boolean;
+  horaUTC: number;
+  /** Redes que se consultan. */
+  redes: Record<string, boolean>;
+  /** Búsquedas por red en cada ronda diaria. */
+  consultasPorRonda: Record<string, number>;
+  /** Búsquedas garantizadas a cada categoría raíz en cada ronda. */
+  minimoPorRaiz: number;
+  /** Días antes de repetir una misma búsqueda. */
+  enfriamientoDias: number;
+  resultadosPorConsulta: number;
+  erroresParaPausa: number;
+  pausaHoras: number;
+  /** Los descubiertos no publicados más antiguos se retiran de la caché. */
+  retencionDias: number;
+  maxCache: number;
+}
+
+export interface PoliticaTaxonomia {
+  /** Crear automáticamente las raíces aprobadas y las subcategorías que superen el umbral (ocultas mientras no tengan fichas). */
+  crearCategorias: boolean;
+  minimoCandidatos: number;
+  minimoVendedores: number;
 }
 
 export interface Politica {
@@ -168,6 +199,10 @@ export interface Politica {
   criteriosPromocion: CriteriosPromocion;
   parada: UmbralesParada;
   calidad: ControlesCalidad;
+  descubrimiento: PoliticaDescubrimiento;
+  taxonomia: PoliticaTaxonomia;
+  /** El propietario ha confirmado que la campaña de eBay configurada es suya. Sin ello, el descubrimiento no busca en eBay. */
+  ebayCampanaValidada: boolean;
   /** Llamadas externas a APIs permitidas al día (el circuito actual usa SOLO la caché: 0). */
   presupuestoApiDiario: number;
   /** Hora UTC a partir de la cual el programador ejecuta el lote del día. */

@@ -156,6 +156,10 @@ export interface OpcionesCandidatos {
   archivo?: string;
   sincronizadoEn?: string | null;
   eliminados?: DeletedSnapshot;
+  /** Claves rechazadas por una persona (memoria.ts): nunca se vuelven a proponer. */
+  rechazados?: Record<string, unknown>;
+  /** Precio anterior distinto y reciente de la misma clave (para detectar precios no fiables). */
+  precioDeReferencia?: (clave: string, precio: number | null) => number | undefined;
 }
 
 export interface ResultadoCandidatos {
@@ -172,6 +176,23 @@ export interface ResumenCandidatos {
   porCategoria: Record<string, Record<string, number>>;
 }
 
+const ADORNOS = /(?![©®™])\p{Extended_Pictographic}|[\uFE0F\u200D★☆✔✓➤►◆◇■□●○]/gu;
+
+/** Texto comercial sin emojis ni adornos, con los espacios y la puntuación repetida normalizados. No añade ni inventa nada. */
+export function limpiarTexto(texto: string): string {
+  return String(texto ?? '')
+    .replace(ADORNOS, ' ')
+    .replace(/[【】「」『』]/g, ' ')
+    .replace(/([!¡?¿])\1+/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Título: además, sin separadores colgando en los extremos. */
+export function limpiarTitulo(titulo: string): string {
+  return limpiarTexto(titulo).replace(/^[\s\-–—|,;:·*]+|[\s\-–—|,;:·*]+$/g, '');
+}
+
 /** Clave del contrato: `red:sourceId:mercado`. */
 export const claveCandidato = (red: string, sourceId: string, mercado: string | null) => `${red}:${sourceId}:${mercado ?? 'XX'}`;
 
@@ -183,7 +204,7 @@ export function construirCandidato(p: Any, opts: OpcionesCandidatos, ctx: { cata
   const sourceId = normalizeSourceId(String(p.externalId ?? ''));
   const { mercado, fuente } = mercadoDe(p);
   const moneda = /^[A-Za-z]{3}$/.test(String(p.currency ?? '')) ? String(p.currency).toUpperCase() : null;
-  const titulo = cleanText(p.title, 300);
+  const titulo = limpiarTitulo(cleanText(p.title, 300));
   const precio = typeof p.price === 'number' && Number.isFinite(p.price) && p.price > 0 ? p.price : null;
   const precioOriginal = typeof p.originalPrice === 'number' && precio !== null && p.originalPrice > precio ? p.originalPrice : null;
   const imagen = httpsUrl(p.mainImage) || null;
@@ -242,7 +263,11 @@ export function construirCandidato(p: Any, opts: OpcionesCandidatos, ctx: { cata
   const nVariantes = sourceId ? (ctx.variantes?.get(`${red}:${sourceId}:${mercado ?? 'XX'}`) ?? 1) : 1;
   if (variacion && nVariantes > 1) { atributos.variacion = variacion; revisar(`anuncio_con_variantes:${nVariantes}`); }
   const clave = claveCandidato(red || 'desconocida', `${sourceId || 'sin-id'}${variacion && nVariantes > 1 ? `~${variacion}` : ''}`, mercado);
-  // 8. Duplicados (identidad fuerte; nunca por parecido de título).
+  // 8. Memoria: rechazos de una persona y cambios de precio.
+  if (sourceId && opts.rechazados?.[clave]) descartar('rechazado_por_el_administrador');
+  const anterior = opts.precioDeReferencia?.(clave, precio);
+  if (anterior) atributos.precioAnterior = String(anterior);
+  // 9. Duplicados (identidad fuerte; nunca por parecido de título).
   if (sourceId && ctx.vistos.has(clave)) descartar('duplicado_en_cache');
   if (sourceId) ctx.vistos.add(clave);
   const enCatalogo = sourceId ? ctx.catalogo.get(`${red}:${sourceId}`) : undefined;
@@ -326,7 +351,7 @@ export function resumirCandidatos(candidatos: Candidato[]): ResumenCandidatos {
 export function registroDeImportacion(c: Candidato, p: Any): Record<string, unknown> {
   return {
     title: c.titulo,
-    description: cleanText(p.description, 5000) || undefined,
+    description: limpiarTexto(cleanText(p.description, 5000)) || undefined,
     brand: p.brand || undefined,
     gtin: c.gtin || undefined,
     images: [c.imagen, ...(Array.isArray(p.extraImages) ? p.extraImages : [])].filter(Boolean),

@@ -40,7 +40,7 @@
  */
 import { ebayCampaignId, hasAffiliateTracking, withEbayCampaign } from '../purchaseUrl';
 import { ARCHIVO_POLITICA, escribirJson, leerJson } from './almacen';
-import type { Candidato, ConfianzaClasificacion, ControlesCalidad, CriteriosPromocion, Escalon, Politica, ReglaPolitica, UmbralesParada } from './tipos';
+import type { Candidato, ConfianzaClasificacion, ControlesCalidad, CriteriosPromocion, Escalon, Politica, PoliticaDescubrimiento, PoliticaTaxonomia, ReglaPolitica, UmbralesParada } from './tipos';
 
 /** Escalones propuestos: piloto 5 → 10 → 25 → 50 productos nuevos al día. */
 export const ESCALONES_POR_DEFECTO: Escalon[] = [
@@ -70,8 +70,25 @@ export const CALIDAD_POR_DEFECTO: ControlesCalidad = {
   marcasPremium: MARCAS_PREMIUM_POR_DEFECTO,
   redesMarcaPremiumRevision: ['ebay'],
   redesAfirmacionOriginalRevision: ['ebay'],
+  descuentoMaximo: 0.85,
   porLote: { maxPorModelo: 1, maxPorVendedor: 1, maxPorSubcategoria: 2 },
 };
+
+export const DESCUBRIMIENTO_POR_DEFECTO: PoliticaDescubrimiento = {
+  activo: false,
+  horaUTC: 3,
+  redes: { aliexpress: true, ebay: false, awin: false, cj: false, admitad: false },
+  consultasPorRonda: { aliexpress: 30, ebay: 10, awin: 1, cj: 10, admitad: 10 },
+  minimoPorRaiz: 2,
+  enfriamientoDias: 3,
+  resultadosPorConsulta: 20,
+  erroresParaPausa: 3,
+  pausaHoras: 24,
+  retencionDias: 45,
+  maxCache: 6000,
+};
+
+export const TAXONOMIA_POR_DEFECTO: PoliticaTaxonomia = { crearCategorias: false, minimoCandidatos: 3, minimoVendedores: 2 };
 
 export const ORDEN_CONFIANZA: ConfianzaClasificacion[] = ['sin_clasificar', 'dudosa', 'probable', 'segura'];
 
@@ -101,6 +118,9 @@ export function politicaPorDefecto(): Politica {
     criteriosPromocion: { ...CRITERIOS_POR_DEFECTO },
     parada: { ...PARADA_POR_DEFECTO },
     calidad: structuredClone(CALIDAD_POR_DEFECTO),
+    descubrimiento: structuredClone(DESCUBRIMIENTO_POR_DEFECTO),
+    taxonomia: { ...TAXONOMIA_POR_DEFECTO },
+    ebayCampanaValidada: false,
     presupuestoApiDiario: 0,
     horaEjecucionUTC: 6,
     diasPrecioCaducado: 14,
@@ -195,6 +215,9 @@ function leerCalidad(raw: unknown, errores: string[]): ControlesCalidad {
     if (raw[k] === undefined) continue;
     if (listaTextos(raw[k])) c[k] = (raw[k] as string[]).map((x) => x.trim().toLowerCase()); else errores.push(`calidad.${k}: lista de textos`);
   }
+  if (raw.descuentoMaximo !== undefined) {
+    if (fraccion(raw.descuentoMaximo) && raw.descuentoMaximo > 0) c.descuentoMaximo = raw.descuentoMaximo; else errores.push('calidad.descuentoMaximo: número >0 y ≤1');
+  }
   if (raw.porLote !== undefined) {
     if (!esObj(raw.porLote)) errores.push('calidad.porLote: no es un objeto');
     else for (const k of ['maxPorModelo', 'maxPorVendedor', 'maxPorSubcategoria'] as const) {
@@ -204,6 +227,40 @@ function leerCalidad(raw: unknown, errores: string[]): ControlesCalidad {
     }
   }
   return c;
+}
+
+/** Sección `descubrimiento`: sólo un `true` explícito enciende algo; cualquier valor inválido es error (falla cerrada). */
+function leerDescubrimiento(raw: unknown, errores: string[]): PoliticaDescubrimiento {
+  const d = structuredClone(DESCUBRIMIENTO_POR_DEFECTO);
+  if (raw === undefined) return d;
+  if (!esObj(raw)) { errores.push('descubrimiento: no es un objeto'); return d; }
+  if (raw.activo !== undefined) { if (typeof raw.activo === 'boolean') d.activo = raw.activo; else errores.push('descubrimiento.activo: true/false'); }
+  const rangos = { horaUTC: [0, 23], minimoPorRaiz: [0, 20], enfriamientoDias: [0, 90], resultadosPorConsulta: [1, 50], erroresParaPausa: [1, 20], pausaHoras: [1, 720], retencionDias: [14, 365], maxCache: [100, 50_000] } as const;
+  for (const [k, [min, max]] of Object.entries(rangos) as Array<[keyof typeof rangos, readonly [number, number]]>) {
+    if (raw[k] === undefined) continue;
+    if (entero(raw[k], min, max)) d[k] = raw[k] as number; else errores.push(`descubrimiento.${k}: entero ${min}-${max}`);
+  }
+  for (const k of ['redes', 'consultasPorRonda'] as const) {
+    if (raw[k] === undefined) continue;
+    const v = raw[k];
+    if (!esObj(v)) { errores.push(`descubrimiento.${k}: no es un objeto`); continue; }
+    for (const [red, x] of Object.entries(v)) {
+      if (!(red in d[k])) errores.push(`descubrimiento.${k}.${red}: red sin búsqueda de catálogo`);
+      else if (k === 'redes') { if (typeof x === 'boolean') d.redes[red] = x; else errores.push(`descubrimiento.redes.${red}: true/false`); }
+      else if (entero(x, 0, 200)) d.consultasPorRonda[red] = x; else errores.push(`descubrimiento.consultasPorRonda.${red}: entero 0-200`);
+    }
+  }
+  return d;
+}
+
+function leerTaxonomia(raw: unknown, errores: string[]): PoliticaTaxonomia {
+  const t = { ...TAXONOMIA_POR_DEFECTO };
+  if (raw === undefined) return t;
+  if (!esObj(raw)) { errores.push('taxonomia: no es un objeto'); return t; }
+  if (raw.crearCategorias !== undefined) { if (typeof raw.crearCategorias === 'boolean') t.crearCategorias = raw.crearCategorias; else errores.push('taxonomia.crearCategorias: true/false'); }
+  if (raw.minimoCandidatos !== undefined) { if (entero(raw.minimoCandidatos, 2, 100)) t.minimoCandidatos = raw.minimoCandidatos; else errores.push('taxonomia.minimoCandidatos: entero 2-100 (nunca por un producto aislado)'); }
+  if (raw.minimoVendedores !== undefined) { if (entero(raw.minimoVendedores, 1, 100)) t.minimoVendedores = raw.minimoVendedores; else errores.push('taxonomia.minimoVendedores: entero 1-100'); }
+  return t;
 }
 
 function leerMapa(raw: unknown, ruta: string, errores: string[]): Record<string, ReglaPolitica> {
@@ -273,6 +330,9 @@ export function validarPolitica(raw: unknown): { politica: Politica; errores: st
   p.criteriosPromocion = leerCriterios(raw.criteriosPromocion, errores);
   p.parada = leerParada(raw.parada, errores);
   p.calidad = leerCalidad(raw.calidad, errores);
+  p.descubrimiento = leerDescubrimiento(raw.descubrimiento, errores);
+  p.taxonomia = leerTaxonomia(raw.taxonomia, errores);
+  if (raw.ebayCampanaValidada !== undefined) { if (typeof raw.ebayCampanaValidada === 'boolean') p.ebayCampanaValidada = raw.ebayCampanaValidada; else errores.push('ebayCampanaValidada: true/false'); }
   if (raw.presupuestoApiDiario !== undefined) {
     if (entero(raw.presupuestoApiDiario, 0, 100_000)) p.presupuestoApiDiario = raw.presupuestoApiDiario; else errores.push('presupuestoApiDiario: entero ≥ 0');
   }
@@ -378,7 +438,7 @@ export function marcasPremiumEnTitulo(titulo: string, marcas: string[]): string[
  *   - título que afirma «original/oficial/genuino» en una red de riesgo (eBay) → `revision_afirma_original`.
  * El candidato NO se descarta: sigue siendo visible en el panel como excluido del lote por ese motivo.
  */
-export function motivosCalidad(p: Politica, c: Pick<Candidato, 'red' | 'titulo' | 'precio' | 'moneda'>, precioMinimo?: number): string[] {
+export function motivosCalidad(p: Politica, c: Pick<Candidato, 'red' | 'titulo' | 'precio' | 'moneda'> & Partial<Pick<Candidato, 'precioOriginal' | 'atributos'>>, precioMinimo?: number): string[] {
   const m: string[] = [];
   const q = p.calidad ?? CALIDAD_POR_DEFECTO;
   const minimo = precioMinimo ?? q.precioMinimo;
@@ -391,7 +451,21 @@ export function motivosCalidad(p: Politica, c: Pick<Candidato, 'red' | 'titulo' 
     if (marcas.length) m.push(`revision_marca_premium:${marcas[0]}`);
   }
   if (q.redesAfirmacionOriginalRevision.includes(c.red) && AFIRMA_ORIGINAL.test(normalizarTitulo(c.titulo))) m.push('revision_afirma_original');
+  if (variantesAmbiguas(c.titulo)) m.push('revision_variantes_ambiguas');
+  if (typeof c.precio === 'number' && typeof c.precioOriginal === 'number' && c.precioOriginal > 0 && (c.precioOriginal - c.precio) / c.precioOriginal > (q.descuentoMaximo ?? CALIDAD_POR_DEFECTO.descuentoMaximo)) m.push('precio_no_fiable:descuento');
+  const anterior = Number(c.atributos?.precioAnterior);
+  if (typeof c.precio === 'number' && anterior > 0 && Math.abs(c.precio - anterior) / anterior > (p.parada?.variacionPrecioMaxima ?? PARADA_POR_DEFECTO.variacionPrecioMaxima)) m.push('precio_no_fiable:variacion');
   return m;
+}
+
+/**
+ * Título que anuncia varias opciones con precios distintos («1/2/4 piezas», «varios modelos»): el precio puede ser el de la opción
+ * más barata. La API de AliExpress no informa de variantes: esto sólo detecta lo que el propio título declara.
+ */
+export function variantesAmbiguas(titulo: string): boolean {
+  const t = String(titulo ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return /\b\d{1,3}(\s*\/\s*\d{1,3})+\s*(pieza|pza|pcs|pc|unidad|ud|uds|pack|par|pares|rollos?)(es|s)?\b/.test(t)
+    || /\b(varios|varias|multiples|diferentes|distint[oa]s)\s+(modelos|tamanos|tallas|opciones|versiones|medidas)\b/.test(t);
 }
 
 /** «Modelos» de un título: palabras con letras Y dígitos de 3+ caracteres (p. ej. `wh1000xm5`, `t500`, `190led`). */

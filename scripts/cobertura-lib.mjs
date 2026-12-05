@@ -21,6 +21,7 @@
  */
 import { TAXONOMIA, RAICES_APROBADAS, nodoPorId, rutaDe } from '../src/lib/taxonomia/arbol.ts';
 import { clasificarProducto } from '../src/lib/taxonomia/clasificar.ts';
+import { PLAN_HUECOS } from '../src/lib/taxonomia/busquedas.ts';
 
 export const DIAS_FRESCURA = 14;
 export const MERCADO_OBJETIVO = 'ES';
@@ -228,32 +229,7 @@ export function matrizCobertura({ catalogo, descubiertos, investigacion = null, 
  * Cada palabra clave está escrita para que la taxonomía la clasifique en SU subcategoría (validarPlan lo
  * comprueba): un término ambiguo se descarta en lugar de rellenar la categoría con productos ajenos.
  */
-export const PLAN_DESCUBRIMIENTO = Object.freeze([
-  // ── Motor y movilidad ──
-  { sub: 'motor-movilidad--cascos-y-equipamiento-motorista', prioridad: 1, aliexpress: ['casco moto integral', 'guantes moto', 'intercomunicador moto'], ebay: ['casco moto integral', 'chaqueta moto', 'guantes moto', 'botas de moto'] },
-  { sub: 'motor-movilidad--accesorios-y-equipaje-moto', prioridad: 1, aliexpress: ['alforjas moto', 'bolsa de deposito', 'soporte movil moto'], ebay: ['baul moto', 'alforjas moto', 'maletas laterales'] },
-  { sub: 'motor-movilidad--navegacion-y-seguridad', prioridad: 1, aliexpress: ['dashcam', 'baliza v16', 'gps moto'], ebay: ['navegador gps', 'baliza v16', 'camara salpicadero'] },
-  { sub: 'motor-movilidad--patinetes-electricos', prioridad: 1, aliexpress: ['rueda patinete', 'neumatico patinete'], ebay: ['patinete electrico', 'segway ninebot'] },
-  { sub: 'motor-movilidad--bicicletas-electricas', prioridad: 2, aliexpress: ['kit bicicleta electrica', 'bateria bicicleta electrica'], ebay: ['bicicleta electrica', 'e mtb'] },
-  { sub: 'motor-movilidad--recambios-y-mantenimiento-moto', prioridad: 2, aliexpress: ['kit de arrastre', 'caballete moto'], ebay: ['bateria moto', 'pastillas de freno moto'] },
-  { sub: 'motor-movilidad--trail-adventure-y-touring', prioridad: 3, aliexpress: [], ebay: ['moto trail'], nota: 'Sin términos de producto propios: lo trail se cubre con equipaje y equipamiento. «moto trail» en eBay ES trae sobre todo motos completas (fuera de afiliación útil); revisar antes de ampliarlo.' },
-  // ── Deportes y outdoor ──
-  { sub: 'deportes-outdoor--ciclismo-y-btt', prioridad: 1, aliexpress: ['luz bicicleta', 'casco bici', 'ciclocomputador', 'candado bicicleta'], ebay: ['casco ciclismo', 'rodillo bicicleta', 'pedales'] },
-  { sub: 'deportes-outdoor--camping', prioridad: 1, aliexpress: ['linterna frontal', 'hornillo de gas', 'saco de dormir'], ebay: ['tienda de campana', 'saco de dormir', 'esterilla camping'] },
-  { sub: 'deportes-outdoor--trekking', prioridad: 1, aliexpress: ['mochila de hidratacion', 'polainas'], ebay: ['mochila trekking', 'chaqueta softshell'] },
-  { sub: 'deportes-outdoor--senderismo', prioridad: 2, aliexpress: ['bastones de senderismo', 'botella termica'], ebay: ['botas de senderismo', 'bastones de senderismo'] },
-  { sub: 'deportes-outdoor--montana-y-escalada', prioridad: 2, aliexpress: ['mosqueton', 'arnes de escalada'], ebay: ['pies de gato', 'crampones'] },
-  // ── Jardín, bricolaje y herramientas ──
-  { sub: 'jardin-bricolaje-herramientas--herramientas-electricas', prioridad: 1, aliexpress: ['taladro atornillador', 'amoladora', 'multiherramienta'], ebay: ['taladro percutor', 'sierra circular', 'lijadora'] },
-  { sub: 'jardin-bricolaje-herramientas--herramientas-manuales', prioridad: 1, aliexpress: ['juego de destornilladores', 'medidor laser', 'multimetro'], ebay: ['caja de herramientas', 'juego de llaves', 'nivel laser'] },
-  { sub: 'jardin-bricolaje-herramientas--jardineria', prioridad: 1, aliexpress: ['tijeras de podar', 'cortasetos'], ebay: ['cortacesped', 'desbrozadora', 'robot cortacesped'] },
-  { sub: 'jardin-bricolaje-herramientas--riego', prioridad: 2, aliexpress: ['programador de riego', 'pistola de riego'], ebay: ['manguera', 'riego por goteo'] },
-  // ── Belleza, salud y cuidado personal ──
-  { sub: 'belleza-salud-cuidado-personal--afeitado-y-depilacion', prioridad: 1, aliexpress: ['recortadora de barba', 'cortapelos', 'depiladora ipl'], ebay: ['afeitadora electrica', 'recortadora de barba'] },
-  { sub: 'belleza-salud-cuidado-personal--secadores-y-planchas', prioridad: 1, aliexpress: ['plancha de pelo', 'cepillo secador'], ebay: ['secador de pelo', 'plancha alisadora'] },
-  { sub: 'belleza-salud-cuidado-personal--salud-bucodental', prioridad: 2, aliexpress: ['irrigador dental', 'cepillo de dientes electrico'], ebay: ['cepillo de dientes electrico', 'irrigador dental'] },
-  { sub: 'belleza-salud-cuidado-personal--masaje-y-bienestar', prioridad: 2, aliexpress: ['pistola de masaje', 'masajeador cervical'], ebay: ['pistola de masaje', 'masajeador de pies'] },
-]);
+export const PLAN_DESCUBRIMIENTO = PLAN_HUECOS; // fuente única: src/lib/taxonomia/busquedas.ts
 
 /** Llamadas por consulta y proveedor (ver comentario de PLAN_DESCUBRIMIENTO). */
 export const LLAMADAS_POR_CONSULTA = Object.freeze({ aliexpress: 1, ebay: 2 });

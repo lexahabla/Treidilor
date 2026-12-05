@@ -61,12 +61,14 @@ const resolvedImage = toAbsolute(image);
 // Categorías para el desplegable del buscador de cabecera (misma taxonomía que la barra de categorías).
 // Solo se muestran raíces comerciales aprobadas; las categorías históricas se ocultan como raíces
 // independientes (sus productos se agrupan bajo su raíz aprobada).
-import { resolverRaizAprobada, esCategoriaHistorica } from '../lib/categoriasComerciales';
+import { resolverRaizAprobada, esCategoriaHistorica, categoriasVisibles } from '../lib/categoriasComerciales';
 const headerCategories = getCategories().filter((cat) => !esCategoriaHistorica(cat.slug));
-const headerRoots = headerCategories.filter((cat) => !cat.parentId);
+// Las categorías sin fichas no se muestran.
+const headerConFichas = new Set(categoriasVisibles().map((cat) => cat.id));
+const headerRoots = headerCategories.filter((cat) => !cat.parentId && headerConFichas.has(cat.id));
 const headerSubsByParent = new Map<string, Category[]>();
 for (const cat of headerCategories) {
-  if (!cat.parentId) continue;
+  if (!cat.parentId || !headerConFichas.has(cat.id)) continue;
   const list = headerSubsByParent.get(cat.parentId) ?? [];
   list.push(cat);
   headerSubsByParent.set(cat.parentId, list);

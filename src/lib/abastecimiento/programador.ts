@@ -5,8 +5,10 @@
  * Mismo patrón que `startOfferRefreshScheduler` (offerRefresh.ts): se arranca
  * desde `src/middleware.ts`, una sola vez, con temporizadores `unref`.
  *
- * Sin `CATALOG_AUTOIMPORT_ENABLED=true` en el entorno NO crea ningún
- * temporizador. Con él, cada tick (30 min) ejecuta el circuito SÓLO si:
+ * Sin `CATALOG_AUTOIMPORT_ENABLED=true` ni `CATALOG_DISCOVERY_ENABLED=true` NO
+ * crea ningún temporizador. Cada tick (30 min) ejecuta primero la etapa de
+ * DESCUBRIMIENTO (descubrimiento.ts, con sus propias condiciones; nunca
+ * importa) y después el circuito, que sólo corre si:
  *   - la política existe, es válida y tiene `autoimportacion` y
  *     `autopublicacion` en true;
  *   - no hay parada automática (ni estado ilegible);
@@ -22,6 +24,7 @@ import { condicionesCircuito, ejecutarCircuito, type Condiciones, type Resultado
 import { leerEstado } from './estado';
 import { escalonEfectivo } from './escalones';
 import { importadosEnDia } from './lotes';
+import { descubrimientoGlobalActivo, tickDescubrimiento } from './descubrimiento';
 
 const TICK_MS = 30 * 60_000;
 const RETRASO_INICIAL_MS = 5 * 60_000;
@@ -73,9 +76,17 @@ export async function tickProgramador(ahora = new Date()): Promise<ResultadoCirc
 /** Arranque desde el middleware: NO hace nada sin `CATALOG_AUTOIMPORT_ENABLED=true`. */
 export function startAbastecimientoScheduler(): void {
   if (iniciado) return;
-  if (!autoimportacionGlobalActiva()) return;
+  if (!autoimportacionGlobalActiva() && !descubrimientoGlobalActivo()) return;
   iniciado = true;
   const tick = async () => {
+    try {
+      if (descubrimientoGlobalActivo()) {
+        const d = await tickDescubrimiento();
+        if (d.ejecutada) console.log(`[Descubrimiento] ${d.mensaje}`);
+      }
+    } catch (error) {
+      console.error('[Descubrimiento] Tick falló:', error);
+    }
     try {
       const r = await tickProgramador();
       if (r.ejecutado) console.log(`[Abastecimiento] ${r.mensaje}`);

@@ -180,5 +180,25 @@ export function raizParaUrl(slug: string): string | null {
   return resolverRaizAprobada(slug);
 }
 
+/**
+ * Categorías que la web pública puede mostrar: sólo las que tienen fichas. Una raíz aprobada cuenta también las de sus categorías
+ * históricas; una subcategoría, sólo las fichas asignadas a ella. El panel de administración sigue viendo todas.
+ */
+export function categoriasVisibles(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos()): Category[] {
+  const resolver = makeCategoryResolver(categorias);
+  const conFichas = new Set<string>();
+  for (const p of productos) {
+    for (const id of [...resolver.idsOf(p as never), String(p.category_id ?? ''), String(p.subcategory_id ?? '')]) {
+      if (!id) continue;
+      conFichas.add(id);
+      const raiz = resolverRaizAprobada(id);
+      if (raiz) conFichas.add(raiz);
+    }
+  }
+  const visibles = categorias.filter((c) => conFichas.has(c.id) || conFichas.has(c.slug));
+  const padres = new Set(visibles.map((c) => c.parentId).filter(Boolean));
+  return categorias.filter((c) => visibles.includes(c) || padres.has(c.id));
+}
+
 /** Re-exporta las 7 raíces aprobadas para uso en componentes públicos. */
 export { RAICES_APROBADAS };

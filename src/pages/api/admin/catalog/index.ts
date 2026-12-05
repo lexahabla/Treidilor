@@ -32,7 +32,7 @@ import {
   searchCatalogBatch,
 } from '../../../../lib/networks/connectors/base';
 import { CATALOG_KEYWORDS } from '../../../../lib/networks/connectors/aliexpress';
-import { stampFirstSeen } from '../../../../lib/aliCatalogMerge';
+import { fusionarEnCatalogoAfiliados } from '../../../../lib/affiliateCatalog';
 import type { CanonicalAffiliateProduct, UnifiedProduct } from '../../../../lib/networks/types';
 import type { AffiliateCatalogSnapshot as AffiliateCatalogSnapshotLib } from '../../../../lib/affiliateCatalog';
 import fs from 'node:fs';
@@ -271,10 +271,8 @@ export const POST: APIRoute = async ({ request }) => {
   const errors: string[] = [];
   let totalAdded = 0;
 
-  const previous = readAffiliateCatalog();
-  const existing = previous?.products ?? [];
+  // Sólo lo recibido en esta sincronización: la mezcla con la caché se hace al escribir (fusionarEnCatalogoAfiliados).
   const mergedById = new Map<string, CanonicalAffiliateProduct>();
-  for (const product of existing) mergedById.set(`${product.network}:${product.externalId}`, product);
 
   for (const networkId of networksToSync) {
     const connector = getConnector(networkId);
@@ -339,14 +337,13 @@ export const POST: APIRoute = async ({ request }) => {
     errors.push(`La red "${targetNetworkId}" no está conectada o no tiene credenciales válidas.`);
   }
 
-  const syncedAt = new Date().toISOString();
-  const merged = stampFirstSeen([...mergedById.values()], existing, previous?.syncedAt, syncedAt);
-  const snapshot: AffiliateCatalogSnapshot = { syncedAt, products: merged };
-  const saved = writeAffiliateCatalog(snapshot);
+  const fusion = fusionarEnCatalogoAfiliados([...mergedById.values()]);
+  invalidateCatalogMemoryCache();
+  const saved = fusion.guardado;
 
   const message = saved
-    ? `Catálogo sincronizado: ${merged.length} productos de ${networksToSync.length} red${networksToSync.length !== 1 ? 'es' : ''}.`
-    : 'No se pudo guardar la caché en el volumen.';
+    ? `Catálogo sincronizado: ${fusion.total} productos de ${networksToSync.length} red${networksToSync.length !== 1 ? 'es' : ''}.`
+    : fusion.mensaje ?? 'No se pudo guardar la caché en el volumen.';
 
   return new Response(
     JSON.stringify({
