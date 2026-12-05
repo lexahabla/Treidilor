@@ -307,6 +307,18 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     }
     guardarProductos(items);
 
+    /* 3b · Demanda de los TIPOS concretos que se están evaluando (las consultas generales por categoría no los nombran) */
+    const tipos = equilibrar(aptas, aptas.length).map((x) => x.o.tipo).filter((t, i, l) => t && l.indexOf(t) === i);
+    let porTipo = 0;
+    for (const tipo of tipos.sort((a, b) => String(inv.consultas[`demanda|tipo|${a}`]?.consultadoEn ?? '').localeCompare(String(inv.consultas[`demanda|tipo|${b}`]?.consultadoEn ?? '')))) {
+      if (porTipo >= cfg.consultasTipo) break;
+      try {
+        if (await consultar(inv, { clave: `demanda|tipo|${tipo}`, tipo: 'demanda', ambito: tipo, consulta: `${tipo} más vendidos y mejor valorados España 2026`.slice(0, 190) }, ctx)) { porTipo += 1; ej.metricas.consultas += 1; }
+      } catch (error) { fallo(`demanda_tipo:${(error as Error).message}`); }
+    }
+    guardarInvestigacion(inv);
+    for (const x of aptas) { x.total = evaluar(x.clave, x.o, null).total; items[x.clave].puntuacion = evaluar(x.clave, x.o, null); }
+
     /* 4 · Enriquecimiento: ficha pública del comercio, equilibrada por categoría */
     const verificados = new Map<string, Record<string, unknown>>();
     const aEnriquecer = equilibrar(aptas, cfg.fichasPorCiclo);

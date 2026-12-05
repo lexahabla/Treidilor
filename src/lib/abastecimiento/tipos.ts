@@ -196,6 +196,8 @@ export interface PoliticaComercio {
   horaUTC: number;
   consultasInvestigacion: number;
   consultasCompetencia: number;
+  /** Consultas de demanda por tipo de producto en cada ciclo. */
+  consultasTipo: number;
   fichasPorCiclo: number;
 }
 
