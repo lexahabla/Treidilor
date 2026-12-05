@@ -40,7 +40,7 @@
  */
 import { ebayCampaignId, hasAffiliateTracking, withEbayCampaign } from '../purchaseUrl';
 import { ARCHIVO_POLITICA, escribirJson, leerJson } from './almacen';
-import type { Candidato, ConfianzaClasificacion, ControlesCalidad, CriteriosPromocion, Escalon, Politica, PoliticaDescubrimiento, PoliticaTaxonomia, ReglaPolitica, UmbralesParada } from './tipos';
+import type { Candidato, ConfianzaClasificacion, ControlesCalidad, CriteriosPromocion, Escalon, Politica, PoliticaComercio, PoliticaDescubrimiento, PoliticaTaxonomia, ReglaPolitica, UmbralesParada } from './tipos';
 
 /** Escalones propuestos: piloto 5 → 10 → 25 → 50 productos nuevos al día. */
 export const ESCALONES_POR_DEFECTO: Escalon[] = [
@@ -90,6 +90,29 @@ export const DESCUBRIMIENTO_POR_DEFECTO: PoliticaDescubrimiento = {
 
 export const TAXONOMIA_POR_DEFECTO: PoliticaTaxonomia = { crearCategorias: false, minimoCandidatos: 3, minimoVendedores: 2 };
 
+export const COMERCIO_POR_DEFECTO: PoliticaComercio = { modo: 'off', umbralSeleccion: 80, maxPorEjecucion: 5, maxDiarias: 20, horaUTC: 4, consultasInvestigacion: 6, consultasCompetencia: 4, fichasPorCiclo: 15 };
+
+function leerComercio(raw: unknown, errores: string[]): PoliticaComercio {
+  const c = { ...COMERCIO_POR_DEFECTO };
+  if (raw === undefined) return c;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errores.push('comercio: no es un objeto'); return c; }
+  const r = raw as Record<string, unknown>;
+  if (r.modo !== undefined) { if (r.modo === 'off' || r.modo === 'dry' || r.modo === 'auto') c.modo = r.modo; else errores.push('comercio.modo: off, dry o auto'); }
+  const rangos = { umbralSeleccion: [80, 100], maxPorEjecucion: [0, 5], maxDiarias: [0, 20], horaUTC: [0, 23], consultasInvestigacion: [0, 12], consultasCompetencia: [0, 8], fichasPorCiclo: [0, 30] } as const;
+  for (const [k, [min, max]] of Object.entries(rangos) as Array<[keyof typeof rangos, readonly [number, number]]>) {
+    const v = r[k];
+    if (v === undefined) continue;
+    if (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max) c[k] = v; else errores.push(`comercio.${k}: entero ${min}-${max}`);
+  }
+  return c;
+}
+
+/** Interruptor de publicación del motor comercial: descubrimiento encendido y `CATALOG_AUTOIMPORT_ENABLED` distinto de "false" (parada de emergencia por entorno). */
+export function interruptorComercialActivo(): boolean {
+  const v = (n: string) => String(process.env[n] ?? '').trim().toLowerCase();
+  return v('CATALOG_DISCOVERY_ENABLED') === 'true' && v('CATALOG_AUTOIMPORT_ENABLED') !== 'false';
+}
+
 export const ORDEN_CONFIANZA: ConfianzaClasificacion[] = ['sin_clasificar', 'dudosa', 'probable', 'segura'];
 
 export function politicaPorDefecto(): Politica {
@@ -121,6 +144,7 @@ export function politicaPorDefecto(): Politica {
     descubrimiento: structuredClone(DESCUBRIMIENTO_POR_DEFECTO),
     taxonomia: { ...TAXONOMIA_POR_DEFECTO },
     ebayCampanaValidada: false,
+    comercio: { ...COMERCIO_POR_DEFECTO },
     exigirInformacionComercial: true,
     presupuestoApiDiario: 0,
     horaEjecucionUTC: 6,
@@ -333,6 +357,7 @@ export function validarPolitica(raw: unknown): { politica: Politica; errores: st
   p.calidad = leerCalidad(raw.calidad, errores);
   p.descubrimiento = leerDescubrimiento(raw.descubrimiento, errores);
   p.taxonomia = leerTaxonomia(raw.taxonomia, errores);
+  p.comercio = leerComercio(raw.comercio, errores);
   if (raw.ebayCampanaValidada !== undefined) { if (typeof raw.ebayCampanaValidada === 'boolean') p.ebayCampanaValidada = raw.ebayCampanaValidada; else errores.push('ebayCampanaValidada: true/false'); }
   if (raw.exigirInformacionComercial !== undefined && raw.exigirInformacionComercial !== true) errores.push('exigirInformacionComercial: no se puede relajar desde el archivo');
   if (raw.presupuestoApiDiario !== undefined) {

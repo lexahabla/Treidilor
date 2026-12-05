@@ -1,0 +1,116 @@
+---
+/**
+ * TREIDILOR — Panel de abastecimiento · bloque «Motor comercial autónomo».
+ * Modo (OFF / DRY-RUN / AUTO), parada de emergencia, última y próxima ejecución, estados, y por producto la puntuación con
+ * sus evidencias y el motivo de la decisión. Todo se pinta en el servidor (Astro escapa los textos); las acciones llaman a
+ * POST /api/admin/abastecimiento/comercio.
+ */
+import BloquePlegable from '../BloquePlegable.astro';
+import { formatoFecha, formatoNumero } from './datos';
+import type { vistaMotor } from '../../../lib/comercio/motor';
+
+export interface Props {
+  vista: ReturnType<typeof vistaMotor> | null;
+  error?: string;
+}
+
+const { vista: v, error } = Astro.props;
+const MODOS = { off: 'OFF · apagado', dry: 'DRY-RUN · simula', auto: 'AUTO · publica' } as const;
+const ESTADOS: Record<string, string> = { DISCOVERED: 'Descubiertos', RESEARCHED: 'Investigados (en observación)', SELECTED: 'Seleccionados', DRAFT: 'Borradores incompletos', READY: 'Listos para publicar', PUBLISHED: 'Publicados', REJECTED: 'Descartados', ERROR: 'Con error' };
+const enlaceSeguro = (u: string) => (/^https:\/\//i.test(u) ? u : '#');
+const m = v?.ultima?.metricas;
+---
+
+<BloquePlegable id="ab-motor" nivel={2} variante="principal" icono="🤖" titulo="Motor comercial autónomo"
+  descripcion="Investiga Internet, puntúa, selecciona, verifica en la tienda y publica por el circuito existente.">
+  {!v ? (
+    <p class="ab-vacio">No se pudo leer el estado del motor{error ? `: ${error}` : ''}. Mientras tanto, se considera APAGADO.</p>
+  ) : (
+    <div class="mc" data-motor={v.modo}>
+      <ul class="mc-tarjetas">
+        <li><span class="mc-etq">Modo</span><strong>{MODOS[v.modo]}</strong><span class="mc-ayuda">{v.condiciones.puede ? 'En condiciones de ejecutarse.' : v.condiciones.motivos.join(' · ')}</span></li>
+        <li><span class="mc-etq">Emergencia</span><strong>{v.parada.activa ? '⛔ PARADO' : '✅ Sin parada'}</strong><span class="mc-ayuda">{v.parada.activa ? v.parada.motivos.map((x) => x.detalle).join(' · ') : 'La parada impide cualquier publicación.'}</span></li>
+        <li><span class="mc-etq">Última ejecución</span><strong>{v.ultima ? formatoFecha(v.ultima.empezada) : 'Ninguna'}</strong><span class="mc-ayuda">{v.ultima ? `${v.ultima.modo.toUpperCase()} · ${v.ultima.terminada ? 'terminada' : 'sin terminar'}` : ''}</span></li>
+        <li><span class="mc-etq">Próxima</span><strong>{v.proxima ? formatoFecha(v.proxima) : '—'}</strong><span class="mc-ayuda">Un ciclo al día desde las {v.configuracion.horaUTC}:00 UTC.</span></li>
+        <li><span class="mc-etq">Peticiones hoy</span><strong>{formatoNumero(v.consumo.llamadas)} / {formatoNumero(v.presupuesto)}</strong><span class="mc-ayuda">{Object.entries(v.consumo.porRed).map(([k, n]) => `${k}: ${n}`).join(' · ')}</span></li>
+        <li><span class="mc-etq">Límites</span><strong>{v.configuracion.maxPorEjecucion} por ciclo · {v.configuracion.maxDiarias} al día</strong><span class="mc-ayuda">Umbral de selección: {v.configuracion.umbralSeleccion}/100.</span></li>
+      </ul>
+
+      <div class="mc-botones">
+        <button type="button" class="btn-secondary btn-sm" data-mc="modo" data-modo="off">OFF</button>
+        <button type="button" class="btn-secondary btn-sm" data-mc="modo" data-modo="dry">DRY-RUN</button>
+        <button type="button" class="btn-secondary btn-sm" data-mc="modo" data-modo="auto">AUTO</button>
+        <button type="button" class="btn-secondary btn-sm" data-mc="simular">Simular ahora</button>
+        <button type="button" class="btn-secondary btn-sm mc-peligro" data-mc="emergencia">⛔ Parada de emergencia</button>
+        {v.parada.activa && <button type="button" class="btn-secondary btn-sm" data-mc="reanudar">Reanudar</button>}
+      </div>
+      <p class="mc-aviso" data-mc-aviso role="status"></p>
+
+      {m && (
+        <p>Último ciclo: {m.consultas} consultas de investigación · {m.filas} ofertas · {m.enriquecidos} verificadas en la tienda · {m.seleccionados} seleccionadas · {m.observacion} en observación · {m.descartados} descartadas · {m.borradores} borradores · {m.publicables} publicables · {m.publicados} publicadas · {m.actualizados} publicadas actualizadas.
+          {v.ultima?.publicacion ? ` ${v.ultima.publicacion.mensaje}` : ''}</p>
+      )}
+      <p>{Object.entries(v.porEstado).map(([k, n]) => `${ESTADOS[k] ?? k}: ${n}`).join(' · ') || 'Todavía no hay productos investigados.'}</p>
+      <p>Investigación: {v.investigacion.consultas} consultas guardadas, {v.investigacion.tendencias} tendencias del día{v.investigacion.ultima ? `, última ${formatoFecha(v.investigacion.ultima)}` : ''}.</p>
+      <p>Rendimiento de lo publicado por el motor: {v.rendimiento.publicadosPorElMotor} fichas · {v.rendimiento.visitas} visitas · {v.rendimiento.salidas} clics a la tienda. Los clics no son ventas.</p>
+      {v.ultima && v.ultima.errores.length > 0 && <p class="mc-ayuda">Errores del último ciclo: {v.ultima.errores.slice(0, 8).join(' · ')}</p>}
+
+      <h3 class="mc-titulo">Productos por puntuación</h3>
+      {v.productos.length === 0 ? <p class="ab-vacio">Nada todavía.</p> : (
+        <ul class="mc-lista">{v.productos.map((r) => (
+          <li>
+            <details>
+              <summary><strong>{r.puntuacion?.total ?? '—'}</strong> · {r.titulo} · {ESTADOS[r.estado] ?? r.estado}{r.puntuacion ? ` · confianza ${r.puntuacion.confianza}` : ''}{r.precio ? ` · ${r.precio.toFixed(2)} €` : ''}</summary>
+              <p>{r.comercio} · {r.tipo} · investigado {r.investigadoEn ? formatoFecha(r.investigadoEn) : '—'} · tienda verificada {r.enriquecidoEn ? formatoFecha(r.enriquecidoEn) : 'no'}.</p>
+              {r.razones.length > 0 && <p>Por qué no está publicado: {r.razones.join(', ')}.</p>}
+              {r.puntuacion && (
+                <>
+                  <p>{Object.entries(r.puntuacion.dimensiones).map(([k, n]) => `${k} ${n}`).join(' · ')}</p>
+                  <ul>{r.puntuacion.senales.map((s) => (
+                    <li>+{s.puntos} {s.dimension} ({s.naturaleza}): {s.texto} {(s.urls ?? []).slice(0, 3).map((u, i) => <a href={enlaceSeguro(u)} target="_blank" rel="noopener nofollow">[{i + 1}]</a>)}</li>
+                  ))}</ul>
+                </>
+              )}
+              {r.urlComercio && <p><a href={enlaceSeguro(r.urlComercio)} target="_blank" rel="noopener nofollow">Ficha en la tienda</a>{r.productId && <> · <a href={`/producto/${encodeURIComponent(r.productId)}`}>Ficha publicada</a></>}</p>}
+            </details>
+          </li>
+        ))}</ul>
+      )}
+    </div>
+  )}
+</BloquePlegable>
+
+<script>
+  const raiz = document.querySelector<HTMLElement>('[data-motor]');
+  raiz?.addEventListener('click', async (evento) => {
+    const boton = (evento.target as HTMLElement).closest<HTMLButtonElement>('[data-mc]');
+    if (!boton) return;
+    const aviso = raiz.querySelector<HTMLElement>('[data-mc-aviso]');
+    if (boton.dataset.modo === 'auto' && !window.confirm('AUTO publica sin revisión los productos que superen todos los controles. ¿Activar?')) return;
+    boton.disabled = true;
+    try {
+      const res = await fetch('/api/admin/abastecimiento/comercio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: boton.dataset.mc, modo: boton.dataset.modo }) });
+      const datos = await res.json().catch(() => ({}));
+      if (aviso) aviso.textContent = datos.message ?? (res.ok ? 'Hecho.' : 'No se pudo completar.');
+      if (res.ok && boton.dataset.mc !== 'simular') window.location.reload();
+    } catch {
+      if (aviso) aviso.textContent = 'Error de red.';
+    } finally {
+      boton.disabled = false;
+    }
+  });
+</script>
+
+<style>
+  .mc { display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.85rem; }
+  .mc-tarjetas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
+  .mc-tarjetas li { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.75rem 0.9rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-md); background: var(--color-bg-card); }
+  .mc-etq { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-text-muted); }
+  .mc-ayuda { font-size: 0.75rem; color: var(--color-text-muted); }
+  .mc-botones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .mc-peligro { border-color: #ef4444; color: #ef4444; }
+  .mc-aviso { min-height: 1.2em; margin: 0; }
+  .mc-titulo { margin: 0.5rem 0 0; font-size: 0.95rem; }
+  .mc-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+  .mc-lista summary { cursor: pointer; }
+</style>

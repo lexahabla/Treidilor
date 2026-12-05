@@ -251,6 +251,7 @@ export function construirCandidato(p: Any, opts: OpcionesCandidatos, ctx: { cata
   if (mercado) {
     if (red === 'aliexpress' && mercado === 'ES') envioAMercado = true; // consulta con ship_to_country=ES (conector)
     else if (paisArticulo && paisArticulo === mercado) envioAMercado = true;
+    else if (p.envioVerificado === true) envioAMercado = true; // la ficha del comercio declara el envío a ese mercado (motor comercial)
     if (envioAMercado === null) revisar(paisArticulo ? `envio_al_mercado_no_verificado:${paisArticulo}->${mercado}` : 'envio_al_mercado_no_verificado');
   }
   // 7. Fuente verificable.

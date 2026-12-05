@@ -42,7 +42,7 @@ import { isBuildCatalogJobRunning } from '../buildCatalog/job';
 import { ARCHIVO_CANDIDATOS, escribirJson, leerCandidatosGuardados } from './almacen';
 import { construirCandidatos, registroDeImportacion, resumirCandidatos, type ResumenCandidatos } from './candidatos';
 import { cargarClasificador, type Clasificador } from './clasificacion';
-import { autoimportacionGlobalActiva, cargarPolitica, evaluarCandidato, motivosPublicacion, limiteDeEscalon, modelosDeTitulo, titulosCasiIdenticos } from './politica';
+import { autoimportacionGlobalActiva, interruptorComercialActivo, cargarPolitica, evaluarCandidato, motivosPublicacion, limiteDeEscalon, modelosDeTitulo, titulosCasiIdenticos } from './politica';
 import { leerEstado } from './estado';
 import { leerHistorial, leerRechazados, precioDeReferencia } from './memoria';
 import { calcularCambios, guardarLote, leerLote, leerLotes, revertirLote } from './registroLotes';
@@ -95,6 +95,10 @@ export interface Contexto {
   categorias?: Category[];
   /** Prioridad de cada candidato (mayor = antes). Sólo reordena; nunca salta la política. */
   prioridad?: (c: Candidato) => number;
+  /** Candidatos de otra procedencia verificada (motor comercial). Pasan por la MISMA política, puerta e importador. */
+  fuente?: () => ReturnType<typeof calcularCandidatos>;
+  /** Lote del motor comercial: su interruptor es `comercio.modo` + descubrimiento, y `CATALOG_AUTOIMPORT_ENABLED=false` lo detiene. */
+  comercial?: boolean;
 }
 
 export const claveLoteDia = (ahora: Date) => `abast-${ahora.toISOString().slice(0, 10).replace(/-/g, '')}`;
@@ -147,7 +151,7 @@ export async function ejecutarLote(modo: 'simulacion' | 'real', ctx: Contexto = 
   const cargada = ctx.politica ? { politica: ctx.politica, errores: [] as string[] } : cargarPolitica();
   const politica = cargada.politica;
   const categorias = ctx.categorias ?? getCategories();
-  const { candidatos, resumen, cache } = await calcularCandidatos(ctx);
+  const { candidatos, resumen, cache } = ctx.fuente ? await ctx.fuente() : await calcularCandidatos(ctx);
 
   const importadosHoy = importadosEnDia(dia);
   const lecturaEstado = leerEstado();
@@ -207,7 +211,7 @@ export async function ejecutarLote(modo: 'simulacion' | 'real', ctx: Contexto = 
     indice += grupo.length;
   }
 
-  const interruptorGlobal = autoimportacionGlobalActiva();
+  const interruptorGlobal = ctx.comercial ? interruptorComercialActivo() : autoimportacionGlobalActiva();
   const bloqueos: string[] = [];
   if (!interruptorGlobal) bloqueos.push('interruptor_global_apagado:CATALOG_AUTOIMPORT_ENABLED');
   if (!politica.autoimportacion) bloqueos.push('autoimportacion_desactivada_en_politica');

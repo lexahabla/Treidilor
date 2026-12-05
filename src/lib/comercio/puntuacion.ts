@@ -1,0 +1,124 @@
+/**
+ * ==============================================================================
+ * TREIDILOR — MOTOR COMERCIAL · PUNTUACIÓN (0-100) CON CONFIANZA
+ * ==============================================================================
+ * Demanda 35 · tendencia 20 · competitividad 15 · rentabilidad 20 · calidad 10.
+ * Regla: la AUSENCIA de datos puntúa 0, nunca por defecto. Cada punto lleva su
+ * señal y su naturaleza: `observado` (leído en una fuente), `estimado`
+ * (calculado) o `inferido` (razonamiento). Función pura: sin red ni ficheros.
+ * Las reglas son fijas en el código: ningún modelo de IA puede cambiarlas.
+ * ==============================================================================
+ */
+import type { Anunciante } from './anunciantes';
+import type { FichaComercio } from './fichaComercio';
+import type { Fuente, Investigacion } from './investigacion';
+
+export const PESOS = { demanda: 35, tendencia: 20, competitividad: 15, rentabilidad: 20, calidad: 10 } as const;
+export type Dimension = keyof typeof PESOS;
+export type Confianza = 'alta' | 'media' | 'baja';
+export interface Senal { dimension: Dimension; puntos: number; naturaleza: 'observado' | 'estimado' | 'inferido'; texto: string; urls?: string[] }
+export interface Puntuacion { total: number; dimensiones: Record<Dimension, number>; confianza: Confianza; senales: Senal[]; sinDatos: Dimension[] }
+
+export interface ProductoPuntuable {
+  titulo: string;
+  marca: string;
+  tipo: string;
+  raiz: string;
+  precio: number;
+  descripcion: string;
+  imagenes: number;
+  gtin: string;
+}
+
+const normal = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const VACIAS = new Set(['otros', 'otras', 'anexos', 'para', 'con', 'las', 'los', 'del']);
+/** Palabras del tipo de producto (hoja de la categoría del comercio), en singular aproximado. */
+export function terminosDeTipo(tipo: string): string[] {
+  return normal(tipo).split(' ').filter((t) => t.length >= 4 && !VACIAS.has(t)).map((t) => t.replace(/(es|s)$/, '')).filter((t) => t.length >= 3);
+}
+const menciona = (texto: string, termino: string) => new RegExp(`(^| )${termino}(es|s)?( |$)`).test(texto);
+const DEMANDA = /mas vendid|mas comprad|superventas|best seller|mejores|popular|demanda|top ventas|lideres? de venta/;
+const CRECIMIENTO = /tendencia|crece|crecimiento|auge|en alza|novedad|cada vez mas/;
+const dominio = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+function fuentes(inv: Investigacion, filtro: (clave: string) => boolean): Fuente[] {
+  return Object.values(inv.consultas).filter((c) => filtro(c.clave)).flatMap((c) => c.fuentes);
+}
+
+/** Precios (€) que extractos de OTROS dominios citan junto a la marca o el GTIN. Estimación débil: son extractos. */
+export function preciosObservados(lista: Fuente[], p: Pick<ProductoPuntuable, 'marca' | 'gtin' | 'precio'>, propio: string): Array<{ precio: number; url: string }> {
+  const out = new Map<string, number>();
+  for (const f of lista) {
+    const d = dominio(f.url);
+    const t = normal(`${f.titulo} ${f.extracto}`);
+    if (!d || d === propio || !(menciona(t, normal(p.marca)) || t.includes(p.gtin))) continue;
+    const precios = [...`${f.titulo} ${f.extracto}`.matchAll(/(\d{1,4}[.,]\d{2})\s?(?:€|EUR)|(?:€|EUR)\s?(\d{1,4}[.,]\d{2})/g)].map((m) => Number((m[1] ?? m[2]).replace(',', '.')));
+    // Sólo precios del mismo orden de magnitud: un extracto mezcla formatos y artículos distintos.
+    const cercano = precios.filter((x) => x >= p.precio * 0.5 && x <= p.precio * 2).sort((a, b) => Math.abs(a - p.precio) - Math.abs(b - p.precio))[0];
+    if (cercano !== undefined && !out.has(f.url)) out.set(f.url, cercano);
+  }
+  return [...out].map(([url, precio]) => ({ url, precio }));
+}
+
+export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion, ficha: FichaComercio | null, rendimiento: { visitas: number; salidas: number } = { visitas: 0, salidas: 0 }): Puntuacion {
+  const senales: Senal[] = [];
+  const s = (dimension: Dimension, puntos: number, naturaleza: Senal['naturaleza'], texto: string, urls?: string[]) => { if (puntos > 0) senales.push({ dimension, puntos, naturaleza, texto, ...(urls?.length ? { urls: urls.slice(0, 5) } : {}) }); };
+  const tipos = terminosDeTipo(p.tipo);
+  const marca = normal(p.marca);
+  const generales = fuentes(inv, (k) => k.startsWith('demanda|') || k.startsWith('tendencia|') || k === `competencia|${p.gtin}`);
+  const sobreTipo = (f: Fuente) => { const t = normal(`${f.titulo} ${f.extracto}`); return tipos.some((x) => menciona(t, x)); };
+  const sobreMarca = (f: Fuente) => marca.length >= 3 && menciona(normal(`${f.titulo} ${f.extracto}`), marca);
+  const conDemanda = generales.filter((f) => DEMANDA.test(normal(`${f.titulo} ${f.extracto}`)));
+
+  /* ── Demanda ── */
+  const opiniones = ficha?.opiniones ?? 0;
+  s('demanda', opiniones >= 50 ? 15 : opiniones >= 10 ? 10 : opiniones >= 1 ? 4 : 0, 'observado', `${opiniones} opinión(es) del producto en la tienda`, ficha ? [ficha.url] : []);
+  const dTipo = conDemanda.filter(sobreTipo); const nTipo = new Set(dTipo.map((f) => dominio(f.url))).size;
+  s('demanda', nTipo >= 3 ? 14 : nTipo === 2 ? 9 : nTipo === 1 ? 4 : 0, 'observado', `${nTipo} sitio(s) tratan «${p.tipo}» como producto demandado o recomendado`, dTipo.map((f) => f.url));
+  const dMarca = conDemanda.filter(sobreMarca); const nMarca = new Set(dMarca.map((f) => dominio(f.url))).size;
+  s('demanda', nMarca >= 3 ? 8 : nMarca === 2 ? 6 : nMarca === 1 ? 3 : 0, 'observado', `${nMarca} sitio(s) citan la marca ${p.marca} entre lo demandado o recomendado`, dMarca.map((f) => f.url));
+  s('demanda', rendimiento.salidas >= 5 ? 6 : rendimiento.salidas >= 1 ? 3 : 0, 'observado', `${rendimiento.salidas} clic(s) de salida propios en esta categoría (clics, no ventas)`);
+
+  /* ── Tendencia ── */
+  const enGoogle = inv.tendencias.terminos.filter((t) => { const n = normal(t.termino); return tipos.some((x) => menciona(n, x)) || (marca.length >= 4 && menciona(n, marca)); });
+  s('tendencia', enGoogle.length ? 12 : 0, 'observado', `En las búsquedas en tendencia de Google (España): ${enGoogle.map((t) => t.termino).slice(0, 3).join(', ')}`, ['https://trends.google.com/trending/rss?geo=ES']);
+  const creciendo = generales.filter((f) => CRECIMIENTO.test(normal(`${f.titulo} ${f.extracto}`)) && (sobreTipo(f) || sobreMarca(f)));
+  const nCre = new Set(creciendo.map((f) => dominio(f.url))).size;
+  s('tendencia', nCre >= 3 ? 8 : nCre === 2 ? 6 : nCre === 1 ? 3 : 0, 'observado', `${nCre} sitio(s) hablan de tendencia o novedad`, creciendo.map((f) => f.url));
+
+  /* ── Competitividad ── */
+  const precios = preciosObservados(fuentes(inv, (k) => k === `competencia|${p.gtin}`), p, a.dominio);
+  if (precios.length >= 2) {
+    const orden = precios.map((x) => x.precio).sort((x, y) => x - y);
+    const mediana = (orden[Math.floor((orden.length - 1) / 2)] + orden[Math.ceil((orden.length - 1) / 2)]) / 2;
+    s('competitividad', p.precio <= mediana ? 15 : p.precio <= mediana * 1.15 ? 9 : 3, 'estimado', `${p.precio.toFixed(2)} € frente a una mediana de ${mediana.toFixed(2)} € en ${precios.length} extractos de otras webs`, precios.map((x) => x.url));
+  }
+
+  /* ── Rentabilidad: comisión que recibiría TREIDILOR por una venta (máximo publicado), no el margen del comercio ── */
+  const comision = p.precio * a.comisionMaxima;
+  s('rentabilidad', comision >= 5 ? 20 : comision >= 2 ? 16 : comision >= 1 ? 11 : comision >= 0.5 ? 7 : comision >= 0.25 ? 4 : 1, 'estimado', `Comisión máxima por unidad ≈ ${comision.toFixed(2)} € (hasta ${(a.comisionMaxima * 100).toFixed(0)} %); no es un ingreso previsto`, [a.evidencias[0].url]);
+
+  /* ── Calidad comercial ── */
+  if (ficha) {
+    s('calidad', ficha.gtin === p.gtin ? 3 : 0, 'observado', 'La ficha del comercio confirma el mismo GTIN');
+    s('calidad', ficha.disponibilidad === 'in_stock' ? 2 : 0, 'observado', 'La tienda declara existencias');
+    s('calidad', Math.max(ficha.imagenes, p.imagenes) >= 3 ? 2 : Math.max(ficha.imagenes, p.imagenes) >= 1 ? 1 : 0, 'observado', 'Imágenes del producto');
+    s('calidad', p.descripcion.length >= 200 ? 2 : p.descripcion.length >= 80 ? 1 : 0, 'observado', 'Descripción del comercio');
+    s('calidad', (ficha.devolucionDias ?? 0) >= 14 ? 1 : 0, 'observado', `Devolución declarada: ${ficha.devolucionDias} días`);
+  }
+
+  const dimensiones = Object.fromEntries((Object.keys(PESOS) as Dimension[]).map((d) => [d, Math.min(PESOS[d], senales.filter((x) => x.dimension === d).reduce((n, x) => n + x.puntos, 0))])) as Record<Dimension, number>;
+  const sinDatos = (Object.keys(PESOS) as Dimension[]).filter((d) => dimensiones[d] === 0);
+  const sitios = new Set(senales.filter((x) => x.dimension === 'demanda' || x.dimension === 'tendencia').flatMap((x) => (x.urls ?? []).map(dominio))).size;
+  const confianza: Confianza = ficha && sitios >= 4 && sinDatos.length === 0 ? 'alta' : ficha && sitios >= 2 && dimensiones.demanda > 0 ? 'media' : 'baja';
+  return { total: Object.values(dimensiones).reduce((n, x) => n + x, 0), dimensiones, confianza, senales, sinDatos };
+}
+
+export type Decision = 'seleccionado' | 'observacion' | 'seguimiento' | 'descartado';
+/** Sin evidencia de demanda o con confianza baja nadie es prioritario, aunque sume puntos. */
+export function decidir(p: Puntuacion, umbral: number): Decision {
+  if (p.total >= umbral && p.confianza !== 'baja' && p.dimensiones.demanda > 0) return 'seleccionado';
+  if (p.total >= 65) return 'observacion';
+  if (p.total >= 50) return 'seguimiento';
+  return 'descartado';
+}

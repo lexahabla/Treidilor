@@ -7,6 +7,8 @@
  */
 export const prerender = false;
 
+import PanelMotorComercial from '../../../components/admin/abastecimiento/PanelMotorComercial.astro';
+import { vistaMotor } from '../../../lib/comercio/motor';
 import PanelDescubrimiento from '../../../components/admin/abastecimiento/PanelDescubrimiento.astro';
 import { vistaDescubrimiento } from '../../../lib/abastecimiento/descubrimiento';
 import Layout from '../../../layouts/Layout.astro';
@@ -37,6 +39,9 @@ try { automatizacion = vistaAutomatizacion(); } catch (error) { errorAutomatizac
 let descubrimiento: ReturnType<typeof vistaDescubrimiento> | null = null;
 let errorDescubrimiento = '';
 try { descubrimiento = vistaDescubrimiento(); } catch (error) { errorDescubrimiento = String((error as Error)?.message ?? error); }
+let motor: ReturnType<typeof vistaMotor> | null = null;
+let errorMotor = '';
+try { motor = vistaMotor(); } catch (error) { errorMotor = String((error as Error)?.message ?? error); }
 ---
 
 <Layout
@@ -55,6 +60,8 @@ try { descubrimiento = vistaDescubrimiento(); } catch (error) { errorDescubrimie
     />
 
     <AdminNav context="catalogo" active="abastecimiento" user={sessionUser} />
+
+    <PanelMotorComercial vista={motor} error={errorMotor} />
 
     <PanelDescubrimiento vista={descubrimiento} error={errorDescubrimiento} />
 

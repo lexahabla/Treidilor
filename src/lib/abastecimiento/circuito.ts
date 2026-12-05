@@ -31,7 +31,7 @@ import { readProductsFromFile } from '../productStore';
 import { isBuildCatalogJobRunning } from '../buildCatalog/job';
 import { isPipelineJobRunning } from '../pipeline/job';
 import { claveLoteDia, ejecutarLote, type Contexto, type PlanLote } from './lotes';
-import { autoimportacionGlobalActiva, cargarPolitica } from './politica';
+import { autoimportacionGlobalActiva, cargarPolitica, interruptorComercialActivo } from './politica';
 import { leerLote, revertirLote } from './registroLotes';
 import { actualizarEstado, consumoApiDelDia, detener, leerEstado, type EjecucionCircuito, type RegistroIntegridad } from './estado';
 import { verificarIntegridad, originalesIntactos, type ComprobacionExtra, type ResultadoIntegridad } from './integridad';
@@ -74,12 +74,12 @@ function politicaDe(ctx: { politica?: Politica }): { politica: Politica; errores
 }
 
 /** Condiciones para ejecutar el circuito HOY (sin escribir nada). */
-export function condicionesCircuito(ahora = new Date(), ctx: { politica?: Politica } = {}): Condiciones {
+export function condicionesCircuito(ahora = new Date(), ctx: { politica?: Politica; comercial?: boolean } = {}): Condiciones {
   const dia = ahora.toISOString().slice(0, 10);
   const clave = claveLoteDia(ahora);
   const motivos: string[] = [];
   const { politica, errores, existe } = politicaDe(ctx);
-  if (!autoimportacionGlobalActiva()) motivos.push('interruptor_global_apagado:CATALOG_AUTOIMPORT_ENABLED');
+  if (!(ctx.comercial ? interruptorComercialActivo() : autoimportacionGlobalActiva())) motivos.push('interruptor_global_apagado:CATALOG_AUTOIMPORT_ENABLED');
   if (!existe) motivos.push('politica_inexistente');
   if (errores.length) motivos.push('politica_con_errores');
   if (!politica.autoimportacion) motivos.push('autoimportacion_desactivada_en_politica');

@@ -186,7 +186,21 @@ export interface PoliticaTaxonomia {
   minimoVendedores: number;
 }
 
+export interface PoliticaComercio {
+  /** off: no hace nada. dry: investiga, puntúa y simula. auto: además publica. */
+  modo: 'off' | 'dry' | 'auto';
+  /** Puntuación mínima para publicar. El archivo sólo puede SUBIRLA. */
+  umbralSeleccion: number;
+  maxPorEjecucion: number;
+  maxDiarias: number;
+  horaUTC: number;
+  consultasInvestigacion: number;
+  consultasCompetencia: number;
+  fichasPorCiclo: number;
+}
+
 export interface Politica {
+  comercio: PoliticaComercio;
   version: 1;
   /** Interruptor de la política: autoimportar (además del interruptor global de entorno). */
   autoimportacion: boolean;

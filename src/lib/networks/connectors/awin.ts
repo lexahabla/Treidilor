@@ -384,6 +384,13 @@ async function loadFeedRows(
   return rows;
 }
 
+/** Filas CRUDAS del feed directo configurado (motor comercial: necesita las columnas tal como las declara el feed). */
+export async function filasDelFeedConfigurado(): Promise<Array<Record<string, string>>> {
+  const creds = resolveCreds();
+  if (!creds?.feedUrl) throw new ConnectorError('awin', 'No hay un feed directo de Awin configurado (AWIN_FEED_URL).');
+  return loadFeedRows({ id: 'direct-feed', title: 'Feed directo (Create-a-Feed)', url: creds.feedUrl, active: true, claveIncluida: true });
+}
+
 /* ---------------- Mapeo de filas al contrato canónico ---------------- */
 
 const FEED_ALIASES = {
@@ -391,7 +398,7 @@ const FEED_ALIASES = {
   title: ['product_name', 'producttitle', 'title', 'merchant_product_name', 'name'],
   description: ['description', 'product_description', 'merchant_product_description', 'short_description'],
   affiliateUrl: ['aw_deep_link', 'deep_link', 'awin_deep_link', 'deeplink', 'affiliate_url', 'tracking_link', 'click_url'],
-  directUrl: ['product_url', 'merchant_url', 'aw_product_url', 'url', 'link', 'product_link'],
+  directUrl: ['merchant_deep_link', 'product_url', 'merchant_url', 'aw_product_url', 'url', 'link', 'product_link'],
   price: ['search_price', 'price', 'sale_price', 'current_price', 'price_incl_tax', 'price_eur', 'price_gbp'],
   originalPrice: ['rrp', 'high_price', 'high_street_price', 'original_price', 'list_price', 'old_price', 'was_price'],
   discount: ['discount_percentage', 'discount', 'saving', 'discount_amount', 'promo_discount', 'savings_percent'],
@@ -581,6 +588,8 @@ function mapFeedRow(row: FeedRow, feed: AwinFeed, syncedAt: string, mercado: str
     currency,
     discountPercentage,
     inStock: parseStock(pick(row, ...FEED_ALIASES.stock)),
+    // Sin columna de existencias la disponibilidad es desconocida: nunca «en stock» por omisión.
+    availability: !pick(row, ...FEED_ALIASES.stock) ? 'unknown' : parseStock(pick(row, ...FEED_ALIASES.stock)) ? 'in_stock' : 'out_of_stock',
     commissionRate,
     estimatedCommission,
     epc: toNumber(pick(row, ...FEED_ALIASES.epc)),
