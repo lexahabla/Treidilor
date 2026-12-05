@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dataFile } from '../paths';
 import { escribirJson, leerJson } from './almacen';
+import { hayRelevo } from './relevo';
 
 export type TipoTrabajo = 'descubrimiento' | 'circuito' | 'motor';
 export interface Trabajo { id: string; tipo: TipoTrabajo; clave: string; pid: number; empezadoEn: string; latidoEn: string }
@@ -26,7 +27,8 @@ export const LATIDO_CADUCA_MS = 3 * 60_000;
 
 const carpeta = () => dataFile(CARPETA);
 
-export function iniciarTrabajo(tipo: TipoTrabajo, clave: string): { id: string; terminar: () => void } {
+/** null = hay un despliegue relevando el contenedor: el ciclo no empieza (lo reintenta el programador). */
+export function iniciarTrabajo(tipo: TipoTrabajo, clave: string): { id: string; terminar: () => void } | null {
   const trabajo: Trabajo = { id: randomUUID(), tipo, clave, pid: process.pid, empezadoEn: new Date().toISOString(), latidoEn: new Date().toISOString() };
   const ruta = path.join(carpeta(), `${trabajo.id}.json`);
   const escribir = () => {
@@ -34,6 +36,7 @@ export function iniciarTrabajo(tipo: TipoTrabajo, clave: string): { id: string; 
     catch (error) { console.error('[Actividad] No se pudo registrar el latido:', (error as Error).message); }
   };
   escribir();
+  if (hayRelevo()) { try { fs.rmSync(ruta, { force: true }); } catch { /* ya no está */ } return null; }
   const reloj = setInterval(() => { trabajo.latidoEn = new Date().toISOString(); escribir(); }, LATIDO_MS);
   reloj.unref?.();
   return { id: trabajo.id, terminar: () => { clearInterval(reloj); try { fs.rmSync(ruta, { force: true }); } catch { /* ya no está */ } } };

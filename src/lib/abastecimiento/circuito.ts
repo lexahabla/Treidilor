@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dataFile } from '../paths';
 import { iniciarTrabajo, LATIDO_CADUCA_MS, LATIDO_MS } from './actividad';
+import { hayRelevo } from './relevo';
 import { readProductsFromFile } from '../productStore';
 import { isBuildCatalogJobRunning } from '../buildCatalog/job';
 import { isPipelineJobRunning } from '../pipeline/job';
@@ -95,6 +96,7 @@ export function condicionesCircuito(ahora = new Date(), ctx: { politica?: Politi
   if (leerLote(clave)) motivos.push('lote_del_dia_ya_existe');
   if (isBuildCatalogJobRunning() || isPipelineJobRunning()) motivos.push('otro_proceso_de_catalogo_en_marcha');
   if (enCurso) motivos.push('circuito_en_curso');
+  if (hayRelevo(ahora)) motivos.push('despliegue_en_curso');
   return { puede: motivos.length === 0, motivos, dia, clave, politicaExiste: existe };
 }
 
@@ -164,6 +166,7 @@ export async function ejecutarCircuito(ctx: ContextoCircuito = {}): Promise<Resu
   }
   if (!tomarCerrojo()) return { ejecutado: false, resultado: 'en_curso', mensaje: 'Ya hay un circuito en curso.', condiciones };
   const trabajo = iniciarTrabajo('circuito', condiciones.clave);
+  if (!trabajo) { soltarCerrojo(); return { ejecutado: false, resultado: 'en_curso', mensaje: 'Hay un despliegue en curso: el circuito no empieza.', condiciones }; }
   try {
     const cargada = politicaDe(ctx);
     const antes = readProductsFromFile();

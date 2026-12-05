@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import fs from 'node:fs';
 import path from 'node:path';
 import { trabajos } from '../../lib/abastecimiento/actividad';
+import { hayRelevo, relevoDelProceso } from '../../lib/abastecimiento/relevo';
 import { DATA_DIR } from '../../lib/paths';
 
 export const prerender = false;
@@ -34,12 +35,13 @@ function buildInfo(): BuildInfo {
 const startedAt = new Date().toISOString();
 
 /** ¿Hay un ciclo automático vivo? Lo consulta `scripts/esperar-ciclo.mjs` antes de desplegar. */
-function actividad(): { activa: boolean; trabajos: string[]; desde: string | null } {
+function actividad(): { activa: boolean; trabajos: string[]; desde: string | null; despliegueEnCurso: boolean } {
   try {
     const { vivos } = trabajos();
-    return { activa: vivos.length > 0, trabajos: [...new Set(vivos.map((t) => t.tipo))], desde: vivos.map((t) => t.empezadoEn).sort()[0] ?? null };
+    return { activa: vivos.length > 0, trabajos: [...new Set(vivos.map((t) => t.tipo))], desde: vivos.map((t) => t.empezadoEn).sort()[0] ?? null, despliegueEnCurso: hayRelevo() };
   } catch {
-    return { activa: false, trabajos: [], desde: null };
+    // Si no se puede saber, se dice que hay actividad: nadie despliega a ciegas.
+    return { activa: true, trabajos: ['desconocido'], desde: null, despliegueEnCurso: false };
   }
 }
 
@@ -48,6 +50,11 @@ function actividad(): { activa: boolean; trabajos: string[]; desde: string | nul
  * No requiere autenticación: sólo reporta estado básico del proceso.
  */
 export const GET: APIRoute = () => {
+  // Contenedor recién arrancado con un ciclo vivo en el antiguo: no está sano todavía, así que no hay relevo.
+  const relevo = relevoDelProceso();
+  if (relevo && !relevo.listo()) {
+    return new Response(JSON.stringify({ status: 'relevo', service: 'tradylor-web', sourceHash: buildInfo().sourceHash, esperando: relevo.esperando() }), { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
   let dataDirExists = false;
   try {
     dataDirExists = fs.existsSync(DATA_DIR);

@@ -20,6 +20,7 @@ import { recordVisit as recordAlertVisit, startPriceAlertCenterScheduler } from 
 import { startPriceAlertScheduler } from './lib/priceAlerts';
 import { startOfferRefreshScheduler } from './lib/offerRefresh';
 import { startAbastecimientoScheduler } from './lib/abastecimiento/programador';
+import { relevoDelProceso } from './lib/abastecimiento/relevo';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { cargarRedirecciones, destinoRedireccion } from './lib/taxonomia/redirecciones';
@@ -42,6 +43,8 @@ startOfferRefreshScheduler();
 startPriceAlertCenterScheduler();
 // Abastecimiento automático diario: APAGADO por defecto. Sin CATALOG_AUTOIMPORT_ENABLED=true no crea ningún temporizador; con él,
 // sólo ejecuta si además la política (abastecimiento-politica.json) activa autoimportación y autopublicación y no hay parada.
+// Relevo del contenedor (antes de programar ciclos): ningún ciclo empieza mientras dura un despliegue.
+relevoDelProceso();
 startAbastecimientoScheduler();
 // Fuentes adicionales de actualización (AliExpress/eBay por id): sólo si OFFER_REFRESH_EXTRA_SOURCES las activa; sin ella no hace nada.
 void ensureExtraAdapters();

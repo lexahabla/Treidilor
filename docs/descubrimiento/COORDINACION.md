@@ -6,6 +6,13 @@ No hay ventanas horarias. Se desarrolla, se prueba y se hace commit en cualquier
 node scripts/esperar-ciclo.mjs && git push origin <sha>:refs/heads/main
 ```
 
+## Garantía en el servidor (todas las vías de despliegue)
+El servicio despliega en `start-first`. El contenedor nuevo escribe un bloqueo en `abastecimiento-relevo/`, y mientras haya un ciclo vivo responde 503 a `/api/health`: Swarm no retira el antiguo. Con el bloqueo puesto no empieza ningún ciclo. Un bloqueo o un ciclo sin latido durante 1 minuto se da por abandonado; tras declararse listo, el bloqueo dura 2 minutos más. Vale para push, merge en GitHub, botón de EasyPanel y `docker service update`.
+
+No cubre: pasar el servicio a `stop-first` (quitar «zero downtime» en EasyPanel), `docker kill`, un reinicio del VPS o desplegar una versión anterior a este mecanismo. En esos casos actúa la recuperación.
+
+Además, el hook `pre-push` local exige `scripts/esperar-ciclo.mjs` antes de subir a `main`.
+
 ## Cómo se sabe que hay un ciclo
 Cada ciclo (descubrimiento, circuito, motor comercial) escribe `abastecimiento-actividad/<id>.json` en la carpeta de datos y renueva su latido cada 15 s. `/api/health` publica `automatizacion: { activa, trabajos, desde }`.
 

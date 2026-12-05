@@ -16,6 +16,7 @@
  * ==============================================================================
  */
 import { hayTrabajoVivo, iniciarTrabajo, recogerCortados } from '../abastecimiento/actividad';
+import { hayRelevo } from '../abastecimiento/relevo';
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
 import { construirCandidatos, registroDeImportacion, resumirCandidatos } from '../abastecimiento/candidatos';
 import { ejecutarCircuito, soltarCerrojo, tomarCerrojo } from '../abastecimiento/circuito';
@@ -128,6 +129,7 @@ export function condicionesMotor(ctx: ContextoMotor = {}): { puede: boolean; mot
   else if (l.estado.parada.activa) motivos.push('parada_automatica_activa');
   // En este proceso o en otro contenedor que comparta los datos (también durante la publicación, ya sin cerrojo).
   if (enCurso || hayTrabajoVivo('motor')) motivos.push('ciclo_en_curso');
+  if (hayRelevo()) motivos.push('despliegue_en_curso');
   return { puede: motivos.length === 0, motivos, modo: cargada.politica.comercio.modo };
 }
 
@@ -365,6 +367,7 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
   const ej: Ejecucion = { clave: claveCiclo(ahora), empezada: ahora.toISOString(), terminada: null, modo, actor: ctx.actor ?? 'programador', metricas: metricasVacias(), publicacion: null, errores: [] };
   const parado = () => leerEstado().estado.parada.activa;
   const trabajo = iniciarTrabajo('motor', ej.clave);
+  if (!trabajo) { soltarCerrojo(); enCurso = false; return { ejecutado: false, mensaje: 'Hay un despliegue en curso: el ciclo no empieza.', motivos: ['despliegue_en_curso'] }; }
   const fallo = (m: string) => { if (ej.errores.length < 40) ej.errores.push(m.slice(0, 200)); };
   try {
     recuperarInterrupciones(ahora);

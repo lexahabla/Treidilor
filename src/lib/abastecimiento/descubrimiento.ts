@@ -32,6 +32,7 @@ import type { UnifiedSearchParams } from '../networks/types';
 import { escribirJson, leerJson } from './almacen';
 import { indiceCatalogo, registroDeImportacion } from './candidatos';
 import { iniciarTrabajo } from './actividad';
+import { hayRelevo } from './relevo';
 import { circuitoEnCurso, soltarCerrojo, tomarCerrojo } from './circuito';
 import { consumoApiDelDia, leerEstado, registrarConsumoApi } from './estado';
 import { calcularCandidatos, guardarCandidatos, leerCandidatosGuardados } from './lotes';
@@ -99,6 +100,7 @@ export function condicionesDescubrimiento(ahora = new Date(), ctx: ContextoDescu
   if (ronda?.clave === clave && ronda.terminada) motivos.push('ronda_del_dia_terminada');
   if (isBuildCatalogJobRunning() || isPipelineJobRunning()) motivos.push('otro_proceso_de_catalogo_en_marcha');
   if (circuitoEnCurso()) motivos.push('circuito_en_curso');
+  if (hayRelevo(ahora)) motivos.push('despliegue_en_curso');
   return { puede: motivos.length === 0, motivos, clave, dia: ahora.toISOString().slice(0, 10), politica };
 }
 
@@ -201,6 +203,7 @@ export async function ejecutarRonda(ctx: ContextoDescubrimiento = {}): Promise<R
   if (!cond.puede) return { ejecutada: false, mensaje: `No se ejecuta: ${cond.motivos.join(', ')}.`, motivos: cond.motivos };
   if (!tomarCerrojo()) return { ejecutada: false, mensaje: 'Hay otro trabajo de abastecimiento en curso.', motivos: ['circuito_en_curso'] };
   const trabajo = iniciarTrabajo('descubrimiento', cond.clave);
+  if (!trabajo) { soltarCerrojo(); return { ejecutada: false, mensaje: 'Hay un despliegue en curso: la ronda no empieza.', motivos: ['despliegue_en_curso'] }; }
   try {
     const politica = cond.politica;
     const d = politica.descubrimiento;

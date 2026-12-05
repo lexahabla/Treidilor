@@ -17,9 +17,10 @@ for (;;) {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const a = (await r.json()).automatizacion;
     fallos = 0;
-    if (!a) { console.log('La versión desplegada todavía no informa de los ciclos: no se puede comprobar. Se permite desplegar.'); process.exit(0); }
-    if (!a.activa) { console.log('Sin ciclos en marcha: se puede desplegar.'); process.exit(0); }
-    console.log(`Ciclo en marcha (${a.trabajos.join(', ')} desde ${a.desde}): esperando…`);
+    if (!a) throw new Error('la versión desplegada no informa de los ciclos');
+    // El bloqueo de un relevo recién terminado dura unos minutos: sólo importa mientras haya ciclos o despliegue.
+    if (!a.activa && !a.despliegueEnCurso) { console.log('Sin ciclos ni despliegue en marcha: se puede desplegar.'); process.exit(0); }
+    console.log(a.activa ? `Ciclo en marcha (${a.trabajos.join(', ')} desde ${a.desde}): esperando…` : 'Hay otro despliegue relevando el contenedor: esperando…');
   } catch (error) {
     fallos += 1;
     console.error(`No se pudo consultar ${url}: ${error.message}`);
