@@ -25,6 +25,7 @@
  * catálogo público, products.json).
  * ==============================================================================
  */
+import { anuncianteExcluido } from '../comercio/anunciantes';
 import type { CanonicalAffiliateProduct } from '../networks/types';
 import type { Product } from '../productStore';
 import { normalizeSourceId, parseEbayItemId } from '../offerIdentity';
@@ -223,6 +224,7 @@ export function construirCandidato(p: Any, opts: OpcionesCandidatos, ctx: { cata
 
   // 1. Muestras/estimados: nunca.
   if (p.estimated === true || /(^|[-_:])(demo|sample|muestra|mock)([-_:]|$)/i.test(String(p.externalId ?? ''))) descartar('producto_demo_o_estimado');
+  if (anuncianteExcluido(String(p.merchantName ?? ''))) descartar('anunciante_excluido');
   // 2. Identificador.
   if (!red) descartar('sin_red');
   if (!sourceId) descartar('sin_identificador');

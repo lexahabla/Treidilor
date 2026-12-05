@@ -137,6 +137,8 @@ export function getCatalogProducts(): Product[] {
     if (!probe) continue;
     // Respetar tombstones: un producto borrado desde el admin no debe reaparecer.
     if (deletedIds.has(probe.id)) continue;
+    // Retirada reversible del escaparate (reverificación comercial): la ficha se conserva, pero no se sirve.
+    if ((entry as { retirado?: unknown }).retirado) { liveIds.add(probe.id); continue; }
     // Auditoría "Test & Proof": los productos rechazados SÍ se publican en la
     // web pública (el propietario lo pidió para poder ver todos sus productos
     // asignados a categorías). El filtro de rechazo queda desactivado.
@@ -234,7 +236,7 @@ export function findCatalogProduct(key?: string | null): Product | undefined {
       const pslug = String(p.slug ?? '').toLowerCase();
       return pslug === needle || pid === needle || pslug === decodedNeedle || pid === decodedNeedle;
     });
-    if (rawMatch) {
+    if (rawMatch && !rawMatch.retirado) {
       const probe = validateSingleProduct(rawMatch);
       return (probe ?? rawMatch) as Product;
     }

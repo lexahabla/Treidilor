@@ -55,6 +55,19 @@ const m = v?.ultima?.metricas;
       <p>Rendimiento de lo publicado por el motor: {v.rendimiento.publicadosPorElMotor} fichas · {v.rendimiento.visitas} visitas · {v.rendimiento.salidas} clics a la tienda. Los clics no son ventas.</p>
       {v.ultima && v.ultima.errores.length > 0 && <p class="mc-ayuda">Errores del último ciclo: {v.ultima.errores.slice(0, 8).join(' · ')}</p>}
 
+      <h3 class="mc-titulo">Portada autónoma</h3>
+      <p>{v.portada.mensaje} {v.configuracion.portada ? 'Publicación automática activada.' : 'Publicación automática apagada.'}</p>
+      {v.portada.versionPrevia && <p><button type="button" class="btn-secondary btn-sm" data-mc="restaurar_portada">Recuperar la portada anterior (versión {v.portada.versionPrevia})</button></p>}
+
+      <h3 class="mc-titulo">Reverificación y borradores</h3>
+      <p>{v.vigilados.length} ficha(s) vigiladas · {v.vigilados.filter((x) => x.retirado).length} retiradas del escaparate · {v.borradores.total} borradores ({Object.entries(v.borradores.porRed).map(([k, n]) => `${k}: ${n}`).join(' · ') || '—'}).</p>
+      {v.vigilados.some((x) => x.retirado) && <ul class="mc-lista">{v.vigilados.filter((x) => x.retirado).map((x) => <li>{x.productId}: {x.retirado!.motivo}</li>)}</ul>}
+
+      <h3 class="mc-titulo">Fuentes comerciales</h3>
+      <ul class="mc-lista">{v.fuentes.fuentes.map((f) => <li><details><summary><strong>{f.nombre}</strong> · {f.estado.replace(/_/g, ' ')}</summary><p>{f.tipo} · {f.autenticacion} · mercados {f.mercados} · {f.monedas} · comisión {f.comision}. Datos: {f.calidad}. Costes: {f.costes}. Condiciones: {f.condiciones}. {f.incidencia} {f.comprobadaEn ? `Comprobada ${formatoFecha(f.comprobadaEn)}.` : ''} <a href={enlaceSeguro(f.documentacion)} target="_blank" rel="noopener nofollow">Documentación</a></p></details></li>)}</ul>
+      <p>Fuentes descubiertas sin activar: {v.fuentes.descubiertas.length}. {v.fuentes.descubiertas.slice(0, 8).map((d) => <a href={enlaceSeguro(d.url)} target="_blank" rel="noopener nofollow">{d.dominio} </a>)}</p>
+      <p class="mc-ayuda">Excluidos: {v.fuentes.excluidos.map((e) => `${e.nombre} (${e.motivo})`).join(', ')}.</p>
+
       <h3 class="mc-titulo">Productos por puntuación</h3>
       {v.productos.length === 0 ? <p class="ab-vacio">Nada todavía.</p> : (
         <ul class="mc-lista">{v.productos.map((r) => (

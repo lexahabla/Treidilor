@@ -90,7 +90,7 @@ export const DESCUBRIMIENTO_POR_DEFECTO: PoliticaDescubrimiento = {
 
 export const TAXONOMIA_POR_DEFECTO: PoliticaTaxonomia = { crearCategorias: false, minimoCandidatos: 3, minimoVendedores: 2 };
 
-export const COMERCIO_POR_DEFECTO: PoliticaComercio = { modo: 'off', umbralSeleccion: 80, maxPorEjecucion: 5, maxDiarias: 20, horaUTC: 4, consultasInvestigacion: 4, consultasTipo: 6, consultasCompetencia: 4, fichasPorCiclo: 15 };
+export const COMERCIO_POR_DEFECTO: PoliticaComercio = { modo: 'off', umbralSeleccion: 80, maxPorEjecucion: 5, maxDiarias: 20, horaUTC: 4, consultasInvestigacion: 4, consultasTipo: 5, consultasCompetencia: 4, portada: false, fichasPorCiclo: 15 };
 
 function leerComercio(raw: unknown, errores: string[]): PoliticaComercio {
   const c = { ...COMERCIO_POR_DEFECTO };
@@ -98,6 +98,7 @@ function leerComercio(raw: unknown, errores: string[]): PoliticaComercio {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errores.push('comercio: no es un objeto'); return c; }
   const r = raw as Record<string, unknown>;
   if (r.modo !== undefined) { if (r.modo === 'off' || r.modo === 'dry' || r.modo === 'auto') c.modo = r.modo; else errores.push('comercio.modo: off, dry o auto'); }
+  if (r.portada !== undefined) { if (typeof r.portada === 'boolean') c.portada = r.portada; else errores.push('comercio.portada: true/false'); }
   const rangos = { umbralSeleccion: [80, 100], maxPorEjecucion: [0, 5], maxDiarias: [0, 20], horaUTC: [0, 23], consultasInvestigacion: [0, 12], consultasCompetencia: [0, 8], consultasTipo: [0, 8], fichasPorCiclo: [0, 30] } as const;
   for (const [k, [min, max]] of Object.entries(rangos) as Array<[keyof typeof rangos, readonly [number, number]]>) {
     const v = r[k];

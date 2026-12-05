@@ -448,6 +448,8 @@ async function queryCanonicalProducts(
     .filter((item): item is CanonicalAffiliateProduct => item !== null);
 }
 
+export interface DetalleAliExpress { price: number; currency: string; skuId: string; hostAfiliado: string }
+
 export class AliExpressConnector implements NetworkConnector {
   readonly networkId = 'aliexpress';
 
@@ -496,6 +498,21 @@ export class AliExpressConnector implements NetworkConnector {
     const price = num(item.target_sale_price) ?? num(item.sale_price);
     const originalPrice = num(item.target_original_price) ?? num(item.original_price);
     return { price, originalPrice, currency: 'EUR', title: text((item as { product_title?: unknown }).product_title) || undefined };
+  }
+
+  /** Precio vigente, SKU cotizado y enlace de afiliado de hasta 50 anuncios (una petición, `productdetail.get`). No informa de existencias. */
+  async getProductDetails(ids: string[]): Promise<Map<string, DetalleAliExpress>> {
+    const creds = resolveCreds();
+    if (!creds?.appKey || !creds?.appSecret) throw new ConnectorError(this.networkId, 'Faltan ALIEXPRESS_APP_KEY o ALIEXPRESS_APP_SECRET.');
+    const method = 'aliexpress.affiliate.productdetail.get';
+    const result = responseNode(await callApi(method, creds, { product_ids: ids.slice(0, 50).join(','), target_currency: 'EUR', target_language: 'ES', country: 'ES' }), method);
+    const bucket = result.products as { product?: AliProduct[] } | AliProduct[] | undefined;
+    const list = (Array.isArray(bucket) ? bucket : bucket?.product ?? []) as Array<AliProduct & { sku_id?: unknown; target_sale_price_currency?: string }>;
+    return new Map(list.map((i) => {
+      let host = ''; try { host = new URL(text(i.promotion_link)).host; } catch { /* sin enlace */ }
+      // sku_id supera la precisión entera de JavaScript: se redondea siempre igual, así que sirve para detectar cambios de variante.
+      return [String(i.product_id), { price: num(i.target_sale_price) ?? 0, currency: text(i.target_sale_price_currency) || 'EUR', skuId: text(i.sku_id), hostAfiliado: host }];
+    }));
   }
 
   async search(params: UnifiedSearchParams): Promise<UnifiedProduct[]> {

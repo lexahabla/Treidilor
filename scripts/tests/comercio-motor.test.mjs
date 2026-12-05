@@ -169,11 +169,19 @@ test('límites: la diversidad por comercio y el tope por ejecución se respetan'
 
 test('revalidación: precio nuevo y falta de existencias se reflejan en lo publicado', async () => {
   reset('auto'); await ciclo();
-  FICHA = { precio: '26.10', estado: 'OutOfStock' };
-  const r = await ciclo({ ahora: new Date(AHORA.getTime() + 60_000) });
+  FICHA = { precio: '26.10' };
+  let r = await ciclo({ ahora: new Date(AHORA.getTime() + 60_000) });
   assert.equal(r.ejecucion.metricas.actualizados, 1, r.ejecucion.errores.join());
   assert.equal(productos()[0].price, 26.1);
-  assert.equal(productos()[0].availability, 'out_of_stock');
+  FICHA = { estado: 'OutOfStock' };
+  r = await ciclo({ ahora: new Date(AHORA.getTime() + 120_000) });
+  assert.equal(r.ejecucion.metricas.retirados, 1);
+  assert.equal(productos().length, 1, 'no se borra');
+  assert.equal(productos()[0].retirado.motivo, 'sin_existencias');
+  FICHA = { precio: '26.10' };
+  r = await ciclo({ ahora: new Date(AHORA.getTime() + 180_000) });
+  assert.equal(r.ejecucion.metricas.repuestos, 1);
+  assert.equal(productos()[0].retirado, undefined);
 });
 
 test('programador: una ejecución al día a partir de la hora', async () => {

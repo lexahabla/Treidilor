@@ -64,7 +64,8 @@ export function fusionarEnCatalogoAfiliados(productos: any[], opciones: Opciones
     const k = claveCache(p);
     if (!recibidos.has(k)) { if (mapa.has(k)) actualizados += 1; else nuevos += 1; }
     recibidos.add(k);
-    mapa.set(k, p);
+    const anterior = mapa.get(k);
+    mapa.set(k, anterior?.verificacion && !p.verificacion && anterior.price === p.price && anterior.currency === p.currency ? { ...p, verificacion: anterior.verificacion } : p);
   }
   let lista = stampFirstSeen([...mapa.values()], existentes, previo?.syncedAt, ahora);
   const antes = lista.length;

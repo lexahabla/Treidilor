@@ -17,6 +17,7 @@ import { ARCHIVO_POLITICA, escribirJson, leerJson } from '../../../../lib/abaste
 import { detener, reanudar } from '../../../../lib/abastecimiento/estado';
 import { validarPolitica } from '../../../../lib/abastecimiento/politica';
 import { cicloEnCurso, ejecutarCiclo, vistaMotor } from '../../../../lib/comercio/motor';
+import { restaurarPortada } from '../../../../lib/comercio/portada';
 
 export const prerender = false;
 
@@ -65,6 +66,10 @@ export const POST: APIRoute = async ({ request }) => {
     }
     if (body?.accion === 'reanudar') {
       const r = reanudar(actor, 'reanudado desde el motor comercial');
+      return json({ success: r.ok, message: r.mensaje }, r.ok ? 200 : 409);
+    }
+    if (body?.accion === 'restaurar_portada') {
+      const r = restaurarPortada(actor);
       return json({ success: r.ok, message: r.mensaje }, r.ok ? 200 : 409);
     }
     if (body?.accion === 'simular') {

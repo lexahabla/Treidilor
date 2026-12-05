@@ -49,6 +49,12 @@ export const ANUNCIANTES: Anunciante[] = [
   },
 ];
 
+/** Anunciantes que no se usan por decisión comercial. */
+export const EXCLUIDOS: Array<{ nombre: string; patron: RegExp; motivo: string; en: string }> = [
+  { nombre: 'Revolution Soft', patron: /revolution\s*soft/i, motivo: 'licencias de software con riesgo de reventa no autorizada', en: '2026-12-05' },
+];
+export const anuncianteExcluido = (nombre: string): boolean => EXCLUIDOS.some((e) => e.patron.test(String(nombre ?? '')));
+
 export const anunciantePorId = (id: string): Anunciante | undefined => ANUNCIANTES.find((a) => a.id === String(id).trim());
 
 export function raizDeCategoria(a: Anunciante, ruta: string): string | null {

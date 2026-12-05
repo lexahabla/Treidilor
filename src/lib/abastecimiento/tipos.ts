@@ -198,6 +198,8 @@ export interface PoliticaComercio {
   consultasCompetencia: number;
   /** Consultas de demanda por tipo de producto en cada ciclo. */
   consultasTipo: number;
+  /** El motor puede publicar la portada (sólo en modo auto). */
+  portada: boolean;
   fichasPorCiclo: number;
 }
 

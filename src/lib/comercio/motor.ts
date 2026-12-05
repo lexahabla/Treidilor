@@ -16,16 +16,22 @@
  * ==============================================================================
  */
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
-import { construirCandidatos, resumirCandidatos } from '../abastecimiento/candidatos';
+import { construirCandidatos, registroDeImportacion, resumirCandidatos } from '../abastecimiento/candidatos';
 import { ejecutarCircuito, soltarCerrojo, tomarCerrojo } from '../abastecimiento/circuito';
 import { consumoApiDelDia, leerEstado, registrarConsumoApi } from '../abastecimiento/estado';
-import { ejecutarLote, type Contexto } from '../abastecimiento/lotes';
+import { calcularCandidatos, ejecutarLote, type Contexto } from '../abastecimiento/lotes';
+import { processChunk } from '../jsonImport/service';
+import type { DetalleAliExpress } from '../networks/connectors/aliexpress';
+import { asinsDeInvestigacion, buscarAmazon, registroDeAsin } from './amazon';
+import { descubrirFuentes, listaDeFuentes, observar } from './fuentes';
+import { actualizarPortada, leerEstadoPortada } from './portada';
+import { leerVigilados, reverificar, vigilar } from './reverificacion';
 import { cargarPolitica, evaluarCandidato, interruptorComercialActivo, motivosPublicacion, titulosCasiIdenticos } from '../abastecimiento/politica';
 import type { Candidato, Politica } from '../abastecimiento/tipos';
 import { getProductAnalytics } from '../analytics';
 import { loadDeletedSnapshot } from '../deletedIdentity';
 import { filasDelFeedConfigurado } from '../networks/connectors/awin';
-import { readProductsFromFile, upsertProduct } from '../productStore';
+import { readProductsFromFile } from '../productStore';
 import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
 import { getCategories } from '../categories';
 import { clasificarProducto } from '../taxonomia/clasificar';
@@ -36,6 +42,8 @@ import { decidir, puntuar, type Puntuacion } from './puntuacion';
 
 export const ARCHIVO_PRODUCTOS = 'comercio-productos.json';
 export const ARCHIVO_ESTADO = 'comercio-estado.json';
+export const ARCHIVO_BORRADORES = 'comercio-borradores.json';
+const MAX_BORRADORES = 600;
 const MAX_REGISTROS = 800;
 const MAX_EJECUCIONES = 60;
 
@@ -72,7 +80,9 @@ export interface Ejecucion {
   terminada: string | null;
   modo: 'dry' | 'auto';
   actor: string;
-  metricas: { consultas: number; filas: number; descubiertos: number; enriquecidos: number; seleccionados: number; observacion: number; descartados: number; borradores: number; listos: number; publicados: number; publicables: number; revalidados: number; actualizados: number };
+  metricas: { consultas: number; filas: number; descubiertos: number; enriquecidos: number; seleccionados: number; observacion: number; descartados: number; borradores: number; listos: number; publicados: number; publicables: number; revalidados: number; actualizados: number; retirados: number; repuestos: number; borradoresImportados: number; asinDetectados: number; fuentesNuevas: number };
+  portada?: string;
+  amazon?: string;
   publicacion: { mensaje: string; seleccion: string[]; excluidos: Record<string, number>; productos: string[] } | null;
   errores: string[];
 }
@@ -100,6 +110,8 @@ export interface ContextoMotor extends OpcionesInvestigacion {
   actor?: string;
   /** Fuerza simulación aunque el modo sea auto. */
   simular?: boolean;
+  detalleAliExpress?: (ids: string[]) => Promise<Map<string, DetalleAliExpress>>;
+  amazon?: typeof buscarAmazon;
 }
 
 export function condicionesMotor(ctx: ContextoMotor = {}): { puede: boolean; motivos: string[]; modo: 'off' | 'dry' | 'auto' } {
@@ -221,6 +233,52 @@ export function rendimientoPorRaiz(): Record<string, { visitas: number; salidas:
   return out;
 }
 
+/* ───────────────────────── Borradores de todas las fuentes ───────────────────────── */
+
+export interface Borrador {
+  clave: string; red: string; titulo: string; precio: number | null; categoria: string | null; faltan: string[];
+  procedencia: Record<string, { fuente: string; fecha: string | null }>;
+  importador?: string; descubiertoEn: string; actualizadoEn: string;
+}
+export const leerBorradores = (): Record<string, Borrador> => leerJson<{ items?: Record<string, Borrador> }>(ARCHIVO_BORRADORES, {}).items ?? {};
+
+/**
+ * Descubiertos admisibles que aún no pueden publicarse → borradores fuera de products.json, con la procedencia de cada dato.
+ * Los ASIN hallados en la investigación entran igual, comprobados contra el importador JSON universal en simulación.
+ */
+export async function importarBorradores(politica: Politica, inv: ReturnType<typeof leerInvestigacion>, extra: Array<Record<string, unknown>>, ahora: Date): Promise<{ borradores: number; asin: number }> {
+  const items = leerBorradores();
+  const poner = (b: Omit<Borrador, 'descubiertoEn' | 'actualizadoEn'>) => { items[b.clave] = { ...b, descubiertoEn: items[b.clave]?.descubiertoEn ?? ahora.toISOString(), actualizadoEn: ahora.toISOString() }; };
+  const { candidatos } = await calcularCandidatos({ ahora });
+  let n = 0;
+  for (const c of candidatos) {
+    if (c.estado === 'publicado') { delete items[c.clave]; continue; }
+    if (!evaluarCandidato(politica, c, ahora).admitido) continue;
+    const origen = { fuente: `${c.red} (${c.origen.archivo})`, fecha: c.origen.sincronizadoEn };
+    poner({ clave: c.clave, red: c.red, titulo: c.titulo, precio: c.precio, categoria: c.clasificacion?.categoriaId ?? null, faltan: motivosPublicacion(politica, c, ahora),
+      procedencia: { titulo: origen, precio: origen, enlaceAfiliado: origen, imagen: origen, categoria: { fuente: 'clasificador de TREIDILOR', fecha: ahora.toISOString() } } });
+    n += 1;
+  }
+  const asins = asinsDeInvestigacion(inv);
+  const registros = [...asins.map((a) => ({ a, r: registroDeAsin(a) as Record<string, unknown>, fuente: `investigación (${a.fuente})`, fecha: a.fecha })),
+    ...extra.map((p) => ({ a: null, r: registroDeImportacion({ red: 'amazon', sourceId: String(p.externalId), titulo: String(p.title), precio: Number(p.price) || null, moneda: String(p.currency), comercio: String(p.merchantName), imagen: String(p.mainImage), enlaceAfiliado: String(p.affiliateUrl), disponible: p.availability === 'in_stock' ? true : null, origen: { archivo: 'creators-api', sincronizadoEn: String(p.syncedAt) } } as never, p as never), fuente: 'Amazon Creators API', fecha: String(p.syncedAt) }))];
+  if (registros.length) {
+    const sim = processChunk({ batchId: `amazon-${ahora.toISOString().slice(0, 10)}-borradores`, records: registros.slice(0, 40).map((x) => x.r), defaults: {}, dryRun: true, indexOffset: 0, onlyNew: true });
+    registros.slice(0, 40).forEach((x, i) => {
+      const id = String(x.r.externalId);
+      const res = sim.results[i];
+      if (res?.outcome === 'unchanged') return;
+      const origen = { fuente: x.fuente, fecha: x.fecha };
+      poner({ clave: `amazon:${id}:ES`, red: 'amazon', titulo: String(x.r.title ?? id), precio: typeof x.r.price === 'number' ? x.r.price : null, categoria: null,
+        faltan: x.a ? ['sin_precio', 'sin_disponibilidad', 'sin_enlace_de_afiliado_verificado'] : ['sin_verificacion_comercial'], importador: `${res?.outcome ?? 'sin_resultado'}${res?.reasons?.length ? `: ${res.reasons.slice(0, 3).join(', ')}` : ''}`,
+        procedencia: { identificador: origen, titulo: origen, url: origen } });
+    });
+  }
+  const orden = Object.values(items).sort((a, b) => b.actualizadoEn.localeCompare(a.actualizadoEn)).slice(0, MAX_BORRADORES);
+  escribirJson(ARCHIVO_BORRADORES, { actualizadoEn: ahora.toISOString(), items: Object.fromEntries(orden.map((b) => [b.clave, b])) });
+  return { borradores: n, asin: asins.length };
+}
+
 /* ───────────────────────── Ciclo ───────────────────────── */
 
 let enCurso = false;
@@ -228,7 +286,7 @@ export const cicloEnCurso = () => enCurso;
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const claveCiclo = (ahora: Date) => `com-${ahora.toISOString().slice(0, 10).replace(/-/g, '')}`;
 
-const metricasVacias = (): Ejecucion['metricas'] => ({ consultas: 0, filas: 0, descubiertos: 0, enriquecidos: 0, seleccionados: 0, observacion: 0, descartados: 0, borradores: 0, listos: 0, publicados: 0, publicables: 0, revalidados: 0, actualizados: 0 });
+const metricasVacias = (): Ejecucion['metricas'] => ({ consultas: 0, filas: 0, descubiertos: 0, enriquecidos: 0, seleccionados: 0, observacion: 0, descartados: 0, borradores: 0, listos: 0, publicados: 0, publicables: 0, revalidados: 0, actualizados: 0, retirados: 0, repuestos: 0, borradoresImportados: 0, asinDetectados: 0, fuentesNuevas: 0 });
 
 function presupuesto(politica: Politica, ahora: Date, peticiones = 1): boolean {
   const c = consumoApiDelDia(leerEstado().estado, ahora.toISOString().slice(0, 10));
@@ -273,7 +331,25 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
       const r = await investigarMercado(inv, cfg.consultasInvestigacion, ctx);
       ej.metricas.consultas += r.consultas; r.errores.forEach((e) => fallo(`investigacion:${e}`));
     } catch (error) { fallo(`investigacion:${(error as Error).message}`); }
+    try { ej.metricas.fuentesNuevas = (await descubrirFuentes(inv, ctx)).nuevas; } catch (error) { fallo(`fuentes:${(error as Error).message}`); }
     guardarInvestigacion(inv);
+    observar('tavily', ej.errores.some((e) => /presupuesto|agotad|limite/.test(e)) ? 'LIMITADA' : ej.errores.some((e) => e.startsWith('investigacion:')) ? 'DEGRADADA' : 'OPERATIVA', ej.errores.filter((e) => e.startsWith('investigacion:'))[0] ?? '', ahora);
+    observar('google_trends', inv.tendencias.error ? 'DEGRADADA' : 'OPERATIVA', inv.tendencias.error ?? '', ahora);
+
+    /* 1b · Amazon por su vía oficial (una búsqueda por ciclo) y borradores de todas las fuentes */
+    let deAmazon: Array<Record<string, unknown>> = [];
+    try {
+      if (presupuesto(politica, ahora)) {
+        const r = await (ctx.amazon ?? buscarAmazon)('más vendidos hogar', { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora });
+        if (r.estado !== 'sin_credenciales') anotar(politica, ahora);
+        deAmazon = r.productos; ej.amazon = r.mensaje;
+        observar('amazon', r.estado === 'ok' ? 'OPERATIVA' : r.estado === 'no_elegible' ? 'LIMITADA' : r.estado === 'sin_credenciales' ? 'PENDIENTE_DE_CONFIGURACION' : 'SIN_SERVICIO', r.mensaje, ahora);
+      }
+    } catch (error) { fallo(`amazon:${(error as Error).message}`); }
+    try {
+      const b = await importarBorradores(politica, inv, deAmazon, ahora);
+      ej.metricas.borradoresImportados = b.borradores; ej.metricas.asinDetectados = b.asin;
+    } catch (error) { fallo(`borradores:${(error as Error).message}`); }
 
     /* 2 · Ofertas (feed). Un fallo del proveedor no detiene el resto del ciclo. */
     const ofertas = new Map<string, Oferta>();
@@ -282,8 +358,9 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
       const filas = await (ctx.filas ?? filasDelFeedConfigurado)();
       anotar(politica, ahora);
       ej.metricas.filas = filas.length;
+      observar('awin', filas.length ? 'OPERATIVA' : 'SIN_PRODUCTOS_UTILES', `${filas.length} fila(s) en el feed`, ahora);
       for (const f of filas) { const o = ofertaDeFila(f); if (o) ofertas.set(`awin:${o.id}:${o.a.mercado}`, o); }
-    } catch (error) { fallo(`feed:${(error as Error).message}`); }
+    } catch (error) { fallo(`feed:${(error as Error).message}`); observar('awin', 'SIN_SERVICIO', (error as Error).message, ahora); }
 
     const rendimiento = rendimientoPorRaiz();
     const evaluar = (clave: string, o: Oferta, ficha: FichaComercio | null) => puntuar(
@@ -363,6 +440,14 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     });
     guardarProductos(items);
 
+    /* 5b · Reverificación de lo publicado: precio, variante, disponibilidad y afiliación; retirada reversible */
+    for (const reg of Object.values(items).filter((r) => r.estado === 'PUBLISHED' && r.productId && !leerVigilados()[r.productId!])) vigilar({ productId: reg.productId!, red: 'awin', sourceId: reg.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, verificadoEn: reg.publicadoEn ?? null, precio: reg.precio });
+    try {
+      const r = await reverificar({ ahora, politica, fetchImpl: ctx.fetchImpl, detalleAliExpress: ctx.detalleAliExpress, pausaMs: ctx.pausaMs });
+      Object.assign(ej.metricas, { revalidados: r.revisadas, actualizados: r.actualizadas, retirados: r.retiradas, repuestos: r.repuestas });
+      r.errores.forEach((e) => fallo(`reverificacion:${e}`));
+    } catch (error) { fallo(`reverificacion:${(error as Error).message}`); }
+
     /* 6 · Publicación por el circuito EXISTENTE (la puerta no se toca) */
     soltarCerrojo(); conCerrojo = false;
     const publicadosHoy = Object.values(items).filter((r) => r.publicadoEn?.slice(0, 10) === ahora.toISOString().slice(0, 10)).length;
@@ -386,33 +471,16 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
       if (r.ejecutado && r.resultado === 'aplicado') for (const res of lotes?.resultados ?? []) {
         if (res.resultado !== 'created' || !res.productId || !items[res.clave]) continue;
         items[res.clave] = { ...items[res.clave], estado: 'PUBLISHED', productId: res.productId, publicadoEn: ahora.toISOString(), actualizadoEn: ahora.toISOString() };
+        const reg = items[res.clave];
+        vigilar({ productId: res.productId, red: 'awin', sourceId: res.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, verificadoEn: ahora.toISOString(), precio: reg.precio });
         ej.publicacion.productos.push(res.productId); ej.metricas.publicados += 1;
       }
       guardarProductos(items);
     }
 
-    /* 7 · Revalidación de lo publicado por el motor (precio y existencias) */
-    for (const reg of Object.values(items).filter((r) => r.estado === 'PUBLISHED' && r.publicadoEn !== ahora.toISOString()).slice(0, 40)) {
-      const a = anunciantePorId(reg.anuncianteId);
-      if (!a || !reg.urlComercio || parado() || !presupuesto(politica, ahora)) break;
-      const r = await leerFichaComercio(reg.urlComercio, a, { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora });
-      anotar(politica, ahora);
-      const producto = readProductsFromFile().find((p) => p.id === reg.productId) as (Record<string, any> & { id: string }) | undefined;
-      if (!producto) continue;
-      if (!r.ficha && r.error !== 'ficha_retirada') { fallo(`revalidacion:${reg.productId}:${r.error}`); continue; } // fallo temporal: se conserva el último dato
-      ej.metricas.revalidados += 1;
-      const disponible = r.ficha?.disponibilidad === 'in_stock';
-      const precio = r.ficha?.precio ?? producto.price;
-      const disponibilidad = r.ficha ? r.ficha.disponibilidad : 'out_of_stock';
-      if (precio !== producto.price || producto.availability !== disponibilidad) {
-        const detalle = `${reg.productId}: precio ${producto.price} → ${precio}; disponibilidad ${producto.availability ?? '-'} → ${disponibilidad}`;
-        upsertProduct({ ...producto, price: precio, availability: disponibilidad, inStock: disponible, capturedAt: ahora.toISOString() } as never);
-        const estado = leerEstadoMotor(); estado.ajustes = [...estado.ajustes, { en: ahora.toISOString(), detalle }].slice(-100); escribirJson(ARCHIVO_ESTADO, estado);
-        ej.metricas.actualizados += 1;
-      }
-      items[reg.clave] = { ...reg, precio, ficha: r.ficha ?? reg.ficha, actualizadoEn: ahora.toISOString() };
-      await dormir(ctx.pausaMs ?? 1500);
-    }
+    /* 8 · Portada: sólo productos reverificados; publica únicamente en AUTO y con \`comercio.portada\` */
+    try { ej.portada = actualizarPortada(inv, rendimiento, { publicar: modo === 'auto' && cfg.portada && !parado(), ahora }).mensaje; } catch (error) { fallo(`portada:${(error as Error).message}`); }
+
     guardarProductos(items);
     return { ejecutado: true, motivos: [], ejecucion: ej, mensaje: `Ciclo ${ej.clave} (${modo}): ${ej.metricas.filas} oferta(s), ${ej.metricas.enriquecidos} enriquecida(s), ${ej.metricas.seleccionados} seleccionada(s), ${ej.metricas.publicados} publicada(s).` };
   } catch (error) {
@@ -461,6 +529,10 @@ export function vistaMotor() {
     ultima: estado.ejecuciones.at(-1) ?? null, ejecuciones: estado.ejecuciones.slice(-10).reverse(), proxima: proximaEjecucion(),
     investigacion: { ultima: inv.ultima, consultas: Object.keys(inv.consultas).length, tendencias: inv.tendencias.terminos.length },
     porEstado,
+    borradores: { total: Object.keys(leerBorradores()).length, porRed: Object.values(leerBorradores()).reduce<Record<string, number>>((o, b) => ({ ...o, [b.red]: (o[b.red] ?? 0) + 1 }), {}) },
+    fuentes: listaDeFuentes(),
+    portada: leerEstadoPortada(),
+    vigilados: Object.values(leerVigilados()),
     rendimiento: { publicadosPorElMotor: catalogo.size, visitas: metricas.reduce((n, m) => n + m.visitas, 0), salidas: metricas.reduce((n, m) => n + m.outboundClicks, 0), porRaiz: rendimientoPorRaiz() },
     ajustes: estado.ajustes.slice(-10).reverse(),
     productos: items.sort((a, b) => (b.puntuacion?.total ?? 0) - (a.puntuacion?.total ?? 0)).slice(0, 60),
