@@ -405,15 +405,6 @@ const productSchema = {
         <!-- Título H1 del producto -->
         <h1 class="product-title-h1">{displayTitle}</h1>
 
-        <!-- Sello editorial: recomendación de Treidilor tras comparar la categoría -->
-        <div class="selection-seal" role="note">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            <polyline points="9 12 11 14 15 10" />
-          </svg>
-          <span><strong>Selección Treidilor</strong> · Mejor opción comparada</span>
-        </div>
-
         <!-- Descripción editorial -->
         <p class="product-desc-text">{displayDescription}</p>
 
@@ -1652,28 +1643,6 @@ const productSchema = {
     text-transform: uppercase;
     letter-spacing: 0.05em;
     z-index: 2;
-  }
-
-  /* Sello editorial bajo el H1 (mismo lenguaje que .editorial-badge-img) */
-  .selection-seal {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    align-self: flex-start;
-    margin: -0.6rem 0 0;
-    padding: 0.35rem 0.8rem;
-    background: rgba(245, 158, 11, 0.12);
-    color: #fbbf24;
-    border: 1px solid rgba(245, 158, 11, 0.4);
-    border-radius: 999px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
-  .selection-seal strong {
-    font-weight: 800;
   }
 
   /* CTA "Guardar en Mi Radar gratis" (bisagra con el botón Comprar ya) */
