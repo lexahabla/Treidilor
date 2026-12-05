@@ -31,6 +31,7 @@ export interface Vigilado {
   gtin?: string;
   urlComercio?: string;
   anuncianteId?: string;
+  variante?: { referencia?: string; id?: string };
   verificadoEn: string | null;
   precio: number | null;
   fallos: number;
@@ -96,13 +97,13 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
     const a = anunciantePorId(v.anuncianteId ?? '');
     if (!a || !v.urlComercio) { veredictos.set(v.productId, { tipo: 'retirar', motivo: 'anunciante_no_verificable' }); continue; }
     if (!hayPresupuesto()) break;
-    const r = await leerFichaComercio(v.urlComercio, a, { fetchImpl: ctx.fetchImpl, ahora });
+    const r = await leerFichaComercio(v.urlComercio, a, { fetchImpl: ctx.fetchImpl, ahora, variante: v.variante });
     anotar('comercio');
     const f = r.ficha;
     if (!f) veredictos.set(v.productId, r.error === 'ficha_retirada' ? { tipo: 'retirar', motivo: 'ficha_retirada_por_la_tienda' } : { tipo: 'fallo', motivo: r.error ?? 'ficha_no_leida' });
     else if (v.gtin && f.gtin?.replace(/^0+/, '') !== v.gtin.replace(/^0+/, '')) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'la_ficha_es_de_otro_producto' });
     else if (f.disponibilidad !== 'in_stock') veredictos.set(v.productId, { tipo: 'retirar', motivo: 'sin_existencias' });
-    else if (!f.enviaA.includes(a.mercado)) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'sin_envio_al_mercado' });
+    else if (f.enviaA.length ? !f.enviaA.includes(a.mercado) : !a.envioDeclarado) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'sin_envio_al_mercado' });
     else if (f.precio === null || f.moneda !== a.moneda) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'precio_no_verificable' });
     else veredictos.set(v.productId, { tipo: 'ok', precio: f.precio, disponibilidad: 'in_stock' });
     await dormir(ctx.pausaMs ?? 1500);

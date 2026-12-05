@@ -114,11 +114,12 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   return { total: Object.values(dimensiones).reduce((n, x) => n + x, 0), dimensiones, confianza, senales, sinDatos };
 }
 
-export type Decision = 'seleccionado' | 'observacion' | 'seguimiento' | 'descartado';
+export type Decision = 'seleccionado' | 'observacion' | 'seguimiento' | 'sin_informacion' | 'descartado';
 /** Sin evidencia de demanda o con confianza baja nadie es prioritario, aunque sume puntos. */
 export function decidir(p: Puntuacion, umbral: number): Decision {
   if (p.total >= umbral && p.confianza !== 'baja' && p.dimensiones.demanda > 0) return 'seleccionado';
   if (p.total >= 65) return 'observacion';
   if (p.total >= 50) return 'seguimiento';
-  return 'descartado';
+  // Sin ninguna señal de demanda no se sabe si la hay: queda pendiente de investigar, no descartado.
+  return p.dimensiones.demanda === 0 || p.confianza === 'baja' ? 'sin_informacion' : 'descartado';
 }

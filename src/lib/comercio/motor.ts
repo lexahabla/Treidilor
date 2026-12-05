@@ -30,12 +30,12 @@ import { cargarPolitica, evaluarCandidato, interruptorComercialActivo, motivosPu
 import type { Candidato, Politica } from '../abastecimiento/tipos';
 import { getProductAnalytics } from '../analytics';
 import { loadDeletedSnapshot } from '../deletedIdentity';
-import { filasDelFeedConfigurado } from '../networks/connectors/awin';
+import { filasDeAnunciantes } from './feeds';
 import { readProductsFromFile } from '../productStore';
 import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
 import { getCategories } from '../categories';
 import { clasificarProducto } from '../taxonomia/clasificar';
-import { anunciantePorId, raizDeCategoria, type Anunciante } from './anunciantes';
+import { anunciantePorId, categoriaDeclarada, raizDeCategoria, type Anunciante } from './anunciantes';
 import { leerFichaComercio, urlDelComercio, type FichaComercio } from './fichaComercio';
 import { consultar, guardarInvestigacion, investigarMercado, leerInvestigacion, type OpcionesInvestigacion } from './investigacion';
 import { decidir, puntuar, type Puntuacion } from './puntuacion';
@@ -62,6 +62,7 @@ export interface Registro {
   anuncianteId: string;
   comercio: string;
   urlComercio: string | null;
+  variante?: { referencia?: string; id?: string };
   decision?: string;
   puntuacion?: Puntuacion;
   razones: string[];
@@ -93,7 +94,7 @@ export const leerProductosComerciales = (): Record<string, Registro> => leerJson
 export const leerEstadoMotor = (): EstadoMotor => ({ ejecuciones: [], ajustes: [], ...leerJson<Partial<EstadoMotor>>(ARCHIVO_ESTADO, {}) });
 
 function guardarProductos(items: Record<string, Registro>): void {
-  const orden = Object.values(items).sort((a, b) => Number(Boolean(b.productId)) - Number(Boolean(a.productId)) || b.actualizadoEn.localeCompare(a.actualizadoEn)).slice(0, MAX_REGISTROS);
+  const orden = Object.values(items).sort((a, b) => Number(Boolean(b.productId)) - Number(Boolean(a.productId)) || (b.puntuacion?.total ?? 0) - (a.puntuacion?.total ?? 0) || b.actualizadoEn.localeCompare(a.actualizadoEn)).slice(0, MAX_REGISTROS);
   escribirJson(ARCHIVO_PRODUCTOS, { actualizadoEn: new Date().toISOString(), items: Object.fromEntries(orden.map((r) => [r.clave, r])) });
 }
 function guardarEjecucion(e: Ejecucion): void {
@@ -132,7 +133,7 @@ export function condicionesMotor(ctx: ContextoMotor = {}): { puede: boolean; mot
 const limpio = (s: unknown, max = 300) => String(s ?? '').replace(/<[^>]+>/g, ' ').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 export interface Oferta {
-  a: Anunciante; id: string; sku: string; gtin: string; marca: string; titulo: string; tipo: string; ruta: string; raiz: string | null;
+  a: Anunciante; id: string; sku: string; referencia: string; gtin: string; marca: string; titulo: string; tipo: string; ruta: string; raiz: string | null;
   precio: number | null; moneda: string; stock: boolean | null; descripcion: string; urlComercio: string | null; afiliado: string; imagenes: string[];
 }
 
@@ -146,8 +147,8 @@ export function ofertaDeFila(f: Record<string, string>): Oferta | null {
   let afiliado = '';
   try { const u = new URL(f.aw_deep_link ?? ''); if (u.protocol === 'https:' && /(^|\.)awin1\.com$/.test(u.hostname)) afiliado = u.toString(); } catch { /* sin enlace válido */ }
   return {
-    a, id, sku: limpio(f.merchant_product_id, 60), gtin: /^\d{8,14}$/.test(String(f.ean ?? '').trim()) ? String(f.ean).trim() : '', marca: limpio(f.brand_name, 80),
-    titulo: limpio(f.product_name, 200), tipo: ruta.split('>').pop()?.trim() ?? '', ruta, raiz: raizDeCategoria(a, ruta),
+    a, id, sku: limpio(f.merchant_product_id, 60), referencia: limpio(f.mpn, 60), gtin: [f.ean, f.product_gtin].map((x) => String(x ?? '').trim()).find((x) => /^\d{8,14}$/.test(x)) ?? '', marca: limpio(f.brand_name, 80),
+    titulo: limpio(f.product_name, 200), tipo: categoriaDeclarada(a, ruta)?.tipo ?? ruta.split('>').pop()?.trim() ?? '', ruta, raiz: raizDeCategoria(a, ruta),
     precio: Number.isFinite(precio) && precio > 0 ? precio : null, moneda: limpio(f.currency, 3).toUpperCase(),
     // Existencias SÓLO si el feed las declara: una columna vacía es «desconocido», nunca «en stock».
     stock: stock === '' || String(f.is_for_sale ?? '').trim() === '0' ? null : stock === '1',
@@ -175,10 +176,12 @@ export function motivosDeOferta(o: Oferta): string[] {
 /** La ficha del comercio debe confirmar identidad, precio, existencias y envío AHORA. */
 export function motivosDeFicha(o: Oferta, f: FichaComercio): string[] {
   const m: string[] = [];
-  if (!f.gtin || f.gtin.replace(/^0+/, '') !== o.gtin.replace(/^0+/, '')) m.push('gtin_no_coincide');
+  // Identidad: el GTIN de la ficha, o (con varias variantes) la variante localizada por su referencia. Un GTIN distinto siempre bloquea.
+  if (f.gtin ? f.gtin.replace(/^0+/, '') !== o.gtin.replace(/^0+/, '') : !f.varianteConfirmada) m.push('gtin_no_coincide');
+  if (f.precio !== null && o.precio !== null && Math.abs(f.precio - o.precio) / o.precio > 0.3) m.push('precio_incoherente_con_el_feed');
   if (f.precio === null || f.moneda !== o.a.moneda) m.push('precio_no_declarado_en_la_ficha');
   if (f.disponibilidad !== 'in_stock') m.push(f.disponibilidad === 'out_of_stock' ? 'sin_existencias' : 'existencias_no_declaradas');
-  if (!f.enviaA.includes(o.a.mercado)) m.push('envio_al_mercado_no_declarado');
+  if (f.enviaA.length ? !f.enviaA.includes(o.a.mercado) : !o.a.envioDeclarado) m.push('envio_al_mercado_no_declarado');
   if (!f.nombre) m.push('ficha_sin_nombre');
   return m;
 }
@@ -190,9 +193,9 @@ export function productoVerificado(o: Oferta, f: FichaComercio): Record<string, 
   const descripcion = `${o.descripcion} Descripción facilitada por ${o.a.nombre}. Precio y existencias comprobados en la tienda el ${fechaES(f.consultadoEn)}. ${o.a.envio}`;
   return {
     network: 'awin', externalId: o.id, affiliateUrl: o.afiliado, directUrl: f.url, title: o.titulo, description: descripcion, price: f.precio, currency: o.a.moneda,
-    inStock: true, availability: 'in_stock', category: o.tipo || o.ruta, brand: o.marca, gtin: f.gtin, merchantName: o.a.nombre, merchantId: o.a.id,
+    inStock: true, availability: 'in_stock', category: o.tipo || o.ruta, brand: o.marca, gtin: f.gtin ?? o.gtin, merchantName: o.a.nombre, merchantId: o.a.id,
     mainImage: o.imagenes[0], extraImages: o.imagenes.slice(1), mercado: o.a.mercado, envioVerificado: true, categoriaOrigen: o.ruta, syncedAt: f.consultadoEn,
-    verificacion: { varianteId: `${f.gtin}`, varianteNombre: f.nombre, precio: f.precio, moneda: o.a.moneda, disponibilidad: f.disponibilidad, descripcion, fuente: `Ficha pública de ${o.a.nombre} y feed de Awin`, verificadoEn: f.consultadoEn },
+    verificacion: { varianteId: String(f.gtin ?? f.sku ?? o.sku), varianteNombre: f.nombre, precio: f.precio, moneda: o.a.moneda, disponibilidad: f.disponibilidad, descripcion, fuente: `Ficha pública de ${o.a.nombre} y feed de Awin`, verificadoEn: f.consultadoEn },
   };
 }
 
@@ -355,8 +358,14 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     const ofertas = new Map<string, Oferta>();
     try {
       if (!presupuesto(politica, ahora)) throw new Error('presupuesto_api_agotado');
-      const filas = await (ctx.filas ?? filasDelFeedConfigurado)();
-      anotar(politica, ahora);
+      let filas: Array<Record<string, string>>;
+      if (ctx.filas) { filas = await ctx.filas(); anotar(politica, ahora); }
+      else {
+        const r = await filasDeAnunciantes({ ahora, fetchImpl: ctx.fetchImpl });
+        filas = r.filas;
+        for (let i = 0; i < r.descargas; i++) anotar(politica, ahora);
+        r.avisos.forEach((x) => fallo(`feed:${x}`));
+      }
       ej.metricas.filas = filas.length;
       observar('awin', filas.length ? 'OPERATIVA' : 'SIN_PRODUCTOS_UTILES', `${filas.length} fila(s) en el feed`, ahora);
       for (const f of filas) { const o = ofertaDeFila(f); if (o) ofertas.set(`awin:${o.id}:${o.a.mercado}`, o); }
@@ -373,7 +382,7 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     for (const [clave, o] of ofertas) {
       const previo = items[clave];
       if (previo?.estado === 'PUBLISHED') continue;
-      const base: Registro = { clave, estado: 'DISCOVERED', titulo: o.titulo, marca: o.marca, gtin: o.gtin, sku: o.sku, tipo: o.tipo, raiz: o.raiz, precio: o.precio, anuncianteId: o.a.id, comercio: o.a.nombre, urlComercio: o.urlComercio, razones: [], descubiertoEn: previo?.descubiertoEn ?? ahora.toISOString(), actualizadoEn: ahora.toISOString(), ficha: previo?.ficha, enriquecidoEn: previo?.enriquecidoEn };
+      const base: Registro = { clave, estado: 'DISCOVERED', titulo: o.titulo, marca: o.marca, gtin: o.gtin, sku: o.sku, tipo: o.tipo, raiz: o.raiz, precio: o.precio, anuncianteId: o.a.id, comercio: o.a.nombre, urlComercio: o.urlComercio, variante: { referencia: o.referencia, id: o.sku }, razones: [], descubiertoEn: previo?.descubiertoEn ?? ahora.toISOString(), actualizadoEn: ahora.toISOString(), ficha: previo?.ficha, enriquecidoEn: previo?.enriquecidoEn };
       if (!previo) ej.metricas.descubiertos += 1;
       if (publicadoYa(o)) { items[clave] = { ...base, estado: 'REJECTED', razones: ['ya_esta_en_el_catalogo'] }; continue; }
       const faltan = motivosDeOferta(o);
@@ -385,9 +394,11 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     guardarProductos(items);
 
     /* 3b · Demanda de los TIPOS concretos que se están evaluando (las consultas generales por categoría no los nombran) */
-    const tipos = equilibrar(aptas, aptas.length).map((x) => x.o.tipo).filter((t, i, l) => t && l.indexOf(t) === i);
+    // Orden por potencial (la mejor puntuación preliminar de cada tipo). Las consultas con resultado reciente no se repiten ni gastan cupo.
+    const potencial = new Map<string, number>();
+    for (const x of aptas) if (x.o.tipo) potencial.set(x.o.tipo, Math.max(potencial.get(x.o.tipo) ?? 0, x.total));
     let porTipo = 0;
-    for (const tipo of tipos.sort((a, b) => String(inv.consultas[`demanda|tipo|${a}`]?.consultadoEn ?? '').localeCompare(String(inv.consultas[`demanda|tipo|${b}`]?.consultadoEn ?? '')))) {
+    for (const tipo of [...potencial.keys()].sort((a, b) => potencial.get(b)! - potencial.get(a)!)) {
       if (porTipo >= cfg.consultasTipo) break;
       try {
         if (await consultar(inv, { clave: `demanda|tipo|${tipo}`, tipo: 'demanda', ambito: tipo, consulta: `${tipo} más vendidos y mejor valorados España 2026`.slice(0, 190) }, ctx)) { porTipo += 1; ej.metricas.consultas += 1; }
@@ -402,7 +413,7 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     for (const x of aEnriquecer) {
       if (parado()) { fallo('interrumpido_por_parada'); break; }
       if (!presupuesto(politica, ahora)) { fallo('presupuesto_api_agotado'); break; }
-      const r = await leerFichaComercio(x.o.urlComercio!, x.o.a, { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora });
+      const r = await leerFichaComercio(x.o.urlComercio!, x.o.a, { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora, variante: { referencia: x.o.referencia, id: x.o.sku } });
       anotar(politica, ahora);
       const reg = items[x.clave];
       if (!r.ficha) { items[x.clave] = { ...reg, estado: 'ERROR', razones: [r.error ?? 'ficha_no_leida'] }; fallo(`ficha:${x.o.id}:${r.error}`); }
@@ -414,7 +425,8 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     }
 
     /* 5 · Competencia de los mejores (una consulta por producto) y puntuación final */
-    const candidatosCompetencia = aEnriquecer.filter((x) => items[x.clave].ficha && !items[x.clave].razones.length).sort((a, b) => items[b.clave].puntuacion!.total - items[a.clave].puntuacion!.total).slice(0, cfg.consultasCompetencia);
+    // Una consulta de precios sólo se gasta si, aun sumando toda la competitividad, el producto podría llegar al umbral.
+    const candidatosCompetencia = aEnriquecer.filter((x) => items[x.clave].ficha && !items[x.clave].razones.length && items[x.clave].puntuacion!.total + 15 >= cfg.umbralSeleccion).sort((a, b) => items[b.clave].puntuacion!.total - items[a.clave].puntuacion!.total).slice(0, cfg.consultasCompetencia);
     for (const x of candidatosCompetencia) {
       try {
         if (await consultar(inv, { clave: `competencia|${x.o.gtin}`, tipo: 'competencia', ambito: x.clave, consulta: `${x.o.marca} ${x.o.titulo.split(' - ')[0]} precio opiniones`.slice(0, 190) }, ctx)) ej.metricas.consultas += 1;
@@ -435,13 +447,13 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     }
     const todos = Object.values(items).filter((r) => ofertas.has(r.clave));
     Object.assign(ej.metricas, {
-      seleccionados: todos.filter((r) => r.decision === 'seleccionado').length, observacion: todos.filter((r) => r.decision === 'observacion' || r.decision === 'seguimiento').length,
+      seleccionados: todos.filter((r) => r.decision === 'seleccionado').length, observacion: todos.filter((r) => r.decision === 'observacion' || r.decision === 'seguimiento' || r.decision === 'sin_informacion').length,
       descartados: todos.filter((r) => r.estado === 'REJECTED').length, borradores: todos.filter((r) => r.estado === 'DRAFT').length, listos: verificados.size,
     });
     guardarProductos(items);
 
     /* 5b · Reverificación de lo publicado: precio, variante, disponibilidad y afiliación; retirada reversible */
-    for (const reg of Object.values(items).filter((r) => r.estado === 'PUBLISHED' && r.productId && !leerVigilados()[r.productId!])) vigilar({ productId: reg.productId!, red: 'awin', sourceId: reg.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, verificadoEn: reg.publicadoEn ?? null, precio: reg.precio });
+    for (const reg of Object.values(items).filter((r) => r.estado === 'PUBLISHED' && r.productId && !leerVigilados()[r.productId!])) vigilar({ productId: reg.productId!, red: 'awin', sourceId: reg.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, variante: reg.variante, verificadoEn: reg.publicadoEn ?? null, precio: reg.precio });
     try {
       const r = await reverificar({ ahora, politica, fetchImpl: ctx.fetchImpl, detalleAliExpress: ctx.detalleAliExpress, pausaMs: ctx.pausaMs });
       Object.assign(ej.metricas, { revalidados: r.revisadas, actualizados: r.actualizadas, retirados: r.retiradas, repuestos: r.repuestas });
@@ -472,7 +484,7 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
         if (res.resultado !== 'created' || !res.productId || !items[res.clave]) continue;
         items[res.clave] = { ...items[res.clave], estado: 'PUBLISHED', productId: res.productId, publicadoEn: ahora.toISOString(), actualizadoEn: ahora.toISOString() };
         const reg = items[res.clave];
-        vigilar({ productId: res.productId, red: 'awin', sourceId: res.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, verificadoEn: ahora.toISOString(), precio: reg.precio });
+        vigilar({ productId: res.productId, red: 'awin', sourceId: res.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, variante: reg.variante, verificadoEn: ahora.toISOString(), precio: reg.precio });
         ej.publicacion.productos.push(res.productId); ej.metricas.publicados += 1;
       }
       guardarProductos(items);

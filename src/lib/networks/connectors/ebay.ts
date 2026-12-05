@@ -137,7 +137,7 @@ export class EbayConnector implements NetworkConnector {
    * Precio y disponibilidad actuales de UN artículo (Browse API `getItem` / `get_item_by_legacy_id`). Lo usa el servicio de actualización de
    * ofertas (opt-in con OFFER_REFRESH_EXTRA_SOURCES). Devuelve null si eBay no encuentra el artículo.
    */
-  async getItemSnapshot(itemId: string, pais: string = MERCADO_POR_DEFECTO): Promise<{ price?: number; currency?: string; inStock?: boolean | null; shippingCost?: number | null; title?: string } | null> {
+  async getItemSnapshot(itemId: string, pais: string = MERCADO_POR_DEFECTO): Promise<{ price?: number; currency?: string; inStock?: boolean | null; shippingCost?: number | null; title?: string; unidadesVendidasEstimadas?: number | null; descripcionCorta?: string | null } | null> {
     const token = await this.getAccessToken();
     const restful = /^v1\|\d+\|\d+$/.test(itemId);
     const url = restful
@@ -156,7 +156,8 @@ export class EbayConnector implements NetworkConnector {
     const data = (await response.json()) as {
       title?: string;
       price?: { value?: string; currency?: string };
-      estimatedAvailabilities?: Array<{ estimatedAvailabilityStatus?: string }>;
+      estimatedAvailabilities?: Array<{ estimatedAvailabilityStatus?: string; estimatedSoldQuantity?: number }>;
+      shortDescription?: string;
       shippingOptions?: Array<{ shippingCost?: { value?: string } }>;
     };
     const price = Number(String(data.price?.value ?? '').replace(',', '.'));
@@ -168,6 +169,9 @@ export class EbayConnector implements NetworkConnector {
       inStock: status === 'IN_STOCK' || status === 'LIMITED_STOCK' ? true : status === 'OUT_OF_STOCK' ? false : null,
       shippingCost: data.shippingOptions?.[0]?.shippingCost?.value !== undefined && Number.isFinite(ship) && ship >= 0 ? ship : null,
       title: data.title,
+      // Estimación de eBay de unidades vendidas de ESTE anuncio: señal de demanda, no venta verificada ni de TREIDILOR.
+      unidadesVendidasEstimadas: Number.isInteger(data.estimatedAvailabilities?.[0]?.estimatedSoldQuantity) ? data.estimatedAvailabilities![0].estimatedSoldQuantity! : null,
+      descripcionCorta: data.shortDescription?.slice(0, 1500) ?? null,
     };
   }
 
