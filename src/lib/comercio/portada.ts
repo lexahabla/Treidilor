@@ -33,7 +33,7 @@ export const ARCHIVO_PORTADA = 'comercio-portada.json';
 export const MINIMO_ELEGIBLES = 6;
 const HORAS_VIGENCIA = 48;
 
-export interface EstadoPortada { ultimaVersion: number | null; versionPrevia: number | null; firma: string | null; publicadaEn: string | null; mensaje: string; propuesta: { tema: string; titular: string; categorias: string[]; destacados: string[] } | null }
+export interface EstadoPortada { versionPendiente?: number | null; ultimaVersion: number | null; versionPrevia: number | null; firma: string | null; publicadaEn: string | null; mensaje: string; propuesta: { tema: string; titular: string; categorias: string[]; destacados: string[] } | null }
 export const leerEstadoPortada = (): EstadoPortada => ({ ultimaVersion: null, versionPrevia: null, firma: null, publicadaEn: null, mensaje: 'Sin ejecutar.', propuesta: null, ...leerJson<Partial<EstadoPortada>>(ARCHIVO_PORTADA, {}) });
 
 type Any = Record<string, any>;
@@ -100,7 +100,7 @@ export function actualizarPortada(inv: Investigacion, clics: Record<string, { sa
   const layout = readHomeLayout();
   const act = readActivation();
   if (layout.status !== 'ok') return anotar(estado, `Sin cambios: el archivo de portada está en estado «${layout.status}».`);
-  if (estado.ultimaVersion && act.doc.pinnedVersion !== estado.ultimaVersion) return anotar(estado, `Sin cambios: el propietario tiene fijada la versión ${act.doc.pinnedVersion}.`);
+  if (estado.ultimaVersion && act.doc.pinnedVersion !== estado.ultimaVersion && act.doc.pinnedVersion !== estado.versionPendiente) return anotar(estado, `Sin cambios: el propietario tiene fijada la versión ${act.doc.pinnedVersion}.`);
   const anterior = (act.doc.pinnedVersion ? findVersion(layout.doc, act.doc.pinnedVersion)?.blocks : layout.doc.published?.blocks) ?? [];
   const d = disenar(elegibles, categoriasPorInteres(inv, clics), ahora, anterior);
   if (d.firma === estado.firma) return anotar({ ...estado, propuesta: d.propuesta }, 'Sin cambios: el diseño es el mismo que el publicado.');
@@ -115,11 +115,12 @@ export function actualizarPortada(inv: Investigacion, clics: Record<string, { sa
   if (!valido.ok) return anotar(estado, `Sin cambios: documento no válido (${valido.errors.slice(0, 2).join('; ')}).`);
   const plan = planActivate({ status: 'ok', doc }, act, { action: 'activate', version, baseRevision: activationRevision(act.doc), confirm: true }, check, ahora, 'motor-comercial');
   if (!plan.ok) return anotar(estado, `Sin cambios: ${plan.errors[0]}`);
+  escribirJson(ARCHIVO_PORTADA, { ...estado, versionPendiente: version, versionPrevia: estado.ultimaVersion ? estado.versionPrevia : act.doc.pinnedVersion });
   const w1 = writeHomeLayout(plan.layout);
   if (!w1.ok) return anotar(estado, `No se pudo guardar la portada (${w1.reason}).`);
   const w2 = writeActivation(plan.doc);
   if (!w2.ok) return anotar(estado, 'La versión se guardó pero no se pudo activar.');
-  const nuevo: EstadoPortada = { ultimaVersion: version, versionPrevia: estado.ultimaVersion ? estado.versionPrevia : act.doc.pinnedVersion, firma: d.firma, publicadaEn: ahora.toISOString(), mensaje: `Portada publicada: versión ${version} con ${d.propuesta.destacados.length} destacados.`, propuesta: d.propuesta };
+  const nuevo: EstadoPortada = { versionPendiente: null, ultimaVersion: version, versionPrevia: leerEstadoPortada().versionPrevia, firma: d.firma, publicadaEn: ahora.toISOString(), mensaje: `Portada publicada: versión ${version} con ${d.propuesta.destacados.length} destacados.`, propuesta: d.propuesta };
   escribirJson(ARCHIVO_PORTADA, nuevo);
   return nuevo;
 }

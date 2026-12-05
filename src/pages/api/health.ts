@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import fs from 'node:fs';
 import path from 'node:path';
+import { trabajos } from '../../lib/abastecimiento/actividad';
 import { DATA_DIR } from '../../lib/paths';
 
 export const prerender = false;
@@ -31,6 +32,16 @@ function buildInfo(): BuildInfo {
 
 /** Instante de arranque del proceso SSR (cambia en cada deploy). */
 const startedAt = new Date().toISOString();
+
+/** ¿Hay un ciclo automático vivo? Lo consulta `scripts/esperar-ciclo.mjs` antes de desplegar. */
+function actividad(): { activa: boolean; trabajos: string[]; desde: string | null } {
+  try {
+    const { vivos } = trabajos();
+    return { activa: vivos.length > 0, trabajos: [...new Set(vivos.map((t) => t.tipo))], desde: vivos.map((t) => t.empezadoEn).sort()[0] ?? null };
+  } catch {
+    return { activa: false, trabajos: [], desde: null };
+  }
+}
 
 /**
  * Healthcheck público para Easy Panel / Docker.
@@ -73,6 +84,7 @@ export const GET: APIRoute = () => {
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
       dataDirExists,
+      automatizacion: actividad(),
       env,
     }),
     { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } },

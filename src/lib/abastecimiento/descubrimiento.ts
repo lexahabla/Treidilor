@@ -31,6 +31,7 @@ import { RAICES_APROBADAS, nodoPorId } from '../taxonomia/arbol';
 import type { UnifiedSearchParams } from '../networks/types';
 import { escribirJson, leerJson } from './almacen';
 import { indiceCatalogo, registroDeImportacion } from './candidatos';
+import { iniciarTrabajo } from './actividad';
 import { circuitoEnCurso, soltarCerrojo, tomarCerrojo } from './circuito';
 import { consumoApiDelDia, leerEstado, registrarConsumoApi } from './estado';
 import { calcularCandidatos, guardarCandidatos, leerCandidatosGuardados } from './lotes';
@@ -199,6 +200,7 @@ export async function ejecutarRonda(ctx: ContextoDescubrimiento = {}): Promise<R
   const cond = condicionesDescubrimiento(ahora, ctx);
   if (!cond.puede) return { ejecutada: false, mensaje: `No se ejecuta: ${cond.motivos.join(', ')}.`, motivos: cond.motivos };
   if (!tomarCerrojo()) return { ejecutada: false, mensaje: 'Hay otro trabajo de abastecimiento en curso.', motivos: ['circuito_en_curso'] };
+  const trabajo = iniciarTrabajo('descubrimiento', cond.clave);
   try {
     const politica = cond.politica;
     const d = politica.descubrimiento;
@@ -253,6 +255,7 @@ export async function ejecutarRonda(ctx: ContextoDescubrimiento = {}): Promise<R
     return { ejecutada: true, mensaje: `Ronda ${ronda.clave}: ${m.consultas} búsqueda(s), ${m.peticiones} petición(es), ${m.nuevos} producto(s) nuevo(s). No se ha importado nada.`, motivos: [], ronda };
   } finally {
     soltarCerrojo();
+    trabajo.terminar();
   }
 }
 

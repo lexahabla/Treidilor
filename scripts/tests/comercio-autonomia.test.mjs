@@ -138,6 +138,10 @@ test('portada: sólo elegibles, conserva la anterior, respeta al propietario y s
   assert.deepEqual(readHomeLayout().doc.versions.map((v) => v.version), [1]);
   assert.ok(readHomeLayout().doc.published.blocks.some((b) => b.id === 'confianza'));
   assert.match(H.actualizarPortada(I.investigacionVacia(), {}, { publicar: true, ahora: AHORA }).mensaje, /el mismo/);
+  // Corte entre activar y anotar: la versión activada es la propia (pendiente), no una decisión del propietario.
+  const guardado = H.leerEstadoPortada();
+  fs.writeFileSync(path.join(DATOS, H.ARCHIVO_PORTADA), JSON.stringify({ ...guardado, ultimaVersion: 1, versionPendiente: 2, firma: null }));
+  assert.doesNotMatch(H.actualizarPortada(I.investigacionVacia(), {}, { publicar: true, ahora: AHORA }).mensaje, /propietario/);
   assert.equal(H.restaurarPortada('admin', AHORA).ok, true);
   assert.equal(readActivation().doc.pinnedVersion, 1);
   assert.match(H.actualizarPortada(I.investigacionVacia(), {}, { publicar: true, ahora: AHORA }).mensaje, /propietario tiene fijada/);

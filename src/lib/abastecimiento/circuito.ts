@@ -24,9 +24,11 @@
  * Con la parada activa, nada se ejecuta hasta `reanudar` (acción de admin).
  * ==============================================================================
  */
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataFile } from '../paths';
+import { iniciarTrabajo, LATIDO_CADUCA_MS, LATIDO_MS } from './actividad';
 import { readProductsFromFile } from '../productStore';
 import { isBuildCatalogJobRunning } from '../buildCatalog/job';
 import { isPipelineJobRunning } from '../pipeline/job';
@@ -41,7 +43,8 @@ import { pesosComerciales, prioridadPorVentas } from './retroalimentacion';
 import type { Politica } from './tipos';
 
 export const ARCHIVO_CERROJO = 'abastecimiento-circuito.lock';
-const CERROJO_CADUCA_MS = 2 * 3600_000;
+/** El dueño renueva la fecha del cerrojo cada latido; sin latido durante este tiempo, el proceso está muerto. */
+const CERROJO_CADUCA_MS = LATIDO_CADUCA_MS;
 /** Llamadas externas que hace el circuito actual: NINGUNA (usa la caché sincronizada). */
 export const LLAMADAS_API_POR_CIRCUITO = 0;
 
@@ -98,6 +101,7 @@ export function condicionesCircuito(ahora = new Date(), ctx: { politica?: Politi
 /* ───────────────────────── Cerrojo ───────────────────────── */
 
 let enCurso = false;
+let propio: { id: string; reloj: ReturnType<typeof setInterval> } | null = null;
 
 /** Cerrojo compartido por el circuito y el descubrimiento: nunca dos trabajos de abastecimiento a la vez. */
 export function tomarCerrojo(): boolean {
@@ -106,7 +110,11 @@ export function tomarCerrojo(): boolean {
   fs.mkdirSync(path.dirname(ruta), { recursive: true });
   for (let intento = 0; intento < 2; intento++) {
     try {
-      fs.writeFileSync(ruta, JSON.stringify({ pid: process.pid, en: new Date().toISOString() }), { flag: 'wx' });
+      const id = randomUUID();
+      fs.writeFileSync(ruta, JSON.stringify({ id, pid: process.pid, en: new Date().toISOString() }), { flag: 'wx' });
+      const reloj = setInterval(() => { try { const ahora = new Date(); fs.utimesSync(ruta, ahora, ahora); } catch { /* retirado */ } }, LATIDO_MS);
+      reloj.unref?.();
+      propio = { id, reloj };
       enCurso = true;
       return true;
     } catch {
@@ -122,7 +130,10 @@ export function tomarCerrojo(): boolean {
 
 export function soltarCerrojo(): void {
   enCurso = false;
-  try { fs.rmSync(dataFile(ARCHIVO_CERROJO), { force: true }); } catch { /* sin cerrojo */ }
+  const mio = propio; propio = null;
+  if (!mio) return;
+  clearInterval(mio.reloj);
+  try { if (JSON.parse(fs.readFileSync(dataFile(ARCHIVO_CERROJO), 'utf-8')).id === mio.id) fs.rmSync(dataFile(ARCHIVO_CERROJO), { force: true }); } catch { /* sin cerrojo */ }
 }
 
 export const circuitoEnCurso = () => enCurso;
@@ -152,6 +163,7 @@ export async function ejecutarCircuito(ctx: ContextoCircuito = {}): Promise<Resu
     return { ejecutado: false, resultado: 'bloqueado', mensaje, condiciones };
   }
   if (!tomarCerrojo()) return { ejecutado: false, resultado: 'en_curso', mensaje: 'Ya hay un circuito en curso.', condiciones };
+  const trabajo = iniciarTrabajo('circuito', condiciones.clave);
   try {
     const cargada = politicaDe(ctx);
     const antes = readProductsFromFile();
@@ -206,5 +218,6 @@ export async function ejecutarCircuito(ctx: ContextoCircuito = {}): Promise<Resu
     return { ejecutado: false, resultado: 'error', mensaje: `Error inesperado: ${detalle}. Automatización PARADA.`, condiciones };
   } finally {
     soltarCerrojo();
+    trabajo.terminar();
   }
 }

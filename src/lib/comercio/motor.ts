@@ -15,6 +15,7 @@
  * Los borradores viven en `comercio-productos.json`: nunca en products.json.
  * ==============================================================================
  */
+import { hayTrabajoVivo, iniciarTrabajo, recogerCortados } from '../abastecimiento/actividad';
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
 import { construirCandidatos, registroDeImportacion, resumirCandidatos } from '../abastecimiento/candidatos';
 import { ejecutarCircuito, soltarCerrojo, tomarCerrojo } from '../abastecimiento/circuito';
@@ -125,7 +126,8 @@ export function condicionesMotor(ctx: ContextoMotor = {}): { puede: boolean; mot
   const l = leerEstado();
   if (!l.legible) motivos.push('estado_ilegible');
   else if (l.estado.parada.activa) motivos.push('parada_automatica_activa');
-  if (enCurso) motivos.push('ciclo_en_curso');
+  // En este proceso o en otro contenedor que comparta los datos (también durante la publicación, ya sin cerrojo).
+  if (enCurso || hayTrabajoVivo('motor')) motivos.push('ciclo_en_curso');
   return { puede: motivos.length === 0, motivos, modo: cargada.politica.comercio.modo };
 }
 
@@ -293,6 +295,39 @@ export async function importarBorradores(politica: Politica, inv: ReturnType<typ
   return { borradores: n, asin: asins.length };
 }
 
+/* ───────────────────────── Recuperación ───────────────────────── */
+
+/**
+ * Deja en orden lo que un proceso cortado (despliegue, reinicio) dejó a medias. Sólo se llama sin otro ciclo vivo:
+ *  - los ciclos sin terminar quedan marcados como interrumpidos (no cuentan como hechos: el programador los repite);
+ *  - una ficha que llegó al catálogo antes del corte se reconoce como publicada y se pone en vigilancia, así no se
+ *    vuelve a importar y sí cuenta para el límite del día.
+ */
+export function recuperarInterrupciones(ahora = new Date()): { ciclos: number; publicaciones: number } {
+  recogerCortados(ahora);
+  const estado = leerEstadoMotor();
+  let ciclos = 0;
+  for (const e of estado.ejecuciones) {
+    if (e.terminada) continue;
+    e.terminada = ahora.toISOString(); e.errores = [...e.errores, 'ciclo:interrumpido'].slice(-40); ciclos += 1;
+  }
+  if (ciclos) escribirJson(ARCHIVO_ESTADO, estado);
+  const items = leerProductosComerciales();
+  const catalogo = readProductsFromFile() as unknown as Array<Record<string, unknown>>;
+  let publicaciones = 0;
+  for (const r of Object.values(items).filter((x) => x.estado === 'READY')) {
+    const id = r.clave.split(':')[1];
+    const p = catalogo.find((x) => /awin1\.com\//.test(String(x.affiliateUrl ?? '')) && (String(x.gtin ?? x.ean ?? '') === r.gtin || String(x.sourceId ?? '').replace(/^[A-Z]+-/, '') === id));
+    if (!p) continue;
+    items[r.clave] = { ...r, estado: 'PUBLISHED', productId: String(p.id), publicadoEn: ahora.toISOString(), actualizadoEn: ahora.toISOString(), razones: ['recuperada_tras_interrupcion'] };
+    vigilar({ productId: String(p.id), red: 'awin', sourceId: id, gtin: r.gtin, urlComercio: r.urlComercio ?? undefined, anuncianteId: r.anuncianteId, variante: r.variante, verificadoEn: r.enriquecidoEn ?? ahora.toISOString(), precio: r.precio });
+    publicaciones += 1;
+  }
+  if (publicaciones) guardarProductos(items);
+  if (ciclos || publicaciones) console.log(`[Motor comercial] Recuperación: ${ciclos} ciclo(s) interrumpido(s), ${publicaciones} publicación(es) reconocida(s).`);
+  return { ciclos, publicaciones };
+}
+
 /* ───────────────────────── Ciclo ───────────────────────── */
 
 let enCurso = false;
@@ -329,8 +364,10 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
   const modo: 'dry' | 'auto' = ctx.simular || cfg.modo !== 'auto' ? 'dry' : 'auto';
   const ej: Ejecucion = { clave: claveCiclo(ahora), empezada: ahora.toISOString(), terminada: null, modo, actor: ctx.actor ?? 'programador', metricas: metricasVacias(), publicacion: null, errores: [] };
   const parado = () => leerEstado().estado.parada.activa;
+  const trabajo = iniciarTrabajo('motor', ej.clave);
   const fallo = (m: string) => { if (ej.errores.length < 40) ej.errores.push(m.slice(0, 200)); };
   try {
+    recuperarInterrupciones(ahora);
     guardarEjecucion(ej);
     const items = leerProductosComerciales();
     const catalogo = readProductsFromFile();
@@ -520,6 +557,7 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     ej.terminada = new Date().toISOString();
     guardarEjecucion(ej);
     if (conCerrojo) soltarCerrojo();
+    trabajo.terminar();
     enCurso = false;
   }
 }
