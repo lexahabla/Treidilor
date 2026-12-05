@@ -58,6 +58,7 @@ const etiquetaTipo: Record<ConsejoVentasIA['tipo'], string> = {
 <script>
   import { getConsejosVentasIA } from '../../lib/salesLedgerCore';
   import type { RegistroVenta, ConsejoVentasIA } from '../../lib/salesLedgerCore';
+  import { escapeHtml } from '../../lib/htmlSeguro';
 
   const root = document.querySelector('[data-sales-ai-tips]');
   const list = root?.querySelector('[data-tips-list]');
@@ -80,13 +81,13 @@ const etiquetaTipo: Record<ConsejoVentasIA['tipo'], string> = {
             <div class="flex items-start justify-between gap-3">
               <div class="flex min-w-0 items-start gap-2.5">
                 <span class="mt-0.5 shrink-0 text-base leading-none" aria-hidden="true">${s.icono}</span>
-                <p class="min-w-0 text-sm font-bold text-white">${consejo.titulo}</p>
+                <p class="min-w-0 text-sm font-bold text-white">${escapeHtml(consejo.titulo)}</p>
               </div>
               <span class="inline-flex shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide ${s.badge}">
                 ${etiqueta[consejo.tipo]}
               </span>
             </div>
-            <p class="pl-7 text-xs leading-relaxed text-slate-400">${consejo.detalle}</p>
+            <p class="pl-7 text-xs leading-relaxed text-slate-400">${escapeHtml(consejo.detalle)}</p>
           </li>`;
       }).join('');
     };

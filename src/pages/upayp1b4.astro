@@ -2,6 +2,8 @@
 export const prerender = false;
 
 import Layout from '../layouts/Layout.astro';
+import { urlHttp } from '../lib/htmlSeguro';
+import { jsonLd } from '../lib/jsonLd';
 import AdminNav from '../components/AdminNav.astro';
 import AdminSectionHeader from '../components/admin/AdminSectionHeader.astro';
 import AdminUserMenu from '../components/AdminUserMenu.astro';
@@ -190,7 +192,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
       subtitle={h.subtitulo}
       ids={{ eyebrow: 'adminHeaderPill', title: 'adminHeaderTitle', subtitle: 'adminHeaderSubtitle' }}
     />
-    <script is:inline type="application/json" id="adminHeaderConfig" set:html={JSON.stringify(headerConfig)}></script>
+    <script is:inline type="application/json" id="adminHeaderConfig" set:html={jsonLd(headerConfig)}></script>
 
     <AdminNav context="catalogo" active={initialSection} user={sessionUser} />
 
@@ -859,7 +861,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
                       <span class="score-badge-value">{Number(p.conversion_score)}</span>
                     </span>
                   </td>
-                  <td class="col-link"><a href={p.affiliateUrl} target="_blank" class="test-link">Probar Enlace</a></td>
+                  <td class="col-link"><a href={urlHttp(p.affiliateUrl) || '#'} target="_blank" class="test-link">Probar Enlace</a></td>
                   <td class="col-actions text-right">
                     <a href={`/producto/${encodeURIComponent((p.slug && p.slug.trim()) || p.id)}`} class="btn-icon-action btn-preview-card">👁️</a>
                   </td>
@@ -2975,7 +2977,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
       renderPreviewImage();
 
       if (previewAffiliateBtn) {
-        previewAffiliateBtn.href = url;
+        previewAffiliateBtn.href = httpUrl(url) || '#';
         previewAffiliateBtn.hidden = !prodAffiliateUrl.value.trim();
       }
       if (previewCategory) previewCategory.hidden = !category;
@@ -3689,22 +3691,22 @@ function renderTableRows(products, resetPage = true) {
       productsTableBody.innerHTML = pageProducts
         .map(
           (p, index) => `
-          <tr data-product-id="${p.id}" class="product-row" data-prod-row="${index}">
-            <td class="col-check"><input type="checkbox" data-prod-check data-id="${p.id}" aria-label="Seleccionar producto" /></td>
+          <tr data-product-id="${escapeHtml(p.id)}" class="product-row" data-prod-row="${index}">
+            <td class="col-check"><input type="checkbox" data-prod-check data-id="${escapeHtml(p.id)}" aria-label="Seleccionar producto" /></td>
             <td class="col-thumb">
-              <img src="${p.image}" alt="${p.title}" class="thumb-img" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1505740420928-5e560c06d30e?q=80&w=800&auto=format&fit=crop'" />
+              <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" class="thumb-img" loading="lazy" onerror="if(this.dataset.reserva){this.onerror=null;this.dataset.estado='sin-imagen';this.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';}else{this.dataset.reserva='1';this.src='https://images.unsplash.com/photo-1505740420928-5e560c06d30e?q=80&w=800&auto=format&fit=crop';}" />
             </td>
             <td class="col-details">
               ${(() => {
                 const targetSlug = (p.slug && p.slug.trim() && p.slug !== 'undefined' && p.slug !== 'null') ? p.slug.trim() : p.id;
                 const displayTitle = p.title_short || p.title;
-                return `<a href="/producto/${encodeURIComponent(targetSlug)}" class="row-title" data-id="${p.id}" data-slug="${p.slug || ''}" target="_blank" rel="noopener" title="Ver ficha pública del producto">${escapeHtml ? escapeHtml(displayTitle) : displayTitle}${p.variantGroup ? ' <span class="variant-related-badge" title="Producto relacionado (variantes del mismo modelo)">🔗</span>' : ''}</a>`;
+                return `<a href="/producto/${encodeURIComponent(targetSlug)}" class="row-title" data-id="${escapeHtml(p.id)}" data-slug="${escapeHtml(p.slug || '')}" target="_blank" rel="noopener" title="Ver ficha pública del producto">${escapeHtml(displayTitle)}${p.variantGroup ? ' <span class="variant-related-badge" title="Producto relacionado (variantes del mismo modelo)">🔗</span>' : ''}</a>`;
               })()}
               <div class="row-meta">
                 ${p.category ? `<span class="pill-category">${escapeHtml(p.category)}</span>` : ''}
                 ${p.subcategory_id ? `<span class="pill-subcategory">${escapeHtml((allCats.find((c) => c.id === p.subcategory_id) || {}).name || p.subcategory_id)}</span>` : ''}
-                ${p.badge ? `<span class="pill-badge">${p.badge}</span>` : ''}
-                ${p.is_duplicate ? `<span class="dup-pill" title="Duplicado ${p.duplicate_reason ? `(${p.duplicate_reason})` : ''}${p.duplicate_of ? ` de ${p.duplicate_of}` : ''}">${p.possible_duplicate ? '♻️ ¿Dup?' : '♻️ Dup'}</span>` : ''}
+                ${p.badge ? `<span class="pill-badge">${escapeHtml(p.badge)}</span>` : ''}
+                ${p.is_duplicate ? `<span class="dup-pill" title="Duplicado ${p.duplicate_reason ? `(${escapeHtml(p.duplicate_reason)})` : ''}${p.duplicate_of ? ` de ${escapeHtml(p.duplicate_of)}` : ''}">${p.possible_duplicate ? '♻️ ¿Dup?' : '♻️ Dup'}</span>` : ''}
               </div>
             </td>
             <td class="col-merchant"><span class="merchant-badge" title="${p.merchant ? `Comerciante: ${escapeHtml(p.merchant)}` : 'Red de afiliados'}">${escapeHtml(p.network_label || p.merchant || '—')}</span></td>
@@ -3726,25 +3728,25 @@ function renderTableRows(products, resetPage = true) {
               })()}
             </td>
             <td class="col-link">
-              <a href="${p.affiliateUrl}" target="_blank" rel="nofollow noopener noreferrer" class="test-link">Probar Enlace</a>
+              <a href="${safeUrl(p.affiliateUrl)}" target="_blank" rel="nofollow noopener noreferrer" class="test-link">Probar Enlace</a>
             </td>
             <td class="col-actions text-right">
               ${(() => {
                 const targetSlug = (p.slug && p.slug.trim() && p.slug !== 'undefined' && p.slug !== 'null') ? p.slug.trim() : p.id;
-                return `<a href="/producto/${encodeURIComponent(targetSlug)}" class="btn-icon-action btn-preview-card" data-id="${p.id}" data-slug="${p.slug || ''}" target="_blank" rel="noopener" title="👁️ Ver ficha del producto" aria-label="Ver ficha del producto">
+                return `<a href="/producto/${encodeURIComponent(targetSlug)}" class="btn-icon-action btn-preview-card" data-id="${escapeHtml(p.id)}" data-slug="${escapeHtml(p.slug || '')}" target="_blank" rel="noopener" title="👁️ Ver ficha del producto" aria-label="Ver ficha del producto">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                 </a>`;
               })()}
-              <button type="button" class="btn-icon-action btn-link-alternatives" data-id="${p.id}" title="🔗 Vincular Alternativas">
+              <button type="button" class="btn-icon-action btn-link-alternatives" data-id="${escapeHtml(p.id)}" title="🔗 Vincular Alternativas">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
               </button>
-              <button type="button" class="btn-icon-action btn-edit-row" data-id="${p.id}" title="Cargar en formulario">
+              <button type="button" class="btn-icon-action btn-edit-row" data-id="${escapeHtml(p.id)}" title="Cargar en formulario">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
               </button>
-              <button type="button" class="btn-icon-action btn-delete-row" data-id="${p.id}" title="Eliminar producto">
+              <button type="button" class="btn-icon-action btn-delete-row" data-id="${escapeHtml(p.id)}" title="Eliminar producto">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
               </button>
-              <button type="button" class="btn-icon-action btn-prod-detail" data-id="${p.id}" title="Ver todos los datos" data-idx="${index}" aria-expanded="false" aria-label="Ver todos los datos">
+              <button type="button" class="btn-icon-action btn-prod-detail" data-id="${escapeHtml(p.id)}" title="Ver todos los datos" data-idx="${index}" aria-expanded="false" aria-label="Ver todos los datos">
                 <svg class="prod-detail-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </button>
             </td>
@@ -3753,25 +3755,25 @@ function renderTableRows(products, resetPage = true) {
             <td colspan="11">
               <div class="product-detail-scroll">
                 <dl class="aff-detail-grid">
-              <div class="aff-detail-item"><dt>Título</dt><dd>${escapeHtml ? escapeHtml(p.title) : p.title}</dd></div>
-              <div class="aff-detail-item"><dt>Categoría</dt><dd>${p.category || '—'}</dd></div>
+              <div class="aff-detail-item"><dt>Título</dt><dd>${escapeHtml(p.title)}</dd></div>
+              <div class="aff-detail-item"><dt>Categoría</dt><dd>${escapeHtml(p.category || '—')}</dd></div>
               <div class="aff-detail-item aff-detail-curate"><dt>Categorización (edición rápida)</dt><dd class="aff-curate-controls">
-                <select class="row-cat-select" data-id="${p.id}" aria-label="Categoría del producto">${catSelectOptionsFor(p.category_id, p.category)}</select>
-                <select class="row-subcat-select" data-id="${p.id}" aria-label="Subcategoría del producto">${subcatOptionsFor(p.category_id, p.category, p.subcategory_id)}</select>
+                <select class="row-cat-select" data-id="${escapeHtml(p.id)}" aria-label="Categoría del producto">${catSelectOptionsFor(p.category_id, p.category)}</select>
+                <select class="row-subcat-select" data-id="${escapeHtml(p.id)}" aria-label="Subcategoría del producto">${subcatOptionsFor(p.category_id, p.category, p.subcategory_id)}</select>
               </dd></div>
               <div class="aff-detail-item"><dt>Red de afiliados</dt><dd>${escapeHtml(p.network_label || '—')}</dd></div>
               <div class="aff-detail-item"><dt>Comerciante</dt><dd>${escapeHtml(p.merchant || '—')}</dd></div>
-              ${p.brand ? `<div class="aff-detail-item"><dt>Marca</dt><dd>${escapeHtml ? escapeHtml(p.brand) : p.brand}</dd></div>` : ''}
-              ${p.fulfillmentProvider && p.fulfillmentProvider !== p.merchant ? `<div class="aff-detail-item"><dt>Distribuidor</dt><dd>${escapeHtml ? escapeHtml(p.fulfillmentProvider) : p.fulfillmentProvider}</dd></div>` : ''}
+              ${p.brand ? `<div class="aff-detail-item"><dt>Marca</dt><dd>${escapeHtml(p.brand)}</dd></div>` : ''}
+              ${p.fulfillmentProvider && p.fulfillmentProvider !== p.merchant ? `<div class="aff-detail-item"><dt>Distribuidor</dt><dd>${escapeHtml(p.fulfillmentProvider)}</dd></div>` : ''}
               <div class="aff-detail-item"><dt>Precio</dt><dd>${Number(p.price).toFixed(2)} €</dd></div>
               ${p.originalPrice ? `<div class="aff-detail-item"><dt>Precio original</dt><dd>${Number(p.originalPrice).toFixed(2)} €</dd></div>` : ''}
               <div class="aff-detail-item"><dt>Score de conversión</dt><dd>${Number(p.conversion_score) || 0}/100 ${p.commissionEstimate != null ? `· comisión est. ${Number(p.commissionEstimate).toFixed(2)} €` : ''}${p.sales30d != null ? ` · ${Number(p.sales30d)} ventas/30d` : ''}</dd></div>
               <div class="aff-detail-item"><dt>Estados editoriales</dt><dd>
-                <span class="state-pill state-${escapeHtml ? escapeHtml(p.ia_status || 'pending') : (p.ia_status || 'pending')}">IA: ${p.ia_status || 'pending'}</span>
-                <span class="state-pill state-${escapeHtml ? escapeHtml(p.link_status || 'pending') : (p.link_status || 'pending')}">Enlace: ${p.link_status || 'pending'}</span>
-                ${p.is_duplicate ? `<span class="state-pill state-dup">♻️ ${p.possible_duplicate ? 'posible duplicado' : 'duplicado'}${p.duplicate_of ? ` de ${p.duplicate_of}` : ''}</span>` : ''}
+                <span class="state-pill state-${escapeHtml(p.ia_status || 'pending')}">IA: ${escapeHtml(p.ia_status || 'pending')}</span>
+                <span class="state-pill state-${escapeHtml(p.link_status || 'pending')}">Enlace: ${escapeHtml(p.link_status || 'pending')}</span>
+                ${p.is_duplicate ? `<span class="state-pill state-dup">♻️ ${p.possible_duplicate ? 'posible duplicado' : 'duplicado'}${p.duplicate_of ? ` de ${escapeHtml(p.duplicate_of)}` : ''}</span>` : ''}
               </dd></div>
-              ${Array.isArray(p.normalized_tags) && p.normalized_tags.length ? `<div class="aff-detail-item"><dt>Tags normalizados (${p.normalized_tags.length})</dt><dd class="tag-chip-list">${p.normalized_tags.map((t) => `<span class="tag-chip">${escapeHtml ? escapeHtml(t) : t}</span>`).join('')}</dd></div>` : ''}
+              ${Array.isArray(p.normalized_tags) && p.normalized_tags.length ? `<div class="aff-detail-item"><dt>Tags normalizados (${p.normalized_tags.length})</dt><dd class="tag-chip-list">${p.normalized_tags.map((t) => `<span class="tag-chip">${escapeHtml(t)}</span>`).join('')}</dd></div>` : ''}
               <div class="aff-detail-item aff-detail-alternatives"><dt>Alternativas vinculadas</dt><dd>
                 ${(() => {
                   const a = p.alternatives || {};
@@ -3781,7 +3783,7 @@ function renderTableRows(products, resetPage = true) {
                   const similar = (Array.isArray(a.similarOptionIds) ? a.similarOptionIds.length : 0) || (a.similarOptionId ? 1 : 0);
                   if (!links && !premium && !cheaper && !similar) {
                     return `<div class="alt-links-summary"><span>0 vínculos</span></div>
-                    <button type="button" class="btn-secondary btn-sm btn-link-alternatives" data-id="${p.id}">🔗 Vincular Alternativas</button>`;
+                    <button type="button" class="btn-secondary btn-sm btn-link-alternatives" data-id="${escapeHtml(p.id)}">🔗 Vincular Alternativas</button>`;
                   }
                   return `<div class="alt-links-summary">
                     <span>${links} vínculo(s)</span>
@@ -3789,21 +3791,21 @@ function renderTableRows(products, resetPage = true) {
                     <span>💰 ${cheaper} económica(s)</span>
                     <span>🎯 ${similar} competidor(es)</span>
                   </div>
-                  <button type="button" class="btn-secondary btn-sm btn-link-alternatives" data-id="${p.id}">🔗 Vincular Alternativas</button>`;
+                  <button type="button" class="btn-secondary btn-sm btn-link-alternatives" data-id="${escapeHtml(p.id)}">🔗 Vincular Alternativas</button>`;
                 })()}
               </dd></div>
-              ${p.rating != null ? `<div class="aff-detail-item"><dt>Valoración</dt><dd>${Number(p.rating).toFixed(1)} ★ ${p.reviewsCount != null ? `(${p.reviewsCount} opiniones)` : ''}</dd></div>` : ''}
-              ${p.badge ? `<div class="aff-detail-item"><dt>Badge</dt><dd>${p.badge}</dd></div>` : ''}
+              ${p.rating != null ? `<div class="aff-detail-item"><dt>Valoración</dt><dd>${Number(p.rating).toFixed(1)} ★ ${p.reviewsCount != null ? `(${escapeHtml(p.reviewsCount)} opiniones)` : ''}</dd></div>` : ''}
+              ${p.badge ? `<div class="aff-detail-item"><dt>Badge</dt><dd>${escapeHtml(p.badge)}</dd></div>` : ''}
               ${p.description ? `<div class="aff-detail-item"><dt>Descripción</dt><dd>${renderDetailValue(p.description)}</dd></div>` : ''}
               ${p.verdict ? `<div class="aff-detail-item"><dt>Veredicto</dt><dd>${renderDetailValue(p.verdict)}</dd></div>` : ''}
               ${p.techSheet ? `<div class="aff-detail-item"><dt>Ficha técnica</dt><dd>${renderDetailValue(p.techSheet)}</dd></div>` : ''}
-              ${p.shippingInfo ? `<div class="aff-detail-item"><dt>Envío</dt><dd>${renderDetailValue(p.shippingInfo)}${p.shippingDays != null ? ` (${p.shippingDays} d)` : ''}${p.freeShipping ? ' · gratis' : ''}</dd></div>` : ''}
-              ${p.buyNowUrl ? `<div class="aff-detail-item"><dt>Compra directa</dt><dd><a href="${p.buyNowUrl}" target="_blank" rel="nofollow noopener" class="test-link">Abrir Buy Now</a></dd></div>` : ''}
-              <div class="aff-detail-item aff-detail-url"><dt>Enlace Afiliado</dt><dd><span class="url-chip"><a href="${p.affiliateUrl || '#'}" target="_blank" rel="nofollow noopener noreferrer" class="url-chip-text" title="${p.affiliateUrl || ''}" style="word-break:break-all;">${p.affiliateUrl ? (escapeHtml ? escapeHtml(p.affiliateUrl) : p.affiliateUrl) : '— Sin enlace de afiliado —'}</a><button type="button" class="url-chip-btn url-chip-copy" data-url="${p.affiliateUrl || ''}" title="Copiar enlace" aria-label="Copiar enlace"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button><button type="button" class="url-chip-btn url-chip-toggle" title="Mostrar u ocultar la URL completa" aria-label="Desplegar URL"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg></button></span></dd></div>
-              ${p.specs && Object.keys(p.specs).length ? `<div class="aff-detail-item"><dt>Especificaciones</dt><dd>${renderDetailValue(Object.entries(p.specs).map(([k, v]) => `${escapeHtml ? escapeHtml(k) : k}: ${escapeHtml ? escapeHtml(String(v)) : v}`).join(' · '))}</dd></div>` : ''}
+              ${p.shippingInfo ? `<div class="aff-detail-item"><dt>Envío</dt><dd>${renderDetailValue(p.shippingInfo)}${p.shippingDays != null ? ` (${escapeHtml(p.shippingDays)} d)` : ''}${p.freeShipping ? ' · gratis' : ''}</dd></div>` : ''}
+              ${p.buyNowUrl ? `<div class="aff-detail-item"><dt>Compra directa</dt><dd><a href="${safeUrl(p.buyNowUrl)}" target="_blank" rel="nofollow noopener" class="test-link">Abrir Buy Now</a></dd></div>` : ''}
+              <div class="aff-detail-item aff-detail-url"><dt>Enlace Afiliado</dt><dd><span class="url-chip"><a href="${safeUrl(p.affiliateUrl)}" target="_blank" rel="nofollow noopener noreferrer" class="url-chip-text" title="${escapeHtml(p.affiliateUrl || '')}" style="word-break:break-all;">${p.affiliateUrl ? (escapeHtml(p.affiliateUrl)) : '— Sin enlace de afiliado —'}</a><button type="button" class="url-chip-btn url-chip-copy" data-url="${escapeHtml(p.affiliateUrl || '')}" title="Copiar enlace" aria-label="Copiar enlace"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button><button type="button" class="url-chip-btn url-chip-toggle" title="Mostrar u ocultar la URL completa" aria-label="Desplegar URL"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg></button></span></dd></div>
+              ${p.specs && Object.keys(p.specs).length ? `<div class="aff-detail-item"><dt>Especificaciones</dt><dd>${renderDetailValue(Object.entries(p.specs).map(([k, v]) => `${k}: ${String(v)}`).join(' · '))}</dd></div>` : ''}
               ${Array.isArray(p.pros) && p.pros.length ? `<div class="aff-detail-item"><dt>Pros</dt><dd>${renderDetailValue(p.pros.join(' · '))}</dd></div>` : ''}
               ${Array.isArray(p.cons) && p.cons.length ? `<div class="aff-detail-item"><dt>Contras</dt><dd>${renderDetailValue(p.cons.join(' · '))}</dd></div>` : ''}
-              ${p.condition ? `<div class="aff-detail-item"><dt>Estado físico</dt><dd>${escapeHtml ? escapeHtml(p.condition) : p.condition}</dd></div>` : ''}
+              ${p.condition ? `<div class="aff-detail-item"><dt>Estado físico</dt><dd>${escapeHtml(p.condition)}</dd></div>` : ''}
               ${(() => {
                 // Datos crudos de la red de origen capturados en «Importar»/«Construir
                 // Catálogo»: igual que la tabla de Importar, se listan aquí para que
@@ -3815,7 +3817,7 @@ function renderTableRows(products, resetPage = true) {
                   ['Stock', typeof p.inStock === 'boolean' ? (p.inStock ? 'En stock' : 'Sin stock') : null],
                   ['Visitas', p.visits],
                 ].filter(([, v]) => v != null && v !== '');
-                return raw.map(([k, v]) => `<div class="aff-detail-item"><dt>${k}</dt><dd>${escapeHtml ? escapeHtml(String(v)) : v}</dd></div>`).join('');
+                return raw.map(([k, v]) => `<div class="aff-detail-item"><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(String(v))}</dd></div>`).join('');
               })()}
               ${(() => {
                 // Resto de `extra` específico del conector (Tienda, Almacén Local,
@@ -3823,10 +3825,10 @@ function renderTableRows(products, resetPage = true) {
                 if (!p.extra || typeof p.extra !== 'object') return '';
                 return Object.entries(p.extra)
                   .filter(([k, v]) => k !== 'crossMerchant' && v != null && v !== '' && typeof v !== 'object')
-                  .map(([k, v]) => `<div class="aff-detail-item"><dt>${escapeHtml ? escapeHtml(k) : k}</dt><dd>${renderDetailValue(String(v))}</dd></div>`)
+                  .map(([k, v]) => `<div class="aff-detail-item"><dt>${escapeHtml(k)}</dt><dd>${renderDetailValue(String(v))}</dd></div>`)
                   .join('');
               })()}
-              ${Array.isArray(p.gallery) && p.gallery.length ? `<div class="aff-detail-item is-images"><dt>Galería (${p.gallery.length})</dt><dd class="aff-detail-thumbs">${p.gallery.map((u)=>`<a href="${u}" target="_blank" rel="noopener noreferrer"><img src="${u}" alt="" loading="lazy" /></a>`).join('')}</dd></div>` : ''}
+              ${Array.isArray(p.gallery) && p.gallery.length ? `<div class="aff-detail-item is-images"><dt>Galería (${p.gallery.length})</dt><dd class="aff-detail-thumbs">${p.gallery.map((u)=>`<a href="${safeUrl(u)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(u)}" alt="" loading="lazy" /></a>`).join('')}</dd></div>` : ''}
                 </dl>
               </div>
             </td>
@@ -4052,7 +4054,7 @@ function renderTableRows(products, resetPage = true) {
           <label for="prodFRatingMin">Valoración</label>
           <select id="prodFRatingMin">
             <option value="">Cualquiera</option>
-            ${PROD_RATING_OPTIONS.map((r) => `<option value="${r.value}"${r.value === keepRating ? ' selected' : ''}>${escapeHtml(r.label)}</option>`).join('')}
+            ${PROD_RATING_OPTIONS.map((r) => `<option value="${escapeHtml(r.value)}"${r.value === keepRating ? ' selected' : ''}>${escapeHtml(r.label)}</option>`).join('')}
           </select>
         </div>
         <div class="filter-field prod-range-field" data-range-field="price">
@@ -4067,7 +4069,7 @@ function renderTableRows(products, resetPage = true) {
           <label for="prodFDiscRange">Descuento</label>
           <select id="prodFDiscRange">
             <option value="">Cualquiera</option>
-            ${PROD_DISCOUNT_RANGES.map((r) => `<option value="${r.value}"${r.value === keepDisc ? ' selected' : ''}>${escapeHtml(r.label)}</option>`).join('')}
+            ${PROD_DISCOUNT_RANGES.map((r) => `<option value="${escapeHtml(r.value)}"${r.value === keepDisc ? ' selected' : ''}>${escapeHtml(r.label)}</option>`).join('')}
           </select>
         </div>`;
       // Orden pedido: Valoración, después Precio, después Descuento y, al final,
@@ -4432,7 +4434,7 @@ function renderTableRows(products, resetPage = true) {
             if (index > 0 && n - wanted[index - 1] > 1) {
               pagesHtml += '<span class="ac-page-gap" aria-hidden="true">...</span>';
             }
-            pagesHtml += `<button type="button" class="ac-page-btn${n === currentPage ? ' is-current' : ''}" data-ac-page="${n}" aria-label="Página ${n}"${n === currentPage ? ' aria-current="page"' : ''}>${n}</button>`;
+            pagesHtml += `<button type="button" class="ac-page-btn${n === currentPage ? ' is-current' : ''}" data-ac-page="${Number(n)}" aria-label="Página ${Number(n)}"${n === currentPage ? ' aria-current="page"' : ''}>${Number(n)}</button>`;
           });
         }
 
@@ -4545,7 +4547,7 @@ function renderTableRows(products, resetPage = true) {
       const sorted = Array.from(networks.entries()).sort((a, b) => a[1].localeCompare(b[1], 'es'));
       let html = '<option value="">Todas las redes</option>';
       sorted.forEach(([id, label]) => {
-        html += `<option value="${escapeHtml ? escapeHtml(id) : id}"${id === current ? ' selected' : ''}>${escapeHtml ? escapeHtml(label) : label}</option>`;
+        html += `<option value="${escapeHtml(id)}"${id === current ? ' selected' : ''}>${escapeHtml(label)}</option>`;
       });
       select.innerHTML = html;
       if (current && networks.has(current)) {
@@ -4600,7 +4602,7 @@ function renderTableRows(products, resetPage = true) {
           const cats = Array.from(info.cats.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
           if (!cats.length) return;
           const optionsHtml = cats
-            .map((cat) => `<option value="${escapeHtml(netId)}::${escapeHtml(cat.id || cat.name)}">${escapeHtml(cat.name)} (${cat.count})</option>`)
+            .map((cat) => `<option value="${escapeHtml(netId)}::${escapeHtml(cat.id || cat.name)}">${escapeHtml(cat.name)} (${Number(cat.count)})</option>`)
             .join('');
           html += fixedNetwork ? optionsHtml : `<optgroup label="${escapeHtml(info.label)}">${optionsHtml}</optgroup>`;
         });
@@ -5275,13 +5277,13 @@ function renderTableRows(products, resetPage = true) {
           const speedLabel = s.speed === 'slow' ? 'vel: lenta' : (s.speed === 'fast' ? 'vel: rápida' : (s.speed === 'none' ? 'vel: manual' : 'vel: normal'));
           return `
           <div class="section-admin-row">
-            <strong>${escapeHtml ? escapeHtml(s.title) : s.title}</strong> <span class="admin-tag-pill">${s.published ? 'publicada' : 'oculta'}</span>
+            <strong>${escapeHtml(s.title)}</strong> <span class="admin-tag-pill">${s.published ? 'publicada' : 'oculta'}</span>
             <span class="admin-tag-pill">${s.position === 'above' ? 'encima catálogo' : 'debajo catálogo'}</span>
             <span class="admin-tag-pill">${speedLabel}</span>
             <span class="muted">${(s.productIds || []).length} producto(s)</span>
-            <button type="button" class="btn-secondary btn-sm" data-section-edit="${s.id}" title="Editar sección">✏️ Editar</button>
-            <button type="button" class="btn-secondary btn-sm" data-section-toggle="${s.id}" data-published="${!s.published}">${s.published ? 'Ocultar' : 'Publicar'}</button>
-            <button type="button" class="btn-danger-ghost btn-sm" data-section-delete="${s.id}">Eliminar</button>
+            <button type="button" class="btn-secondary btn-sm" data-section-edit="${escapeHtml(s.id)}" title="Editar sección">✏️ Editar</button>
+            <button type="button" class="btn-secondary btn-sm" data-section-toggle="${escapeHtml(s.id)}" data-published="${!s.published}">${s.published ? 'Ocultar' : 'Publicar'}</button>
+            <button type="button" class="btn-danger-ghost btn-sm" data-section-delete="${escapeHtml(s.id)}">Eliminar</button>
           </div>
         `;
         }).join('');
@@ -5336,11 +5338,11 @@ function renderTableRows(products, resetPage = true) {
         if (!suggestions.length) { sectionSuggestionsList.innerHTML = '<p class="text-muted">El catálogo aún no tiene suficientes productos para proponer secciones.</p>'; return; }
         sectionSuggestionsList.innerHTML = suggestions.map((s) => `
           <div class="suggestion-card">
-            <span class="suggestion-card-title">${escapeHtml ? escapeHtml(s.title) : s.title}</span>
-            <span class="suggestion-card-desc">${escapeHtml ? escapeHtml(s.description) : s.description}</span>
-            <span class="suggestion-card-meta">${s.productIds.length} producto(s) · ${escapeHtml ? escapeHtml(s.reason) : s.reason}</span>
+            <span class="suggestion-card-title">${escapeHtml(s.title)}</span>
+            <span class="suggestion-card-desc">${escapeHtml(s.description)}</span>
+            <span class="suggestion-card-meta">${s.productIds.length} producto(s) · ${escapeHtml(s.reason)}</span>
             <div class="suggestion-card-actions">
-              <button type="button" class="btn-success btn-sm" data-suggestion-create="${s.key}">${s.existingSectionId ? 'Actualizar' : '+ Crear'}</button>
+              <button type="button" class="btn-success btn-sm" data-suggestion-create="${escapeHtml(s.key)}">${s.existingSectionId ? 'Actualizar' : '+ Crear'}</button>
             </div>
           </div>
         `).join('');
@@ -5764,6 +5766,23 @@ function renderTableRows(products, resetPage = true) {
         .replace(/'/g, '&#39;');
     }
 
+    /** URL de un dato externo apta para navegar: sólo http(s) o relativa; cualquier otro esquema (javascript:, data:…) devuelve ''. */
+    function httpUrl(value) {
+      const raw = String(value ?? '').trim();
+      if (!raw) return '';
+      try {
+        const { protocol } = new URL(raw, window.location.origin);
+        return protocol === 'http:' || protocol === 'https:' ? raw : '';
+      } catch {
+        return '';
+      }
+    }
+
+    /** La anterior, lista para un atributo href. */
+    function safeUrl(value) {
+      return escapeHtml(httpUrl(value) || '#');
+    }
+
     function newFieldRowHtml(label = '', secret = true, required = true) {
       return `
         <div class="new-field-row">
@@ -5873,7 +5892,7 @@ function renderTableRows(products, resetPage = true) {
                 </span>
                 <button type="button" class="btn-danger-ghost btn-sm" data-network-delete="${escapeHtml(network.id)}">Desconectar</button>
                 <button type="button" class="btn-danger-ghost btn-sm network-remove" data-network-remove="${escapeHtml(network.id)}" title="Eliminar este afiliado de la lista">Eliminar</button>
-                ${network.docUrl ? `<a class="network-doc" href="${escapeHtml(network.docUrl)}" target="_blank" rel="noopener noreferrer">Documentación</a>` : ''}
+                ${network.docUrl ? `<a class="network-doc" href="${safeUrl(network.docUrl)}" target="_blank" rel="noopener noreferrer">Documentación</a>` : ''}
               </div>
               <p class="network-feedback" data-network-feedback="${escapeHtml(network.id)}">${escapeHtml(network.statusDetail || '')}</p>
             </form>
@@ -6150,14 +6169,14 @@ function renderTableRows(products, resetPage = true) {
       return '';
     }
 
-    const money = (value, currency = 'EUR') => (value == null || value === '' ? '—' : `${Number(value).toFixed(2)} ${currency === 'EUR' ? '€' : currency}`);
+    const money = (value, currency = 'EUR') => (value == null || value === '' ? '—' : `${Number(value).toFixed(2)} ${currency === 'EUR' ? '€' : escapeHtml(currency)}`);
 
     /** Chip compacto de URL: una sola línea con ellipsis + copiar + desplegar. */
     function renderUrlChip(raw) {
       const url = escapeHtml(raw);
       return `
         <span class="url-chip">
-          <a href="${url}" target="_blank" rel="noopener noreferrer" class="url-chip-text" title="${url}">${url}</a>
+          <a href="${safeUrl(raw)}" target="_blank" rel="noopener noreferrer" class="url-chip-text" title="${url}">${url}</a>
           <button type="button" class="url-chip-btn url-chip-copy" data-url="${url}" title="Copiar enlace" aria-label="Copiar enlace">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
           </button>
@@ -6312,7 +6331,7 @@ function renderTableRows(products, resetPage = true) {
       const images = detailImageUrls(product);
       if (!images.length) return fields;
       const cells = images
-        .map((url) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(url)}" alt="" loading="lazy" /></a>`)
+        .map((url) => `<a href="${safeUrl(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(url)}" alt="" loading="lazy" /></a>`)
         .join('');
       return `${fields}<div class="aff-detail-item is-images"><dt>Imágenes (${images.length})</dt><dd class="aff-detail-thumbs">${cells}</dd></div>`;
     }
@@ -7092,14 +7111,14 @@ function renderTableRows(products, resetPage = true) {
 
     function aliPagerHtml(page, pages, total, start, shown) {
       if (total === 0) return '';
-      const info = `<span class="ac-page-info">Mostrando ${start + 1}–${start + shown} de ${total}</span>`;
+      const info = `<span class="ac-page-info">Mostrando ${Number(start) + 1}–${Number(start) + Number(shown)} de ${Number(total)}</span>`;
       const perPage = `<label class="ac-per-page" title="Elige cuántos productos quieres ver por página">Por página
         <select data-ac-per-page aria-label="Productos por página" style="padding: 0px;">
-          ${[25, 50, 75].map((n) => `<option value="${n}"${n === aliPageSize ? ' selected' : ''}>${n}</option>`).join('')}
+          ${[25, 50, 75].map((n) => `<option value="${Number(n)}"${n === aliPageSize ? ' selected' : ''}>${Number(n)}</option>`).join('')}
         </select></label>`;
       if (pages <= 1) return `<div class="ac-pager">${info}${perPage}</div>`;
       const btn = (label, target, opts = {}) =>
-        `<button type="button" class="ac-page-btn${opts.current ? ' is-current' : ''}" data-ac-page="${target}"${opts.disabled ? ' disabled' : ''}${opts.title ? ` title="${opts.title}"` : ''}>${label}</button>`;
+        `<button type="button" class="ac-page-btn${opts.current ? ' is-current' : ''}" data-ac-page="${Number(target)}"${opts.disabled ? ' disabled' : ''}${opts.title ? ` title="${escapeHtml(opts.title)}"` : ''}>${escapeHtml(label)}</button>`;
       const wanted = [...new Set([1, pages, page - 1, page, page + 1])]
         .filter((n) => n >= 1 && n <= pages)
         .sort((a, b) => a - b);
@@ -7244,9 +7263,9 @@ function renderTableRows(products, resetPage = true) {
                   <td class="aff-num"><span class="aff-store">${escapeHtml(network)}</span></td>
                   <td class="aff-num">${money(product.price, product.currency)}</td>
                   <td class="aff-num ac-discount">${discount ? escapeHtml(discount) : '—'}</td>
-                  <td class="aff-num">${product.commissionRate != null ? `${product.commissionRate}%` : '—'}</td>
+                  <td class="aff-num">${product.commissionRate != null ? `${escapeHtml(product.commissionRate)}%` : '—'}</td>
                   <td class="aff-num">${product.commissionAmount != null ? money(product.commissionAmount, product.currency) : '—'}</td>
-                  <td class="aff-num">${sales != null ? sales : '—'}</td>
+                  <td class="aff-num">${sales != null ? escapeHtml(sales) : '—'}</td>
                   <td class="aff-num">${aliConditionBadge(product)}</td>
                     <td class="aff-actions">
                       <button type="button" class="${addBtnClass}" data-ac-import="${index}"${yaAnadido ? ' disabled title="Ya está en el catálogo"' : ''}>${yaAnadido ? 'Añadido' : 'Añadir'}</button>
@@ -8238,7 +8257,7 @@ function renderTableRows(products, resetPage = true) {
               </div>
             </td>
             <td class="cat-keywords-cell">${keywordsHtml}</td>
-            <td class="cat-count-cell" style="text-align: center;">${productCount}</td>
+            <td class="cat-count-cell" style="text-align: center;">${escapeHtml(productCount)}</td>
             <td class="cat-actions-cell">${actionsHtml}</td>
           </tr>
         `;
@@ -8490,37 +8509,17 @@ function renderTableRows(products, resetPage = true) {
       }
     });
 
-    /** Selecciona una categoría y muestra la cabecera visual con imagen representativa. */
+    /** Selecciona una categoría y muestra su cabecera. No consulta proveedores. */
     let selectedCategorySlug = '';
     async function selectCategory(category) {
       selectedCategorySlug = category.slug;
       const headerBar = document.getElementById('categoryHeaderBar');
       const headerTitle = document.getElementById('categoryHeaderTitle');
       const headerDesc = document.getElementById('categoryHeaderDesc');
-      const headerImage = document.getElementById('categoryHeaderImage');
 
       if (headerBar) headerBar.hidden = false;
       if (headerTitle) headerTitle.textContent = category.icon ? `${category.icon} ${category.name}` : category.name;
       if (headerDesc) headerDesc.textContent = `${category.productCount ?? 0} producto(s) en esta categoría.`;
-
-      // Buscar imagen representativa: primer producto de esta categoría con imagen
-      if (headerImage) {
-        headerImage.style.backgroundImage = 'none';
-        try {
-          const res = await fetch(`/api/products/search?category=${encodeURIComponent(category.slug)}&limit=1`);
-          const data = await res.json();
-          if (data.success && Array.isArray(data.products) && data.products.length > 0) {
-            const product = data.products[0];
-            if (product.image) {
-              headerImage.style.backgroundImage = `linear-gradient(90deg, transparent 40%, rgba(11,18,32,0.95) 100%), url("${product.image}")`;
-              headerImage.style.backgroundSize = 'cover';
-              headerImage.style.backgroundPosition = 'center right';
-            }
-          }
-        } catch (_) {
-          // Silencioso: si falla, no hay imagen
-        }
-      }
 
       // Resaltar fila seleccionada
       document.querySelectorAll('.cat-row').forEach((row) => {
@@ -9658,14 +9657,14 @@ function renderTableRows(products, resetPage = true) {
           const already = p.variantGroup ? ` (ya en grupo «${p.variantGroup}»)` : '';
           return `
             <div style="display:flex;align-items:center;gap:.75rem;padding:.75rem;border:1px solid var(--color-border);border-radius:8px;margin-bottom:.75rem;background:#0b1220;">
-              <img src="${p.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?q=80&w=60&auto=format&fit=crop'}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:6px;" />
+              <img src="${escapeHtml(p.image || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?q=80&w=60&auto=format&fit=crop')}" alt="" style="width:48px;height:48px;object-fit:cover;border-radius:6px;" />
               <div style="flex:1;min-width:0;">
                 <div style="font-weight:700;color:var(--color-text-main);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.title)}</div>
-                <div style="font-size:.75rem;color:var(--color-text-muted);">${p.merchant || '—'}${p.price != null ? ` · ${Number(p.price).toFixed(2)} €` : ''}${already}</div>
+                <div style="font-size:.75rem;color:var(--color-text-muted);">${escapeHtml(p.merchant || '—')}${p.price != null ? ` · ${Number(p.price).toFixed(2)} €` : ''}${escapeHtml(already)}</div>
               </div>
               <label style="flex:0 0 auto;display:flex;align-items:center;gap:.4rem;">
                 <span style="font-size:.75rem;color:var(--color-text-muted);white-space:nowrap;">Característica:</span>
-                <input type="text" data-id="${p.id}" value="${escapeHtmlAttr(p.variantFeature || '')}" placeholder="Ej: 2 TB" style="width:110px;padding:.35rem .5rem;border:1px solid var(--color-border);border-radius:4px;background:#070c16;color:var(--color-text-main);font-size:.8rem;" />
+                <input type="text" data-id="${escapeHtml(p.id)}" value="${escapeHtml(p.variantFeature || '')}" placeholder="Ej: 2 TB" style="width:110px;padding:.35rem .5rem;border:1px solid var(--color-border);border-radius:4px;background:#070c16;color:var(--color-text-main);font-size:.8rem;" />
               </label>
             </div>
           `;
@@ -10048,24 +10047,24 @@ function renderTableRows(products, resetPage = true) {
       }
       tpAiProviders.innerHTML = providers.map((p) => {
         const free = (p.freeModels || []).length
-          ? `<div class="tp-ai-free">Gratuitos: ${(p.freeModels || []).join(' · ')}</div>`
+          ? `<div class="tp-ai-free">Gratuitos: ${escapeHtml((p.freeModels || []).join(' · '))}</div>`
           : '<div class="tp-ai-free">Sin modelos gratuitos.</div>';
         const key = p.keyMasked
-          ? `<div class="tp-ai-free">Clave: ${p.keyMasked} (${p.keySource === 'env' ? 'entorno' : 'panel'})</div>`
+          ? `<div class="tp-ai-free">Clave: ${escapeHtml(p.keyMasked)} (${p.keySource === 'env' ? 'entorno' : 'panel'})</div>`
           : '';
         const usage = p.usage && Object.keys(p.usage).length
-          ? `<div class="tp-ai-usage">Cuota / uso: ${Object.entries(p.usage).map((e) => `${e[0]}=${e[1]}`).join(' · ')}</div>`
+          ? `<div class="tp-ai-usage">Cuota / uso: ${escapeHtml(Object.entries(p.usage).map((e) => `${e[0]}=${e[1]}`).join(' · '))}</div>`
           : '';
-        const note = p.pricingNote ? `<div class="tp-ai-free">${p.pricingNote}</div>` : '';
-        const docs = p.docsUrl ? `<div class="tp-ai-free"><a href="${p.docsUrl}" target="_blank" rel="noopener noreferrer">Documentación ↗</a></div>` : '';
+        const note = p.pricingNote ? `<div class="tp-ai-free">${escapeHtml(p.pricingNote)}</div>` : '';
+        const docs = p.docsUrl ? `<div class="tp-ai-free"><a href="${safeUrl(p.docsUrl)}" target="_blank" rel="noopener noreferrer">Documentación ↗</a></div>` : '';
         return `<div class="tp-ai-card">
-          <div class="tp-ai-card-head" role="button" tabindex="0" aria-expanded="false" aria-controls="ai-detail-${p.id}" title="Desplegar detalles de ${p.name || p.id}">
-            <span>${p.name || p.id}</span>
+          <div class="tp-ai-card-head" role="button" tabindex="0" aria-expanded="false" aria-controls="ai-detail-${escapeHtml(p.id)}" title="Desplegar detalles de ${escapeHtml(p.name || p.id)}">
+            <span>${escapeHtml(p.name || p.id)}</span>
             <span class="tp-ai-badge ${aiBadgeClass(p.status)}">${aiBadgeLabel(p.status)}</span>
             <span class="tp-ai-chevron" aria-hidden="true">▸</span>
           </div>
-          <div id="ai-detail-${p.id}" class="tp-ai-card-body" hidden>
-            <div class="tp-ai-card-detail">${p.detail || ''}</div>
+          <div id="ai-detail-${escapeHtml(p.id)}" class="tp-ai-card-body" hidden>
+            <div class="tp-ai-card-detail">${escapeHtml(p.detail || '')}</div>
             ${key}${free}${note}${docs}${usage}
           </div>
         </div>`;
@@ -10105,7 +10104,7 @@ function renderTableRows(products, resetPage = true) {
         if (!res.ok || !data.success) throw new Error(data.message || 'No se pudo obtener el estado de la IA.');
         renderAiProviders(data.providers);
       } catch (err) {
-        tpAiProviders.innerHTML = `<div class="loading-panel">No se pudo cargar el estado: ${(err && err.message) || 'error de red'}.</div>`;
+        tpAiProviders.innerHTML = `<div class="loading-panel">No se pudo cargar el estado: ${escapeHtml((err && err.message) || 'error de red')}.</div>`;
       } finally {
         if (btn) btn.disabled = false;
         if (spinner) spinner.hidden = true;
@@ -10245,7 +10244,7 @@ function renderTableRows(products, resetPage = true) {
           const sources = document.createElement('div');
           sources.className = 'aic-sources';
           sources.innerHTML = '🔎 Fuentes: ' + citations
-            .map((c) => `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer nofollow">${escapeHtml(c.title || c.url)}</a>`)
+            .map((c) => `<a href="${safeUrl(c.url)}" target="_blank" rel="noopener noreferrer nofollow">${escapeHtml(c.title || c.url)}</a>`)
             .join(' · ');
           div.appendChild(sources);
         }
@@ -10287,10 +10286,10 @@ function renderTableRows(products, resetPage = true) {
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.message || 'No se pudo cargar la consola.');
         const previous = aicProvider.value;
-        let html = `<option value="">Automático (${AI_PROVIDER_NAMES[data.defaultProvider] || data.defaultProvider || 'proveedor configurado'})</option>`;
+        let html = `<option value="">Automático (${escapeHtml(AI_PROVIDER_NAMES[data.defaultProvider] || data.defaultProvider || 'proveedor configurado')})</option>`;
         (data.providers || []).forEach((p) => {
           if (!p.configured) return;
-          html += `<option value="${p.id}">${AI_PROVIDER_NAMES[p.id] || p.id}</option>`;
+          html += `<option value="${escapeHtml(p.id)}">${escapeHtml(AI_PROVIDER_NAMES[p.id] || p.id)}</option>`;
         });
         if (data.opencode && data.opencode.available) html += '<option value="opencode">OpenCode (local, en el servidor)</option>';
         aicProvider.innerHTML = html;
@@ -10320,7 +10319,7 @@ function renderTableRows(products, resetPage = true) {
           // Filtrar por proveedor cuando se ha seleccionado uno concreto.
           if (providerId && p.id !== providerId) return;
           (p.freeModels || []).forEach((model) => {
-            html += `<option value="${escapeHtml(String(model))}">${AI_PROVIDER_NAMES[p.id] || p.id} · ${escapeHtml(String(model))}</option>`;
+            html += `<option value="${escapeHtml(String(model))}">${escapeHtml(AI_PROVIDER_NAMES[p.id] || p.id)} · ${escapeHtml(String(model))}</option>`;
           });
         });
         aicModel.innerHTML = html;
@@ -10430,8 +10429,8 @@ function renderTableRows(products, resetPage = true) {
         return;
       }
       box.innerHTML = skills.map((s) =>
-        '<div class="skill-chip"><span>' + s.text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</span>' +
-        '<button type="button" data-skill-del="' + s.id + '" title="Eliminar esta instrucción" aria-label="Eliminar skill">×</button></div>'
+        '<div class="skill-chip"><span>' + escapeHtml(s.text) + '</span>' +
+        '<button type="button" data-skill-del="' + escapeHtml(s.id) + '" title="Eliminar esta instrucción" aria-label="Eliminar skill">×</button></div>'
       ).join('');
     }
 

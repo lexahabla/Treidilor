@@ -3816,6 +3816,7 @@ const headerCategoryPanelHtml = `
 
     <!-- Buscador en cabecera: lógica de cascada, envío y sugerencias -->
     <script>
+      import { urlHttp } from '../lib/htmlSeguro';
       (function () {
         'use strict';
 
@@ -3825,6 +3826,9 @@ const headerCategoryPanelHtml = `
         const searchInput = searchForm.querySelector<HTMLInputElement>('.ns-input');
         const searchDrop = searchForm.querySelector<HTMLElement>('.cm-search-drop');
         const clearBtn = searchForm.querySelector<HTMLElement>('.ns-clear');
+
+        /** Enlace de un resultado: sólo http(s) o rutas relativas. */
+        const safeUrl = (valor: string) => escapeHtml(urlHttp(valor) || '#');
 
         /** Item devuelto por /api/search para el desplegable de sugerencias. */
         type SearchHit = {
@@ -3918,7 +3922,7 @@ const headerCategoryPanelHtml = `
             searchDrop.innerHTML = hits
               .map(
                 (hit) => `
-                  <a class="cm-drop-item" href="${escapeHtml(hit.url)}">
+                  <a class="cm-drop-item" href="${safeUrl(hit.url)}">
                     <img src="${escapeHtml(hit.image)}" alt="" loading="lazy" width="42" height="42" />
                     <span class="cm-drop-body">
                       <span class="cm-drop-title">${escapeHtml(hit.title)}</span>
@@ -3927,7 +3931,7 @@ const headerCategoryPanelHtml = `
                         ${hit.merchant ? `<span class="cm-drop-sep" aria-hidden="true">·</span><span class="cm-drop-merchant">${escapeHtml(hit.merchant)}</span>` : ''}
                       </span>
                     </span>
-                    ${hit.discountPct ? `<span class="cm-drop-discount">-${hit.discountPct}%</span>` : ''}
+                    ${hit.discountPct ? `<span class="cm-drop-discount">-${escapeHtml(String(hit.discountPct))}%</span>` : ''}
                   </a>`,
               )
               .join('');
@@ -4070,7 +4074,11 @@ const headerCategoryPanelHtml = `
             for (const wrap of [headerAvatarWrap, headerAvatarMenu]) {
               if (!wrap) continue;
               if (user.avatar) {
-                wrap.innerHTML = `<img src="/api/radar/auth/avatar${v}" alt="${displayName}" onerror="this.onerror=null;this.parentElement.textContent='${initial}'" />`;
+                const foto = document.createElement('img');
+                foto.alt = displayName;
+                foto.onerror = () => { foto.onerror = null; wrap.textContent = initial; };
+                foto.src = `/api/radar/auth/avatar${v}`;
+                wrap.replaceChildren(foto);
               } else {
                 wrap.textContent = initial;
               }
@@ -4155,11 +4163,11 @@ const headerCategoryPanelHtml = `
           }
 
           const itemsHtml = profiles.map((p: BuyerProfile) => `
-            <button type="button" class="nav-profile-option${p.id === active?.id ? ' is-active' : ''}" data-bp-select="${p.id}">
-              <span class="nav-profile-option-dot" style="background:${hslString(buyerProfileColor(p))}" aria-hidden="true"></span>
+            <button type="button" class="nav-profile-option${p.id === active?.id ? ' is-active' : ''}" data-bp-select="${escapeHtmlNav(p.id)}">
+              <span class="nav-profile-option-dot" style="background:${escapeHtmlNav(hslString(buyerProfileColor(p)))}" aria-hidden="true"></span>
               <span>${escapeHtmlNav(p.name)}</span>
               ${p.id === active?.id ? '<span class="nav-profile-option-check" aria-hidden="true">✓</span>' : ''}
-              <span class="nav-profile-option-delete" data-bp-delete="${p.id}" title="Eliminar perfil" role="button" aria-label="Eliminar perfil ${escapeHtmlNav(p.name)}">
+              <span class="nav-profile-option-delete" data-bp-delete="${escapeHtmlNav(p.id)}" title="Eliminar perfil" role="button" aria-label="Eliminar perfil ${escapeHtmlNav(p.name)}">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
               </span>
             </button>
@@ -4337,8 +4345,9 @@ const headerCategoryPanelHtml = `
           }
 
           radarDrawerItems.innerHTML = products.map((p) => {
+            const esc = (valor: unknown) => String(valor ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
             const storeName = p.store ? (p.store === 'aliexpress' ? 'AliExpress' : p.store.charAt(0).toUpperCase() + p.store.slice(1)) : 'Tienda';
-            const safeTitle = (p.title || 'Producto').replace(/"/g, '&quot;');
+            const safeTitle = esc(p.title || 'Producto');
             const priceDisplay = formatPrice(p);
             const checkoutUrl = `/checkout/${encodeURIComponent(p.id)}`;
             const productUrl = `/producto/${encodeURIComponent(p.id)}`;
@@ -4346,7 +4355,7 @@ const headerCategoryPanelHtml = `
             return `
               <article class="radar-drawer-item">
                 <a href="${productUrl}" class="radar-drawer-thumb" title="${safeTitle}">
-                  ${p.image ? `<img src="${p.image}" alt="${safeTitle}" loading="lazy" />` : `
+                  ${p.image ? `<img src="${esc(p.image)}" alt="${safeTitle}" loading="lazy" />` : `
                     <div class="radar-drawer-no-img">
                       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>
@@ -4354,8 +4363,8 @@ const headerCategoryPanelHtml = `
                 </a>
                 <div class="radar-drawer-item-info">
                   <div class="radar-drawer-item-top">
-                    <span class="radar-drawer-store-tag">${storeName}</span>
-                    <button type="button" class="radar-drawer-item-remove" data-drawer-remove="${p.id}" aria-label="Eliminar producto" title="Quitar de mi carrito">
+                    <span class="radar-drawer-store-tag">${esc(storeName)}</span>
+                    <button type="button" class="radar-drawer-item-remove" data-drawer-remove="${esc(p.id)}" aria-label="Eliminar producto" title="Quitar de mi carrito">
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polyline points="3 6 5 6 21 6"></polyline>
                         <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -4364,12 +4373,12 @@ const headerCategoryPanelHtml = `
                   </div>
                   <a href="${productUrl}" class="radar-drawer-item-title" title="${safeTitle}">${safeTitle}</a>
                   <div class="radar-drawer-item-bottom">
-                    <span class="radar-drawer-item-price">${priceDisplay}</span>
+                    <span class="radar-drawer-item-price">${esc(priceDisplay)}</span>
                     <span class="radar-drawer-item-actions">
-                      <button type="button" class="radar-drawer-item-share" data-drawer-share="${p.id}" data-share-title="${safeTitle}" aria-label="Compartir producto" title="Compartir producto">
+                      <button type="button" class="radar-drawer-item-share" data-drawer-share="${esc(p.id)}" data-share-title="${safeTitle}" aria-label="Compartir producto" title="Compartir producto">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"></line><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"></line></svg>
                       </button>
-                      <a href="${checkoutUrl}" class="radar-drawer-item-buy exit-cta" data-asin="${p.id}" data-title="${safeTitle}">
+                      <a href="${checkoutUrl}" class="radar-drawer-item-buy exit-cta" data-asin="${esc(p.id)}" data-title="${safeTitle}">
                         <span>Comprar</span>
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
                       </a>

@@ -7,6 +7,7 @@
 export const prerender = false;
 
 import Layout from '../../../layouts/Layout.astro';
+import { jsonLd } from '../../../lib/jsonLd';
 import AdminNav from '../../../components/AdminNav.astro';
 import AdminSectionHeader from '../../../components/admin/AdminSectionHeader.astro';
 import AdminUserMenu from '../../../components/AdminUserMenu.astro';
@@ -129,8 +130,8 @@ const rangoVentas = rangoDesdeParamsTrafico(Astro.url.searchParams);
     </BloquePlegable>
 
     <!-- Datos embebidos para que los componentes del bloque recalculen en cliente. -->
-    <script type="application/json" id="ventas-registros-json" set:html={JSON.stringify(registrosVentas)} />
-    <script type="application/json" id="ventas-serie-json" set:html={JSON.stringify(serieIngresos)} />
+    <script type="application/json" id="ventas-registros-json" set:html={jsonLd(registrosVentas)} />
+    <script type="application/json" id="ventas-serie-json" set:html={jsonLd(serieIngresos)} />
   </div>
 
   <!-- Botón flotante: volver al menú de secciones del backend -->

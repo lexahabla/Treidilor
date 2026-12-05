@@ -7,23 +7,52 @@
  * Ejemplo de endpoint que usa el motor de búsqueda unificado (unifiedSearch)
  * o directamente el conector de eBay con parámetros y headers correctos.
  *
- * Autenticación: header Authorization: Bearer <TRADYLOR_API_TOKEN>
- * (configurar TRADYLOR_API_TOKEN en .env del servidor)
+ * Autenticación OBLIGATORIA: sesión de administrador o header
+ * Authorization: Bearer <TRADYLOR_API_TOKEN> (cada búsqueda consume cuota de
+ * los proveedores). La respuesta nunca se guarda en cachés compartidas.
+ *
+ * CSRF: con sesión de cookie sólo se atiende un `fetch` del propio sitio que
+ * lleve `X-Product-Search: 1` (una imagen, un enlace o una navegación no pueden
+ * ponerla, y otro origen necesitaría un preflight CORS que no se concede).
+ * Abrir la URL a mano en el navegador ya no busca. El token no usa cookie.
  * ==============================================================================
  */
 
 import type { APIRoute } from 'astro';
 import { unifiedSearch } from '../../../lib/networks';
+import { requireAdminAuth } from '../../../lib/adminAuth';
 import { isValidApiToken, unauthorizedApiResponse } from '../../../lib/apiAuth';
+import { origenPropio } from '../../../lib/alertsHttp';
 import type { UnifiedSearchParams } from '../../../lib/networks/types';
 
 export const prerender = false;
 
-const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8' };
+const SIN_CACHE = 'private, no-store';
+const jsonHeaders = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': SIN_CACHE };
+
+/** Petición lanzada a propósito por una página del propio sitio (no por una web ajena que aprovecha la cookie). */
+function lanzadaPorElSitio(request: Request): boolean {
+  if (request.headers.get('x-product-search') !== '1') return false;
+  const sitio = request.headers.get('sec-fetch-site');
+  return sitio ? sitio === 'same-origin' : origenPropio(request);
+}
+
+/** Respuesta de rechazo, o null si puede buscar. */
+function denegacion(request: Request): Response | null {
+  if (isValidApiToken(request)) return null;
+  if (requireAdminAuth(request)) {
+    const sinAcceso = unauthorizedApiResponse();
+    sinAcceso.headers.set('Cache-Control', SIN_CACHE);
+    return sinAcceso;
+  }
+  if (lanzadaPorElSitio(request)) return null;
+  return new Response(JSON.stringify({ success: false, message: 'Origen de la petición no permitido.' }), { status: 403, headers: jsonHeaders });
+}
 
 export const GET: APIRoute = async ({ request, url }) => {
-  // Autenticación opcional: si no hay token, búsqueda limitada a redes demo
-  const authenticated = isValidApiToken(request);
+  // Se comprueba antes de leer parámetros o tocar ninguna red.
+  const denegada = denegacion(request);
+  if (denegada) return denegada;
 
   try {
     // Parámetros de búsqueda unificados
@@ -53,20 +82,14 @@ export const GET: APIRoute = async ({ request, url }) => {
     return new Response(
       JSON.stringify({
         success: true,
-        authenticated,
+        authenticated: true,
         query: params,
         total: result.total,
         products: result.results,
         byNetwork: result.byNetwork,
         searchedAt: result.searchedAt,
       }),
-      {
-        status: 200,
-        headers: {
-          ...jsonHeaders,
-          'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
-        },
-      },
+      { status: 200, headers: jsonHeaders },
     );
   } catch (error) {
     console.error('[API Products Search] Error:', error);

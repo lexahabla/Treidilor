@@ -33,6 +33,11 @@ const hostOf = (value: string | null | undefined): string => {
 export function sameOrigin(request: Request): boolean {
   const method = request.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD') return true;
+  return origenPropio(request);
+}
+
+/** La misma comprobación de origen sin la exención de GET/HEAD: para lecturas con efectos (gasto de cuota de terceros). */
+export function origenPropio(request: Request): boolean {
   const fetchSite = request.headers.get('sec-fetch-site');
   if (fetchSite === 'same-origin') return true;
   const origin = request.headers.get('origin');
