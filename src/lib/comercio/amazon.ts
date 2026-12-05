@@ -76,7 +76,7 @@ export async function buscarAmazon(palabras: string, opts: { fetchImpl?: typeof 
     }
     const r = await f(URL_BUSQUEDA, { method: 'POST', headers: { Authorization: `Bearer ${token.valor}`, 'Content-Type': 'application/json', 'x-marketplace': TIENDA }, body: JSON.stringify({ partnerTag: etiqueta, marketplace: TIENDA, keywords: palabras.slice(0, 100), itemCount: 10, resources: RECURSOS }), signal: AbortSignal.timeout(25_000) });
     const j = (await r.json().catch(() => ({}))) as Any;
-    if (r.status === 403 && j.reason === 'AssociateNotEligible') return { estado: 'no_elegible', mensaje: 'La cuenta de afiliado no cumple todavía los requisitos de ventas de la Creators API (AssociateNotEligible).', productos: [] };
+    if (r.status === 403 && j.reason === 'AssociateNotEligible') return { estado: 'no_elegible', mensaje: 'AssociateNotEligible: la Creators API exige 10 ventas cualificadas en los últimos 30 días.', productos: [] };
     if (!r.ok) return { estado: 'error', mensaje: `Creators API HTTP ${r.status}: ${String(j.reason ?? j.type ?? '').slice(0, 80)}`, productos: [] };
     const productos = ((j.searchResult?.items ?? []) as Any[]).map((x) => productoDeItem(x, opts.ahora)).filter(Boolean) as Array<Record<string, unknown>>;
     return { estado: 'ok', mensaje: `${productos.length} producto(s).`, productos };

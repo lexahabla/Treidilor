@@ -17,6 +17,10 @@ import { nodoPorId, RAICES_APROBADAS } from '../taxonomia/arbol';
 export const ARCHIVO_INVESTIGACION = 'comercio-investigacion.json';
 export const CLIENTE_INVESTIGACION = 'motor-comercial';
 const DIAS_VIGENCIA = 3;
+/** Las consultas generales y por tipo cambian despacio; las de precios, deprisa. Así no se repiten búsquedas. */
+export function vigenciaDe(clave: string): number {
+  return /^(demanda|tendencia)\|/.test(clave) ? 7 : clave.startsWith('fuentes|') ? 14 : DIAS_VIGENCIA;
+}
 const MAX_CONSULTAS = 120;
 const URL_TENDENCIAS = 'https://trends.google.com/trending/rss?geo=ES';
 
@@ -48,7 +52,7 @@ export function interpretarTendencias(xml: string): Tendencia[] {
 export async function consultar(inv: Investigacion, c: Omit<Consulta, 'consultadoEn' | 'fuentes' | 'mercado'>, opts: OpcionesInvestigacion = {}): Promise<boolean> {
   const ahora = opts.ahora ?? new Date();
   const previa = inv.consultas[c.clave];
-  if (previa && !previa.error && reciente(previa.consultadoEn, ahora)) return false;
+  if (previa && !previa.error && reciente(previa.consultadoEn, ahora, vigenciaDe(c.clave))) return false;
   const input: ResearchInput = { query: c.consulta.slice(0, 200), country: 'ES', language: 'es', max: 6 };
   const r = await (opts.buscar ?? ((i) => runResearch(CLIENTE_INVESTIGACION, i)))(input);
   inv.consultas[c.clave] = {

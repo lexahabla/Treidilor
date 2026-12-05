@@ -23,19 +23,19 @@ import { calcularCandidatos, ejecutarLote, type Contexto } from '../abastecimien
 import { processChunk } from '../jsonImport/service';
 import type { DetalleAliExpress } from '../networks/connectors/aliexpress';
 import { asinsDeInvestigacion, buscarAmazon, registroDeAsin } from './amazon';
-import { descubrirFuentes, listaDeFuentes, observar } from './fuentes';
+import { descubrirFuentes, leerFuentes, listaDeFuentes, observar } from './fuentes';
 import { actualizarPortada, leerEstadoPortada } from './portada';
 import { leerVigilados, reverificar, vigilar } from './reverificacion';
 import { cargarPolitica, evaluarCandidato, interruptorComercialActivo, motivosPublicacion, titulosCasiIdenticos } from '../abastecimiento/politica';
 import type { Candidato, Politica } from '../abastecimiento/tipos';
-import { getProductAnalytics } from '../analytics';
+import { getAnalyticsEvents, getProductAnalytics } from '../analytics';
 import { loadDeletedSnapshot } from '../deletedIdentity';
 import { filasDeAnunciantes } from './feeds';
 import { readProductsFromFile } from '../productStore';
 import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
 import { getCategories } from '../categories';
 import { clasificarProducto } from '../taxonomia/clasificar';
-import { anunciantePorId, categoriaDeclarada, raizDeCategoria, type Anunciante } from './anunciantes';
+import { ANUNCIANTES, anunciantePorId, categoriaDeclarada, raizDeCategoria, type Anunciante } from './anunciantes';
 import { leerFichaComercio, urlDelComercio, type FichaComercio } from './fichaComercio';
 import { consultar, guardarInvestigacion, investigarMercado, leerInvestigacion, type OpcionesInvestigacion } from './investigacion';
 import { decidir, puntuar, type Puntuacion } from './puntuacion';
@@ -43,6 +43,7 @@ import { decidir, puntuar, type Puntuacion } from './puntuacion';
 export const ARCHIVO_PRODUCTOS = 'comercio-productos.json';
 export const ARCHIVO_ESTADO = 'comercio-estado.json';
 export const ARCHIVO_BORRADORES = 'comercio-borradores.json';
+export const ARCHIVO_ASIN = 'comercio-asin.json';
 const MAX_BORRADORES = 600;
 const MAX_REGISTROS = 800;
 const MAX_EJECUCIONES = 60;
@@ -223,15 +224,21 @@ export function fuenteDeCandidatos(productos: Array<Record<string, unknown>>, re
 
 /* ───────────────────────── Medición y aprendizaje ───────────────────────── */
 
-/** Clics propios por raíz (visitas a fichas y salidas a la tienda). Son clics: ninguna venta se atribuye sin confirmación de la red. */
-export function rendimientoPorRaiz(): Record<string, { visitas: number; salidas: number }> {
+/**
+ * Clics propios por raíz en los últimos 30 días. Sólo cuentan las salidas con sesión de navegador: las que llegan sin ella
+ * pueden ser robots y no prueban demanda. Son clics: ninguna venta se atribuye sin confirmación de la red.
+ */
+export function rendimientoPorRaiz(ahora = new Date()): Record<string, { visitas: number; salidas: number }> {
   const porId = new Map(readProductsFromFile().map((p) => [p.id, String((p as { category_id?: string }).category_id ?? '')]));
   const out: Record<string, { visitas: number; salidas: number }> = {};
-  for (const m of getProductAnalytics()) {
-    const raiz = porId.get(m.productId);
-    if (!raiz) continue;
+  const sesiones = new Set<string>();
+  for (const e of getAnalyticsEvents()) {
+    const raiz = e.productId ? porId.get(e.productId) : undefined;
+    if (!raiz || ahora.getTime() - Date.parse(e.createdAt) > 30 * 86_400_000) continue;
     const r = (out[raiz] ??= { visitas: 0, salidas: 0 });
-    r.visitas += m.visitas; r.salidas += m.outboundClicks;
+    if (e.type === 'page_view') r.visitas += 1;
+    const sesion = (e as { sessionId?: string }).sessionId;
+    if (e.type === 'outbound_click' && sesion && !sesiones.has(`${sesion}|${e.productId}`)) { sesiones.add(`${sesion}|${e.productId}`); r.salidas += 1; }
   }
   return out;
 }
@@ -262,9 +269,13 @@ export async function importarBorradores(politica: Politica, inv: ReturnType<typ
       procedencia: { titulo: origen, precio: origen, enlaceAfiliado: origen, imagen: origen, categoria: { fuente: 'clasificador de TREIDILOR', fecha: ahora.toISOString() } } });
     n += 1;
   }
+  // Un ASIN aislado no es una ficha: queda como candidato de INVESTIGACIÓN, fuera de los borradores comerciales.
   const asins = asinsDeInvestigacion(inv);
-  const registros = [...asins.map((a) => ({ a, r: registroDeAsin(a) as Record<string, unknown>, fuente: `investigación (${a.fuente})`, fecha: a.fecha })),
-    ...extra.map((p) => ({ a: null, r: registroDeImportacion({ red: 'amazon', sourceId: String(p.externalId), titulo: String(p.title), precio: Number(p.price) || null, moneda: String(p.currency), comercio: String(p.merchantName), imagen: String(p.mainImage), enlaceAfiliado: String(p.affiliateUrl), disponible: p.availability === 'in_stock' ? true : null, origen: { archivo: 'creators-api', sincronizadoEn: String(p.syncedAt) } } as never, p as never), fuente: 'Amazon Creators API', fecha: String(p.syncedAt) }))];
+  const previos = leerJson<{ items?: Record<string, unknown> }>(ARCHIVO_ASIN, {}).items ?? {};
+  for (const a of asins) previos[a.asin] ??= { ...a, registro: registroDeAsin(a), faltan: ['precio', 'disponibilidad', 'enlace_de_afiliado_verificado'], descubiertoEn: ahora.toISOString() };
+  escribirJson(ARCHIVO_ASIN, { actualizadoEn: ahora.toISOString(), items: previos });
+  for (const [k, b] of Object.entries(items)) if (b.red === 'amazon' && b.faltan.includes('sin_precio')) delete items[k];
+  const registros = [...extra.map((p) => ({ a: null, r: registroDeImportacion({ red: 'amazon', sourceId: String(p.externalId), titulo: String(p.title), precio: Number(p.price) || null, moneda: String(p.currency), comercio: String(p.merchantName), imagen: String(p.mainImage), enlaceAfiliado: String(p.affiliateUrl), disponible: p.availability === 'in_stock' ? true : null, origen: { archivo: 'creators-api', sincronizadoEn: String(p.syncedAt) } } as never, p as never), fuente: 'Amazon Creators API', fecha: String(p.syncedAt) }))];
   if (registros.length) {
     const sim = processChunk({ batchId: `amazon-${ahora.toISOString().slice(0, 10)}-borradores`, records: registros.slice(0, 40).map((x) => x.r), defaults: {}, dryRun: true, indexOffset: 0, onlyNew: true });
     registros.slice(0, 40).forEach((x, i) => {
@@ -273,7 +284,7 @@ export async function importarBorradores(politica: Politica, inv: ReturnType<typ
       if (res?.outcome === 'unchanged') return;
       const origen = { fuente: x.fuente, fecha: x.fecha };
       poner({ clave: `amazon:${id}:ES`, red: 'amazon', titulo: String(x.r.title ?? id), precio: typeof x.r.price === 'number' ? x.r.price : null, categoria: null,
-        faltan: x.a ? ['sin_precio', 'sin_disponibilidad', 'sin_enlace_de_afiliado_verificado'] : ['sin_verificacion_comercial'], importador: `${res?.outcome ?? 'sin_resultado'}${res?.reasons?.length ? `: ${res.reasons.slice(0, 3).join(', ')}` : ''}`,
+        faltan: ['sin_verificacion_comercial'], importador: `${res?.outcome ?? 'sin_resultado'}${res?.reasons?.length ? `: ${res.reasons.slice(0, 3).join(', ')}` : ''}`,
         procedencia: { identificador: origen, titulo: origen, url: origen } });
     });
   }
@@ -342,7 +353,10 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     /* 1b · Amazon por su vía oficial (una búsqueda por ciclo) y borradores de todas las fuentes */
     let deAmazon: Array<Record<string, unknown>> = [];
     try {
-      if (presupuesto(politica, ahora)) {
+      const previo = leerFuentes().observaciones.amazon;
+      // «No elegible» (10 ventas cualificadas en 30 días) no cambia de un día para otro: se vuelve a preguntar a la semana.
+      if (previo?.estado === 'LIMITADA' && /AssociateNotEligible/.test(previo.incidencia ?? '') && ahora.getTime() - Date.parse(previo.en) < 7 * 86_400_000) ej.amazon = `Sin nueva consulta: ${previo.incidencia}`;
+      else if (presupuesto(politica, ahora)) {
         const r = await (ctx.amazon ?? buscarAmazon)('más vendidos hogar', { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora });
         if (r.estado !== 'sin_credenciales') anotar(politica, ahora);
         deAmazon = r.productos; ej.amazon = r.mensaje;
@@ -390,6 +404,10 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
       items[clave] = { ...base, estado: faltan.length ? 'DRAFT' : 'RESEARCHED', puntuacion: p, razones: faltan, investigadoEn: ahora.toISOString() };
       if (!faltan.length && (o.precio ?? 0) >= (politica.calidad.precioMinimo ?? 5)) aptas.push({ clave, o, raiz: o.raiz, total: p.total });
       else if (!faltan.length) items[clave] = { ...items[clave], estado: 'REJECTED', decision: 'descartado', razones: ['precio_bajo_minimo'] };
+    }
+    for (const a of ANUNCIANTES) {
+      const suyas = [...ofertas.values()].filter((o) => o.a.id === a.id).length; const utiles = aptas.filter((x) => x.o.a.id === a.id).length;
+      observar(a.id === '63006' ? 'ladrogueria' : a.nombre.toLowerCase(), utiles ? 'OPERATIVA' : 'SIN_PRODUCTOS_UTILES', `${suyas} oferta(s) en el feed, ${utiles} completas y de 5 € o más`, ahora);
     }
     guardarProductos(items);
 

@@ -31,7 +31,8 @@ export interface ProductoPuntuable {
 }
 
 const normal = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const VACIAS = new Set(['otros', 'otras', 'anexos', 'para', 'con', 'las', 'los', 'del']);
+// Palabras genéricas: «mujer» o «cuidado» casan con cualquier lista y no prueban demanda del tipo de producto.
+const VACIAS = new Set(['otros', 'otras', 'anexos', 'para', 'con', 'las', 'los', 'del', 'mujer', 'mujeres', 'hombre', 'hombres', 'unisex', 'cuidado', 'lavado', 'accesorios', 'accesorio', 'productos', 'producto', 'maquina', 'liquido', 'general', 'varios']);
 /** Palabras del tipo de producto (hoja de la categoría del comercio), en singular aproximado. */
 export function terminosDeTipo(tipo: string): string[] {
   return normal(tipo).split(' ').filter((t) => t.length >= 4 && !VACIAS.has(t)).map((t) => t.replace(/(es|s)$/, '')).filter((t) => t.length >= 3);
@@ -84,7 +85,8 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   s('tendencia', enGoogle.length ? 12 : 0, 'observado', `En las búsquedas en tendencia de Google (España): ${enGoogle.map((t) => t.termino).slice(0, 3).join(', ')}`, ['https://trends.google.com/trending/rss?geo=ES']);
   const creciendo = generales.filter((f) => CRECIMIENTO.test(normal(`${f.titulo} ${f.extracto}`)) && (sobreTipo(f) || sobreMarca(f)));
   const nCre = new Set(creciendo.map((f) => dominio(f.url))).size;
-  s('tendencia', nCre >= 3 ? 8 : nCre === 2 ? 6 : nCre === 1 ? 3 : 0, 'observado', `${nCre} sitio(s) hablan de tendencia o novedad`, creciendo.map((f) => f.url));
+  // El RSS diario de Google casi nunca nombra un producto: una corroboración amplia (5 o más sitios) pesa más que antes.
+  s('tendencia', nCre >= 5 ? 14 : nCre === 4 ? 11 : nCre === 3 ? 8 : nCre === 2 ? 6 : nCre === 1 ? 3 : 0, 'observado', `${nCre} sitio(s) hablan de tendencia o novedad`, creciendo.map((f) => f.url));
 
   /* ── Competitividad ── */
   const precios = preciosObservados(fuentes(inv, (k) => k === `competencia|${p.gtin}`), p, a.dominio);

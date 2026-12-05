@@ -108,7 +108,12 @@ function ensureSeed(users: AdminUser[]): { users: AdminUser[]; changed: boolean 
     return { users, changed: true };
   }
 
-  const seedPassword = (process.env.ADMIN_PASSWORD ?? (typeof import.meta !== 'undefined' ? import.meta.env?.ADMIN_PASSWORD : undefined)) || 'Upayp1b4';
+  // Falla cerrada: no existe contraseña por defecto. Sin ADMIN_PASSWORD válida no se crea ninguna cuenta de administrador.
+  const seedPassword = String(process.env.ADMIN_PASSWORD ?? (typeof import.meta !== 'undefined' ? import.meta.env?.ADMIN_PASSWORD : undefined) ?? '');
+  if (seedPassword.length < 8 || seedPassword === 'cambia-esta-contraseña') {
+    console.error('[Usuarios] Falta ADMIN_PASSWORD (mínimo 8 caracteres y distinta del ejemplo): no se crea la cuenta de administrador.');
+    return { users, changed: false };
+  }
   const { salt, hash } = createPassword(seedPassword);
   const now = new Date().toISOString();
   users.push({
