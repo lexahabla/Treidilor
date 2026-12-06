@@ -48,7 +48,7 @@ const web = async (url) => {
   Object.defineProperty(r, 'url', { value: u });
   return r;
 };
-const abundante = async () => ({ ok: true, results: ['uno', 'dos', 'tres', 'cuatro'].map((d) => ({ title: 'Las pilas más vendidas: Duracell en tendencia', url: `https://${d}.example/p`, snippet: 'Pilas Duracell entre los productos más vendidos y en tendencia por 26,50 €', date: null })) });
+const abundante = async (i) => ({ ok: true, results: ['uno', 'dos', 'tres', 'cuatro'].map((d) => ({ title: /precio|comprar|comparar/.test(i?.query ?? '') ? 'Duracell Pila Plus alcalina grande' : 'Las pilas más vendidas: Duracell en tendencia', url: `https://${d}.example/p`, snippet: 'Pilas Duracell entre los productos más vendidos y en tendencia por 26,50 €', date: null })) });
 const pobre = async () => ({ ok: true, results: [] });
 
 function reset(modo = 'auto') {

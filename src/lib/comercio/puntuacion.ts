@@ -10,6 +10,7 @@
  * ==============================================================================
  */
 import type { Anunciante } from './anunciantes';
+import { mismoProducto } from './competidores';
 import type { FichaComercio } from './fichaComercio';
 import type { Fuente, Investigacion } from './investigacion';
 
@@ -46,19 +47,21 @@ function fuentes(inv: Investigacion, filtro: (clave: string) => boolean): Fuente
   return Object.values(inv.consultas).filter((c) => filtro(c.clave)).flatMap((c) => c.fuentes);
 }
 
-/** Precios (€) que extractos de OTROS dominios citan junto a la marca o el GTIN. Estimación débil: son extractos. */
-export function preciosObservados(lista: Fuente[], p: Pick<ProductoPuntuable, 'marca' | 'gtin' | 'precio'>, propio: string): Array<{ precio: number; url: string }> {
-  const out = new Map<string, number>();
+/**
+ * Precios (€) que extractos de OTROS dominios citan para EL MISMO producto (GTIN, o marca y modelo exactos en el título:
+ * otra versión del modelo no vale). De varios precios plausibles se toma el MENOR, el criterio más exigente para nosotros.
+ */
+export function preciosObservados(lista: Fuente[], p: Pick<ProductoPuntuable, 'marca' | 'titulo' | 'gtin' | 'precio'>, propio: string): Array<{ precio: number; url: string }> {
+  const out = new Map<string, { precio: number; url: string }>();
   for (const f of lista) {
     const d = dominio(f.url);
-    const t = normal(`${f.titulo} ${f.extracto}`);
-    if (!d || d === propio || !(menciona(t, normal(p.marca)) || t.includes(p.gtin))) continue;
+    if (!d || d === propio || !(`${f.titulo} ${f.extracto}`.includes(p.gtin) || mismoProducto(p, f.titulo, null))) continue;
     const precios = [...`${f.titulo} ${f.extracto}`.matchAll(/(\d{1,4}[.,]\d{2})\s?(?:€|EUR)|(?:€|EUR)\s?(\d{1,4}[.,]\d{2})/g)].map((m) => Number((m[1] ?? m[2]).replace(',', '.')));
     // Sólo precios del mismo orden de magnitud: un extracto mezcla formatos y artículos distintos.
-    const cercano = precios.filter((x) => x >= p.precio * 0.5 && x <= p.precio * 2).sort((a, b) => Math.abs(a - p.precio) - Math.abs(b - p.precio))[0];
-    if (cercano !== undefined && !out.has(f.url)) out.set(f.url, cercano);
+    const menor = precios.filter((x) => x >= p.precio * 0.5 && x <= p.precio * 2).sort((a, b) => a - b)[0];
+    if (menor !== undefined && !out.has(d)) out.set(d, { url: f.url, precio: menor });
   }
-  return [...out].map(([url, precio]) => ({ url, precio }));
+  return [...out.values()];
 }
 
 export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion, ficha: FichaComercio | null, rendimiento: { visitas: number; salidas: number } = { visitas: 0, salidas: 0 }): Puntuacion {
@@ -89,7 +92,7 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   s('tendencia', nCre >= 5 ? 14 : nCre === 4 ? 11 : nCre === 3 ? 8 : nCre === 2 ? 6 : nCre === 1 ? 3 : 0, 'observado', `${nCre} sitio(s) hablan de tendencia o novedad`, creciendo.map((f) => f.url));
 
   /* ── Competitividad ── */
-  const deCompetencia = (k: string) => k === `competencia|${p.gtin}` || k === `competencia|${p.gtin}|tiendas`;
+  const deCompetencia = (k: string) => k === `competencia|${p.gtin}` || k.startsWith(`competencia|${p.gtin}|`);
   // Primero los precios LEÍDOS en la ficha de otra tienda (mismo producto); los de extractos sólo completan otros dominios.
   const leidos = new Map<string, { precio: number; url: string }>();
   for (const c of Object.values(inv.consultas).filter((x) => deCompetencia(x.clave))) for (const x of c.precios ?? []) leidos.set(x.dominio, { precio: x.precio, url: x.url });

@@ -41,7 +41,7 @@ import { ANUNCIANTES, anunciantePorId, categoriaDeclarada, raizDeCategoria, type
 import { preciosDeCompetidores } from './competidores';
 import { leerFichaComercio, urlDelComercio, type FichaComercio } from './fichaComercio';
 import { consultar, guardarInvestigacion, investigarMercado, leerInvestigacion, type OpcionesInvestigacion } from './investigacion';
-import { decidir, puntuar, type Puntuacion } from './puntuacion';
+import { decidir, preciosObservados, puntuar, type Puntuacion } from './puntuacion';
 
 export const ARCHIVO_PRODUCTOS = 'comercio-productos.json';
 export const ARCHIVO_ESTADO = 'comercio-estado.json';
@@ -516,6 +516,17 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
           const otra = `${clave}|tiendas`;
           if (await consultar(inv, { clave: otra, tipo: 'competencia', ambito: x.clave, consulta: `comprar ${x.o.marca} ${base} tienda online España precio €`.slice(0, 190) }, ctx)) { ej.metricas.consultas += 1; consultasTienda += 1; }
           await leerPrecios(otra);
+        }
+        const comparables = () => {
+          const suyas = Object.values(inv.consultas).filter((c) => c.clave === clave || c.clave.startsWith(`${clave}|`));
+          const leidos = new Set(suyas.flatMap((c) => (c.precios ?? []).map((y) => y.dominio)));
+          const extractos = preciosObservados(suyas.flatMap((c) => c.fuentes), { marca: x.o.marca, titulo: x.o.titulo, gtin: x.o.gtin, precio: ficha.precio! }, x.o.a.dominio).filter((y) => !leidos.has(new URL(y.url).hostname.replace(/^www\./, '')));
+          return leidos.size + extractos.length;
+        };
+        if (comparables() === 1 && consultasTienda < 2) {
+          const tercera = `${clave}|comparar`;
+          if (await consultar(inv, { clave: tercera, tipo: 'competencia', ambito: x.clave, consulta: `${x.o.marca} ${base} comparar precios ofertas €`.slice(0, 190) }, ctx)) { ej.metricas.consultas += 1; consultasTienda += 1; }
+          await leerPrecios(tercera);
         }
       } catch (error) { fallo(`competencia:${(error as Error).message}`); }
     }

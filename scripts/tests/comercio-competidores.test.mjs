@@ -71,6 +71,12 @@ test('puntuación: dos precios leídos puntúan como observados; uno solo no bas
   assert.equal(con([{ ...uno, precio: 100 }, { ...dos, precio: 105 }]).dimensiones.competitividad, 3, 'más caro que el mercado');
 });
 
+test('extractos: otro modelo de la marca no cuenta y se toma el precio menor', () => {
+  const f = (titulo, extracto, d) => ({ titulo, extracto, url: `https://${d}.example/p`, fecha: null });
+  const r = S.preciosObservados([f('Mibro Watch GS Explorer desde 70,99 €', '72,99 €', 'a'), f('Smartwatch Mibro GS Explorer S GPS', '159,99 €. Antes 189,99 €', 'b'), f('Los relojes Mibro', '120,00 €', 'c')], P, 'mibrofit.com');
+  assert.deepEqual(r.map((x) => x.precio), [159.99]);
+});
+
 test('ciclo completo: con evidencia real suficiente el candidato se selecciona y publica; si el mercado es más barato, no', async () => {
   for (const [precioRival, publica] of [[159, 1], [100, 0]]) {
     for (const f of fs.readdirSync(DATOS)) fs.rmSync(path.join(DATOS, f), { recursive: true, force: true });
