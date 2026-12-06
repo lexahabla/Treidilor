@@ -91,15 +91,42 @@ export const DESCUBRIMIENTO_POR_DEFECTO: PoliticaDescubrimiento = {
 
 export const TAXONOMIA_POR_DEFECTO: PoliticaTaxonomia = { crearCategorias: false, minimoCandidatos: 3, minimoVendedores: 2 };
 
-export const COMERCIO_POR_DEFECTO: PoliticaComercio = { modo: 'off', umbralSeleccion: 80, maxPorEjecucion: 5, maxDiarias: 20, horaUTC: 4, consultasInvestigacion: 4, consultasTipo: 5, consultasCompetencia: 4, portada: false, fichasPorCiclo: 15 };
+export const COMERCIO_POR_DEFECTO: PoliticaComercio = { modo: 'off', umbralSeleccion: 80, maxPorEjecucion: 5, maxDiarias: 20, horaUTC: 4, consultasInvestigacion: 4, consultasTipo: 5, consultasCompetencia: 4, portada: false, fichasPorCiclo: 15, autorizaciones: [] };
+
+/** Cada permiso exige fecha válida y la referencia de la confirmación recibida; cualquier defecto es error y bloquea (falla cerrada). */
+function leerAutorizaciones(raw: unknown, errores: string[]): PoliticaComercio['autorizaciones'] {
+  if (!Array.isArray(raw) || raw.length > 20) { errores.push('comercio.autorizaciones: lista de hasta 20 registros'); return []; }
+  const fecha = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
+  const permiso = (v: unknown, ruta: string) => {
+    const o = v as { en?: unknown; referencia?: unknown } | null;
+    if (!o || typeof o !== 'object' || !fecha(o.en) || typeof o.referencia !== 'string' || o.referencia.trim().length < 10 || o.referencia.length > 300) { errores.push(`${ruta}: {en: fecha, referencia: texto de 10 a 300 caracteres}`); return undefined; }
+    return { en: o.en as string, referencia: o.referencia.trim() };
+  };
+  const out: PoliticaComercio['autorizaciones'] = [];
+  for (const [i, x] of raw.entries()) {
+    const r = x as Record<string, unknown> | null;
+    const ruta = `comercio.autorizaciones[${i}]`;
+    if (!esObj(r) || typeof r.anunciante !== 'string' || !/^\d{1,10}$/.test(r.anunciante)) { errores.push(`${ruta}.anunciante: identificador numérico de Awin`); continue; }
+    if (r.adhesion !== undefined && !fecha(r.adhesion)) errores.push(`${ruta}.adhesion: fecha ISO`);
+    if (r.feedId !== undefined && (typeof r.feedId !== 'string' || !/^\d{1,10}$/.test(r.feedId))) errores.push(`${ruta}.feedId: numérico`);
+    out.push({
+      anunciante: r.anunciante,
+      ...(fecha(r.adhesion) ? { adhesion: r.adhesion as string } : {}),
+      ...(r.contenido !== undefined ? { contenido: permiso(r.contenido, `${ruta}.contenido`) } : {}),
+      ...(typeof r.feedId === 'string' && /^\d{1,10}$/.test(r.feedId) ? { feedId: r.feedId } : {}),
+    });
+  }
+  return out;
+}
 
 function leerComercio(raw: unknown, errores: string[]): PoliticaComercio {
-  const c = { ...COMERCIO_POR_DEFECTO };
+  const c = { ...COMERCIO_POR_DEFECTO, autorizaciones: [] as PoliticaComercio['autorizaciones'] };
   if (raw === undefined) return c;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { errores.push('comercio: no es un objeto'); return c; }
   const r = raw as Record<string, unknown>;
   if (r.modo !== undefined) { if (r.modo === 'off' || r.modo === 'dry' || r.modo === 'auto') c.modo = r.modo; else errores.push('comercio.modo: off, dry o auto'); }
   if (r.portada !== undefined) { if (typeof r.portada === 'boolean') c.portada = r.portada; else errores.push('comercio.portada: true/false'); }
+  if (r.autorizaciones !== undefined) c.autorizaciones = leerAutorizaciones(r.autorizaciones, errores);
   const rangos = { umbralSeleccion: [80, 100], maxPorEjecucion: [0, 5], maxDiarias: [0, 20], horaUTC: [0, 23], consultasInvestigacion: [0, 12], consultasCompetencia: [0, 8], consultasTipo: [0, 8], fichasPorCiclo: [0, 30] } as const;
   for (const [k, [min, max]] of Object.entries(rangos) as Array<[keyof typeof rangos, readonly [number, number]]>) {
     const v = r[k];

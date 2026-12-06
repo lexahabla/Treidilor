@@ -50,6 +50,7 @@ export async function filasDeAnunciantes(opts: { ahora?: Date; fetchImpl?: typeo
   const out: ResultadoFeeds = { filas: [], descargas: 0, avisos: [] };
   const hace = (iso: string | undefined) => (iso ? (ahora.getTime() - Date.parse(iso)) / 3_600_000 : Infinity);
   for (const a of opts.anunciantes ?? ANUNCIANTES) {
+    if (!a.feedId) { out.avisos.push(`${a.nombre}: sin feed declarado (pendiente de adhesión)`); continue; }
     let copia = leer(a);
     if (hace(copia?.descargadoEn) >= HORAS_VIGENCIA && hace(copia?.intentoFallidoEn) >= HORAS_VIGENCIA) {
       const url = urlDeAnunciante(base, a.feedId);

@@ -8,6 +8,9 @@
  * Para añadir otro: comprobar las tres cosas y anotar las URL y la fecha.
  * ==============================================================================
  */
+import { clasificarProducto } from '../taxonomia/clasificar';
+import { nodoPorId } from '../taxonomia/arbol';
+
 export interface Anunciante {
   id: string;
   nombre: string;
@@ -19,6 +22,16 @@ export interface Anunciante {
   comisionEstandar: number;
   /** Techo publicado (promociones, escalones por volumen): sólo informativo, nunca puntúa. */
   comisionMaxima?: number;
+  /** true = el anunciante no participa en el motor hasta que la política registre su adhesión aprobada y el permiso de contenido. */
+  requiereAutorizacion?: boolean;
+  /**
+   * Para anunciantes cuya categoría declarada no sirve (p. ej. «Fitness Equipment» para toda la gama): el producto se clasifica por su
+   * título con el clasificador único, sólo si cae en las raíces y subcategorías permitidas y no coincide con ninguna exclusión
+   * (accesorios, recambios, servicios, packs, infantil). Lo demás queda sin destino y no se publica.
+   */
+  clasificacionPorTitulo?: { raices: string[]; subcategorias: string[]; excluir: string[] };
+  /** Texto (expresión regular, sin tildes) de afirmaciones regulatorias que no se pueden comprobar: bloquea la publicación automática. */
+  afirmacionesSinVerificar?: string;
   /** Feed del anunciante en Awin. */
   feedId: string;
   /** true = la política de envíos del comercio declara el envío al mercado (para fichas sin ese dato estructurado). */
@@ -87,6 +100,94 @@ export const ANUNCIANTES: Anunciante[] = [
       { prefijo: 'Charging Cable', raiz: 'electronica-tecnologia', tipo: 'Cables de carga' },
     ],
   },
+  // ── Preparados, INACTIVOS: entran en el motor sólo cuando la política registra su adhesión aprobada y el permiso de contenido. ──
+  {
+    id: '59763',
+    nombre: 'isinwheel.ES',
+    dominio: 'isinwheel.es',
+    mercado: 'ES',
+    moneda: 'EUR',
+    comisionEstandar: 0.03,
+    comisionMaxima: 0.10,
+    requiereAutorizacion: true,
+    feedId: '97023',
+    envioDeclarado: true,
+    envio: 'Envío gratuito a España en 2-5 días laborables.',
+    // Su feed declara TODA la gama como «Fitness Equipment»: no se acepta como categoría. Sólo patinetes y bicicletas eléctricas de adulto.
+    clasificacionPorTitulo: {
+      raices: ['motor-movilidad'],
+      subcategorias: ['motor-movilidad--patinetes-electricos', 'motor-movilidad--bicicletas-electricas'],
+      excluir: [
+        '^(servicio|reemplazo|bateria|asiento|rueda|ruedas|motor|venta en|dos |casco|accesorio)\\b',
+        '\\b(garantia extendida|recambios?|repuestos?|piezas? de reparacion|motor wheel|ruedas? con motor|rueda delantera)\\b',
+        '\\b(casco (de|para)|asiento ajustable|con casco|y candado|conjunto|comprar juntos)\\b',
+        '\\b(ninos|ninas|infantil|infantiles|kids|junior)\\b',
+        '\\bdespues de revision\\b',
+      ],
+    },
+    afirmacionesSinVerificar: '\\b(homologad[oa]s?|certificad[oa]s?|dgt|vpm)\\b',
+    evidencias: [
+      { url: 'https://ui.awin.com/merchant-profile/59763', dice: 'Perfil en Awin: comisión predeterminada del 3 % (hasta el 10 % para sitios de contenido), cookie de 30 días; requiere adhesión', consultado: '2026-12-06' },
+      { url: 'https://isinwheel.es/policies/shipping-policy', dice: '«Todos los productos iSinwheel se pueden enviar a España»; España: envío gratis, 2-5 días laborales', consultado: '2026-12-06' },
+      { url: 'https://isinwheel.es/robots.txt', dice: 'Las fichas de producto no están excluidas', consultado: '2026-12-06' },
+    ],
+    categorias: [],
+  },
+  {
+    id: '125148',
+    nombre: 'Cosori ES',
+    dominio: 'cosori.es',
+    mercado: 'ES',
+    moneda: 'EUR',
+    comisionEstandar: 0.05,
+    comisionMaxima: 0.10,
+    requiereAutorizacion: true,
+    feedId: '',
+    envioDeclarado: true,
+    envio: 'Envío gratuito dentro de España en 3-7 días laborables.',
+    evidencias: [
+      { url: 'https://ui.awin.com/merchant-profile/125148', dice: 'Perfil en Awin: comisión estándar del 5 % (hasta el 10 % por rendimiento), cookie de 30 días; requiere adhesión', consultado: '2026-12-06' },
+      { url: 'https://cosori.es/policies/shipping-policy', dice: 'Envío gratuito dentro de España; entrega estimada de 3 a 7 días laborables; no envía a otros países de la UE', consultado: '2026-12-06' },
+      { url: 'https://cosori.es/robots.txt', dice: 'Las fichas de producto no están excluidas', consultado: '2026-12-06' },
+    ],
+    // Pendiente: su feed sólo es visible tras la adhesión (el identificador de feed y las categorías se completan entonces).
+    categorias: [],
+  },
+  {
+    id: '33871',
+    nombre: 'Electrodepot ES',
+    dominio: 'electrodepot.es',
+    mercado: 'ES',
+    moneda: 'EUR',
+    comisionEstandar: 0.05,
+    requiereAutorizacion: true,
+    feedId: '',
+    // La web anuncia «envío a domicilio de 3 a 5 días laborables» pero no define la cobertura (islas, Ceuta, Melilla): sin declarar.
+    envio: 'Envío a domicilio en 3-5 días laborables, gratis a partir de 99 €.',
+    evidencias: [
+      { url: 'https://ui.awin.com/merchant-profile/33871', dice: 'Perfil en Awin: comisión del 5 % (2 % en telefonía e informática), ticket medio de 150 €, cookie de 7 días; requiere adhesión', consultado: '2026-12-06' },
+      { url: 'https://www.electrodepot.es/', dice: 'Pie de página: «Envío a domicilio: 3 - 5 días laborables»; envío gratis desde 99 €', consultado: '2026-12-06' },
+    ],
+    categorias: [],
+  },
+  {
+    id: '129593',
+    nombre: 'ieGeek ES',
+    dominio: 'es.iegeek.com',
+    mercado: 'ES',
+    moneda: 'EUR',
+    comisionEstandar: 0.10,
+    requiereAutorizacion: true,
+    feedId: '',
+    envioDeclarado: true,
+    envio: 'Envío gratuito dentro de la Unión Europea, incluida España.',
+    evidencias: [
+      { url: 'https://ui.awin.com/merchant-profile/129593', dice: 'Perfil en Awin: comisión del 10 % sobre ventas validadas, pedido medio de unos 106 €, cookie de 30 días; requiere adhesión', consultado: '2026-12-06' },
+      { url: 'https://es.iegeek.com/policies/shipping-policy', dice: 'Envío gratuito para todos los pedidos dentro de la Unión Europea; preparación de 2 a 3 días laborables; sin impuestos adicionales a España', consultado: '2026-12-06' },
+      { url: 'https://es.iegeek.com/robots.txt', dice: 'Las fichas de producto no están excluidas', consultado: '2026-12-06' },
+    ],
+    categorias: [],
+  },
 ];
 
 /** Anunciantes que no se usan por decisión comercial. */
@@ -102,3 +203,19 @@ export function categoriaDeclarada(a: Anunciante, ruta: string): { raiz: string;
   return [...a.categorias].sort((x, y) => y.prefijo.length - x.prefijo.length).find((c) => r === c.prefijo || r.startsWith(`${c.prefijo} >`) || r.startsWith(`${c.prefijo} `)) ?? null;
 }
 export const raizDeCategoria = (a: Anunciante, ruta: string): string | null => categoriaDeclarada(a, ruta)?.raiz ?? null;
+
+const sinTildes = (t: string) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Clasificación de un producto de un anunciante con `clasificacionPorTitulo`. Nunca se acepta la categoría que declare el comercio.
+ * Devuelve el motivo exacto cuando no hay destino, para que el borrador diga por qué.
+ */
+export function clasificarPorTitulo(a: Anunciante, titulo: string): { raiz: string | null; tipo: string | null; motivo: string } {
+  const c = a.clasificacionPorTitulo;
+  if (!c) return { raiz: null, tipo: null, motivo: 'sin_regla_de_clasificacion' };
+  const t = sinTildes(titulo);
+  if (c.excluir.some((p) => new RegExp(p, 'i').test(t))) return { raiz: null, tipo: null, motivo: 'no_es_el_producto_principal' };
+  const r = clasificarProducto({ titulo });
+  if (r.categoriaId && c.raices.includes(r.categoriaId) && r.subcategoriaId && c.subcategorias.includes(r.subcategoriaId)) return { raiz: r.categoriaId, tipo: nodoPorId(r.subcategoriaId)?.nombre ?? null, motivo: 'clasificado_por_titulo' };
+  return { raiz: null, tipo: null, motivo: 'clasificacion_no_concluyente' };
+}

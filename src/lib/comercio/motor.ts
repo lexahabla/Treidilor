@@ -37,9 +37,10 @@ import { readProductsFromFile } from '../productStore';
 import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
 import { getCategories } from '../categories';
 import { clasificarProducto } from '../taxonomia/clasificar';
-import { ANUNCIANTES, anunciantePorId, categoriaDeclarada, raizDeCategoria, type Anunciante } from './anunciantes';
+import { anunciantePorId, categoriaDeclarada, clasificarPorTitulo, raizDeCategoria, type Anunciante } from './anunciantes';
 import { preciosDeCompetidores } from './competidores';
 import { leerFichaComercio, urlDelComercio, type FichaComercio } from './fichaComercio';
+import { anunciantesActivos, contenidoAutorizado } from './autorizaciones';
 import { estaEnEspanol } from './idioma';
 import { consultar, guardarInvestigacion, investigarMercado, leerInvestigacion, type OpcionesInvestigacion } from './investigacion';
 import { decidir, preciosObservados, puntuar, type Puntuacion } from './puntuacion';
@@ -167,6 +168,8 @@ const limpio = (s: unknown, max = 300) => String(s ?? '').replace(/<[^>]+>/g, ' 
 export interface Oferta {
   a: Anunciante; id: string; sku: string; referencia: string; gtin: string; marca: string; titulo: string; tipo: string; ruta: string; raiz: string | null;
   precio: number | null; moneda: string; stock: boolean | null; descripcion: string; urlComercio: string | null; afiliado: string; imagenes: string[];
+  /** Motivo de la clasificación cuando el anunciante clasifica por título. */
+  clasificacion?: string;
 }
 
 export function ofertaDeFila(f: Record<string, string>): Oferta | null {
@@ -176,11 +179,12 @@ export function ofertaDeFila(f: Record<string, string>): Oferta | null {
   const ruta = limpio(f.merchant_product_category_path || f.merchant_category, 200);
   const precio = Number(String(f.search_price ?? '').replace(',', '.'));
   const stock = String(f.in_stock ?? '').trim();
+  const porTitulo = a.clasificacionPorTitulo ? clasificarPorTitulo(a, limpio(f.product_name, 200)) : null;
   let afiliado = '';
   try { const u = new URL(f.aw_deep_link ?? ''); if (u.protocol === 'https:' && /(^|\.)awin1\.com$/.test(u.hostname)) afiliado = u.toString(); } catch { /* sin enlace válido */ }
   return {
     a, id, sku: limpio(f.merchant_product_id, 60), referencia: limpio(f.mpn, 60), gtin: [f.ean, f.product_gtin].map((x) => String(x ?? '').trim()).find((x) => /^\d{8,14}$/.test(x)) ?? '', marca: limpio(f.brand_name, 80),
-    titulo: limpio(f.product_name, 200), tipo: categoriaDeclarada(a, ruta)?.tipo ?? ruta.split('>').pop()?.trim() ?? '', ruta, raiz: raizDeCategoria(a, ruta),
+    titulo: limpio(f.product_name, 200), tipo: porTitulo ? porTitulo.tipo ?? '' : categoriaDeclarada(a, ruta)?.tipo ?? ruta.split('>').pop()?.trim() ?? '', ruta, raiz: porTitulo ? porTitulo.raiz : raizDeCategoria(a, ruta), clasificacion: porTitulo?.motivo,
     precio: Number.isFinite(precio) && precio > 0 ? precio : null, moneda: limpio(f.currency, 3).toUpperCase(),
     // Existencias SÓLO si el feed las declara: una columna vacía es «desconocido», nunca «en stock».
     stock: stock === '' || String(f.is_for_sale ?? '').trim() === '0' ? null : stock === '1',
@@ -188,6 +192,8 @@ export function ofertaDeFila(f: Record<string, string>): Oferta | null {
     imagenes: [f.merchant_image_url, f.large_image, f.aw_image_url, f.alternate_image].map((x) => String(x ?? '').trim()).filter((x) => /^https:\/\//.test(x)),
   };
 }
+
+const sinTildes = (t: string) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export function motivosDeOferta(o: Oferta): string[] {
   const m: string[] = [];
@@ -201,7 +207,8 @@ export function motivosDeOferta(o: Oferta): string[] {
   if (!o.urlComercio) m.push('sin_ficha_del_comercio');
   if (!o.afiliado) m.push('sin_enlace_de_afiliado');
   if (!o.imagenes.length) m.push('sin_imagen');
-  if (!o.raiz) m.push('categoria_sin_destino');
+  if (!o.raiz) m.push(o.clasificacion && o.clasificacion !== 'clasificado_por_titulo' ? o.clasificacion : 'categoria_sin_destino');
+  if (o.a.afirmacionesSinVerificar && new RegExp(o.a.afirmacionesSinVerificar, 'i').test(sinTildes(`${o.titulo} ${o.descripcion}`))) m.push('afirmacion_regulatoria_sin_verificar');
   return m;
 }
 
@@ -209,26 +216,28 @@ export function motivosDeOferta(o: Oferta): string[] {
 export function motivosDeFicha(o: Oferta, f: FichaComercio): string[] {
   const m: string[] = [];
   // Identidad: el GTIN de la ficha, o (con varias variantes) la variante localizada por su referencia. Un GTIN distinto siempre bloquea.
-  if (f.gtin ? f.gtin.replace(/^0+/, '') !== o.gtin.replace(/^0+/, '') : !f.varianteConfirmada) m.push('gtin_no_coincide');
+  // Una ficha sin GTIN se acepta sólo si identifica la variante o si su referencia es la del propio feed (el mismo código del comercio).
+  const mismaReferencia = Boolean(f.sku) && [o.sku, o.referencia].filter(Boolean).includes(String(f.sku));
+  if (f.gtin ? f.gtin.replace(/^0+/, '') !== o.gtin.replace(/^0+/, '') : !f.varianteConfirmada && !mismaReferencia) m.push('gtin_no_coincide');
   if (f.precio !== null && o.precio !== null && Math.abs(f.precio - o.precio) / o.precio > 0.3) m.push('precio_incoherente_con_el_feed');
   if (f.precio === null || f.moneda !== o.a.moneda) m.push('precio_no_declarado_en_la_ficha');
   if (f.disponibilidad !== 'in_stock') m.push(f.disponibilidad === 'out_of_stock' ? 'sin_existencias' : 'existencias_no_declaradas');
   if (f.enviaA.length ? !f.enviaA.includes(o.a.mercado) : !o.a.envioDeclarado) m.push('envio_al_mercado_no_declarado');
   if (!f.nombre) m.push('ficha_sin_nombre');
-  if (!descripcionEnEspanol(o)) m.push('descripcion_no_esta_en_espanol');
+  if (!descripcionEnEspanol(o, f)) m.push('descripcion_no_esta_en_espanol');
   return m;
 }
 
 /** La descripción del feed del anunciante, si está en español. No se extrae texto de las páginas del comercio ni se traduce nada. */
-export function descripcionEnEspanol(o: Oferta): string | null {
-  return o.descripcion.length >= 80 && estaEnEspanol(o.descripcion) ? o.descripcion : null;
+export function descripcionEnEspanol(o: Oferta, f?: FichaComercio): string | null {
+  return [o.descripcion, f?.descripcion ?? ''].find((d) => d.length >= 80 && estaEnEspanol(d)) ?? null;
 }
 
 const fechaES = (iso: string) => new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' }).format(new Date(iso));
 
 /** Producto canónico verificado: es lo que entra en la puerta de publicación existente. Ningún texto lo redacta una IA. */
 export function productoVerificado(o: Oferta, f: FichaComercio): Record<string, unknown> {
-  const descripcion = `${descripcionEnEspanol(o) ?? o.descripcion} Descripción facilitada por ${o.a.nombre}. Precio y existencias comprobados en la tienda el ${fechaES(f.consultadoEn)}. ${o.a.envio}`;
+  const descripcion = `${descripcionEnEspanol(o, f) ?? o.descripcion} Descripción facilitada por ${o.a.nombre}. Precio y existencias comprobados en la tienda el ${fechaES(f.consultadoEn)}. ${o.a.envio}`;
   return {
     network: 'awin', externalId: o.id, affiliateUrl: o.afiliado, directUrl: f.url, title: o.titulo, description: descripcion, price: f.precio, currency: o.a.moneda,
     inStock: true, availability: 'in_stock', category: o.tipo || o.ruta, brand: o.marca, gtin: f.gtin ?? o.gtin, merchantName: o.a.nombre, merchantId: o.a.id,
@@ -500,14 +509,15 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
       let filas: Array<Record<string, string>>;
       if (ctx.filas) { filas = await ctx.filas(); anotar(politica, ahora, 'feeds'); }
       else {
-        const r = await filasDeAnunciantes({ ahora, fetchImpl: ctx.fetchImpl });
+        const r = await filasDeAnunciantes({ ahora, fetchImpl: ctx.fetchImpl, anunciantes: anunciantesActivos(politica) });
         filas = r.filas;
         for (let i = 0; i < r.descargas; i++) anotar(politica, ahora, 'feeds');
         r.avisos.forEach((x) => fallo(`feed:${x}`));
       }
       ej.metricas.filas = filas.length;
       observar('awin', filas.length ? 'OPERATIVA' : 'SIN_PRODUCTOS_UTILES', `${filas.length} fila(s) en el feed`, ahora);
-      for (const f of filas) { const o = ofertaDeFila(f); if (o) ofertas.set(`awin:${o.id}:${o.a.mercado}`, o); }
+      const activos = new Set(anunciantesActivos(politica).map((a) => a.id));
+      for (const f of filas) { const o = ofertaDeFila(f); if (o && activos.has(o.a.id)) ofertas.set(`awin:${o.id}:${o.a.mercado}`, o); }
     } catch (error) { fallo(`feed:${(error as Error).message}`); observar('awin', 'SIN_SERVICIO', (error as Error).message, ahora); }
 
     const rendimiento = rendimientoPorRaiz();
@@ -530,7 +540,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
       if (!faltan.length && (o.precio ?? 0) >= (politica.calidad.precioMinimo ?? 5)) aptas.push({ clave, o, raiz: o.raiz, total: p.total });
       else if (!faltan.length) items[clave] = { ...items[clave], estado: 'REJECTED', decision: 'descartado', razones: ['precio_bajo_minimo'] };
     }
-    for (const a of ANUNCIANTES) {
+    for (const a of anunciantesActivos(politica)) {
       const suyas = [...ofertas.values()].filter((o) => o.a.id === a.id).length; const utiles = aptas.filter((x) => x.o.a.id === a.id).length;
       observar(a.id === '63006' ? 'ladrogueria' : a.nombre.toLowerCase(), utiles ? 'OPERATIVA' : 'SIN_PRODUCTOS_UTILES', `${suyas} oferta(s) en el feed, ${utiles} completas y de 5 € o más`, ahora);
     }
@@ -562,7 +572,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
         continue; // lectura reciente: sin petición
       }
       if (!presupuesto(politica, ahora)) { fallo('presupuesto_api_agotado'); break; }
-      const r = await leerFichaComercio(x.o.urlComercio!, x.o.a, { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora, variante: { referencia: x.o.referencia, id: x.o.sku } });
+      const r = await leerFichaComercio(x.o.urlComercio!, x.o.a, { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora, variante: { referencia: x.o.referencia, id: x.o.sku }, conDescripcion: contenidoAutorizado(x.o.a, politica) && !estaEnEspanol(x.o.descripcion) });
       anotar(politica, ahora, 'fichas');
       const reg = items[x.clave];
       if (!r.ficha) { items[x.clave] = { ...reg, estado: 'ERROR', razones: [r.error ?? 'ficha_no_leida'] }; fallo(`ficha:${x.o.id}:${r.error}`); }

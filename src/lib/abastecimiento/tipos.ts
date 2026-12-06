@@ -12,6 +12,7 @@
  * (`src/lib/taxonomia/clasificar.ts`) para no depender de que exista todavía.
  * ==============================================================================
  */
+import type { AutorizacionAnunciante } from '../comercio/autorizaciones';
 
 export type ConfianzaClasificacion = 'segura' | 'probable' | 'dudosa' | 'sin_clasificar';
 
@@ -201,6 +202,8 @@ export interface PoliticaComercio {
   /** El motor puede publicar la portada (sólo en modo auto). */
   portada: boolean;
   fichasPorCiclo: number;
+  /** Permisos externos registrados (adhesiones, contenido). Vacío por defecto: sin registro, lo que depende de un permiso no funciona. */
+  autorizaciones: AutorizacionAnunciante[];
 }
 
 export interface Politica {
