@@ -208,19 +208,25 @@ function revisarHistorias(ahora: Date, diasCaducado: number, corregir: boolean):
   const doc = leido.doc; const historias = doc.draft.stories as Story[];
   const problemas = checkStories(historias, loadSources());
   const rotas = new Set(blockingErrors(historias, problemas).map((i) => i.storyId));
-  const nuevas = buildInitialStories({ products: getCatalogProducts() as Any[], categories: getCategories(), retiredIds: new Set(), imageOk: (i) => !i.startsWith('/') || localImageExists(i), now: ahora });
+  // Sólo con fichas de precio reciente: una historia nueva no puede afirmar cifras que la propia web ya considera caducadas.
+  const frescos = (getCatalogProducts() as Any[]).filter((p) => { const f = fechaDe(p); return Number.isFinite(f) && ahora.getTime() - f <= diasCaducado * DIA_MS; });
+  const nuevas = buildInitialStories({ products: frescos, categories: getCategories(), retiredIds: new Set(), imageOk: (i) => !i.startsWith('/') || localImageExists(i), now: ahora });
   const generadas = new Map(nuevas.stories.map((s) => [s.id, s]));
+  // Una historia que enseña un producto cuyo precio ya caducó tampoco es vigente, aunque su texto lleve la fecha de hoy.
+  const fechaPrecio = new Map((getCatalogProducts() as Any[]).map((p) => [String(p.id), fechaDe(p)]));
+  const conPrecioViejo = (s: Story) => s.screens.some((x) => x.link?.type === 'product' && !(ahora.getTime() - (fechaPrecio.get(x.link.target) ?? NaN) <= diasCaducado * DIA_MS));
   const resultado: Story[] = []; const anteriores: Story[] = [];
   let revisadas = 0, vigentes = 0, caducadas = 0, actualizadas = 0, retiradas = 0;
   for (const s of historias) {
     if (s.status !== 'publicada') { resultado.push(s); continue; }
     revisadas++;
     if (rotas.has(s.id)) { hallar(t, { tipo: 'historia_con_enlaces_rotos', clase: 'detectado', objeto: s.id, detalle: 'La web ya la oculta mientras tenga errores bloqueantes.' }); resultado.push(s); continue; }
-    if (!historiaCaducada(s, ahora, diasCaducado)) { vigentes++; resultado.push(s); continue; }
+    if (!historiaCaducada(s, ahora, diasCaducado) && !conPrecioViejo(s)) { vigentes++; resultado.push(s); continue; }
     caducadas++;
     const nueva = generadas.get(s.id);
-    if (nueva && corregir) {
-      anteriores.push(s); resultado.push({ ...nueva, status: 'publicada' }); actualizadas++;
+    const regenerable = nueva && !historiaCaducada({ ...nueva, status: 'publicada' }, ahora, diasCaducado) && !conPrecioViejo(nueva) ? nueva : undefined;
+    if (regenerable && corregir) {
+      anteriores.push(s); resultado.push({ ...regenerable, status: 'publicada' }); actualizadas++;
       hallar(t, { tipo: 'historia_caducada', clase: 'correccion_segura', objeto: s.id, detalle: 'Textos fechados hace más de lo permitido: regenerada con datos del catálogo de hoy.', corregido: true });
     } else if (corregir) {
       anteriores.push(s); resultado.push({ ...s, status: 'borrador' }); retiradas++;

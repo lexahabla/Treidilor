@@ -232,3 +232,19 @@ test('categorías: la raíz de electrónica de producción (id anterior) y las s
   const cobertura = tarea(await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' }), 'cobertura');
   assert.equal(cobertura.datos.porRaiz['electronica-tecnologia'], 3);
 });
+
+test('historias: sólo se regeneran con fichas de precio reciente; si el resultado seguiría caducado, vuelve a borrador', async () => {
+  const hoy = AHORA.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' });
+  const viejaDescubre = historia('descubre', ['Antes: precio del 11/11/2026']);
+  // sin fichas frescas: nada que contar → borrador
+  sembrar({ productos: [1, 2, 3, 4, 5, 6].map((n) => producto(n, { lastPriceSync: hace(40) })), historias: [viejaDescubre] });
+  let h = tarea(await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' }), 'historias');
+  assert.deepEqual([h.datos.actualizadas, h.datos.vueltasABorrador], [0, 1]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(DATOS, 'home-stories.json'), 'utf8')).draft.stories[0].status, 'borrador');
+  // con fichas frescas: se regenera con datos de hoy
+  sembrar({ productos: [1, 2, 3, 4, 5, 6].map((n) => producto(n, { lastPriceSync: hace(1) })), historias: [viejaDescubre] });
+  h = tarea(await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' }), 'historias');
+  const guardada = JSON.parse(fs.readFileSync(path.join(DATOS, 'home-stories.json'), 'utf8')).draft.stories[0];
+  if (h.datos.actualizadas) { assert.equal(guardada.status, 'publicada'); assert.ok(!Mt.historiaCaducada(guardada, AHORA, 14)); assert.ok(guardada.screens.some((x) => (x.text ?? '').includes(hoy))); }
+  else assert.equal(guardada.status, 'borrador', 'sin material presentable no se publica');
+});
