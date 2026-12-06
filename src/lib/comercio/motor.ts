@@ -38,6 +38,7 @@ import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
 import { getCategories } from '../categories';
 import { clasificarProducto } from '../taxonomia/clasificar';
 import { ANUNCIANTES, anunciantePorId, categoriaDeclarada, raizDeCategoria, type Anunciante } from './anunciantes';
+import { preciosDeCompetidores } from './competidores';
 import { leerFichaComercio, urlDelComercio, type FichaComercio } from './fichaComercio';
 import { consultar, guardarInvestigacion, investigarMercado, leerInvestigacion, type OpcionesInvestigacion } from './investigacion';
 import { decidir, puntuar, type Puntuacion } from './puntuacion';
@@ -84,7 +85,7 @@ export interface Ejecucion {
   terminada: string | null;
   modo: 'dry' | 'auto';
   actor: string;
-  metricas: { consultas: number; filas: number; descubiertos: number; enriquecidos: number; seleccionados: number; observacion: number; descartados: number; borradores: number; listos: number; publicados: number; publicables: number; revalidados: number; actualizados: number; retirados: number; repuestos: number; borradoresImportados: number; asinDetectados: number; fuentesNuevas: number };
+  metricas: { consultas: number; filas: number; descubiertos: number; enriquecidos: number; seleccionados: number; observacion: number; descartados: number; borradores: number; listos: number; publicados: number; publicables: number; revalidados: number; actualizados: number; retirados: number; repuestos: number; borradoresImportados: number; asinDetectados: number; fuentesNuevas: number; preciosDeCompetencia: number };
   portada?: string;
   amazon?: string;
   publicacion: { mensaje: string; seleccion: string[]; excluidos: Record<string, number>; productos: string[] } | null;
@@ -337,7 +338,7 @@ export const cicloEnCurso = () => enCurso;
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const claveCiclo = (ahora: Date) => `com-${ahora.toISOString().slice(0, 10).replace(/-/g, '')}`;
 
-const metricasVacias = (): Ejecucion['metricas'] => ({ consultas: 0, filas: 0, descubiertos: 0, enriquecidos: 0, seleccionados: 0, observacion: 0, descartados: 0, borradores: 0, listos: 0, publicados: 0, publicables: 0, revalidados: 0, actualizados: 0, retirados: 0, repuestos: 0, borradoresImportados: 0, asinDetectados: 0, fuentesNuevas: 0 });
+const metricasVacias = (): Ejecucion['metricas'] => ({ consultas: 0, filas: 0, descubiertos: 0, enriquecidos: 0, seleccionados: 0, observacion: 0, descartados: 0, borradores: 0, listos: 0, publicados: 0, publicables: 0, revalidados: 0, actualizados: 0, retirados: 0, repuestos: 0, borradoresImportados: 0, asinDetectados: 0, fuentesNuevas: 0, preciosDeCompetencia: 0 });
 
 function presupuesto(politica: Politica, ahora: Date, peticiones = 1): boolean {
   const c = consumoApiDelDia(leerEstado().estado, ahora.toISOString().slice(0, 10));
@@ -482,14 +483,43 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
       await dormir(ctx.pausaMs ?? 1500);
     }
 
-    /* 5 · Competencia de los mejores (una consulta por producto) y puntuación final */
-    // Una consulta de precios sólo se gasta si, aun sumando toda la competitividad, el producto podría llegar al umbral.
-    const candidatosCompetencia = aEnriquecer.filter((x) => items[x.clave].ficha && !items[x.clave].razones.length && items[x.clave].puntuacion!.total + 15 >= cfg.umbralSeleccion).sort((a, b) => items[b.clave].puntuacion!.total - items[a.clave].puntuacion!.total).slice(0, cfg.consultasCompetencia);
-    for (const x of candidatosCompetencia) {
+    /* 5 · Los que están al alcance del umbral: tendencia de su tipo, precios de otras tiendas y puntuación final */
+    const verificada = (clave: string) => Boolean(items[clave].ficha) && !items[clave].razones.length;
+    const reevaluar = () => { for (const x of aEnriquecer) if (verificada(x.clave)) items[x.clave].puntuacion = evaluar(x.clave, x.o, items[x.clave].ficha!); };
+    const MARGEN_COMPETENCIA = 15, MARGEN_TENDENCIA = 11;
+    const alAlcance = aEnriquecer.filter((x) => verificada(x.clave) && items[x.clave].puntuacion!.total + MARGEN_COMPETENCIA + MARGEN_TENDENCIA >= cfg.umbralSeleccion).sort((a, b) => items[b.clave].puntuacion!.total - items[a.clave].puntuacion!.total);
+    for (const tipo of [...new Set(alAlcance.map((x) => x.o.tipo).filter(Boolean))].slice(0, 2)) {
       try {
-        if (await consultar(inv, { clave: `competencia|${x.o.gtin}`, tipo: 'competencia', ambito: x.clave, consulta: `${x.o.marca} ${x.o.titulo.split(' - ')[0]} precio opiniones`.slice(0, 190) }, ctx)) ej.metricas.consultas += 1;
+        if (await consultar(inv, { clave: `tendencia|tipo|${tipo}`, tipo: 'tendencia', ambito: tipo, consulta: `${tipo} tendencias de compra y novedades España 2026`.slice(0, 190) }, ctx)) ej.metricas.consultas += 1;
+      } catch (error) { fallo(`tendencia_tipo:${(error as Error).message}`); }
+    }
+    reevaluar();
+    // Una consulta de precios sólo se gasta si, aun sumando toda la competitividad, el producto podría llegar al umbral.
+    const candidatosCompetencia = alAlcance.filter((x) => items[x.clave].puntuacion!.total - items[x.clave].puntuacion!.dimensiones.competitividad + MARGEN_COMPETENCIA >= cfg.umbralSeleccion).sort((a, b) => items[b.clave].puntuacion!.total - items[a.clave].puntuacion!.total).slice(0, cfg.consultasCompetencia);
+    let consultasTienda = 0;
+    for (const x of candidatosCompetencia) {
+      const ficha = items[x.clave].ficha!;
+      const base = x.o.titulo.split(' - ')[0];
+      const leerPrecios = async (clave: string) => {
+        const c = inv.consultas[clave];
+        if (!c || c.error || (c.preciosEn && ahora.getTime() - Date.parse(c.preciosEn) < 3 * 86_400_000)) return;
+        const r = await preciosDeCompetidores({ marca: x.o.marca, titulo: x.o.titulo, gtin: x.o.gtin, precio: ficha.precio! }, c.fuentes, x.o.a.dominio, { fetchImpl: ctx.fetchImpl, ahora, permitir: () => !parado() && presupuesto(politica, ahora), anotar: () => anotar(politica, ahora) });
+        Object.assign(c, { precios: r.precios, revisadas: r.revisadas, preciosEn: ahora.toISOString() });
+        ej.metricas.preciosDeCompetencia += r.precios.length;
+      };
+      try {
+        const clave = `competencia|${x.o.gtin}`;
+        if (await consultar(inv, { clave, tipo: 'competencia', ambito: x.clave, consulta: `${x.o.marca} ${base} precio opiniones`.slice(0, 190) }, ctx)) ej.metricas.consultas += 1;
+        await leerPrecios(clave);
+        // Con menos de dos precios, una segunda búsqueda orientada a tiendas (como mucho para dos productos por ciclo).
+        if ((inv.consultas[clave]?.precios?.length ?? 0) < 2 && consultasTienda < 2) {
+          const otra = `${clave}|tiendas`;
+          if (await consultar(inv, { clave: otra, tipo: 'competencia', ambito: x.clave, consulta: `comprar ${x.o.marca} ${base} tienda online España precio €`.slice(0, 190) }, ctx)) { ej.metricas.consultas += 1; consultasTienda += 1; }
+          await leerPrecios(otra);
+        }
       } catch (error) { fallo(`competencia:${(error as Error).message}`); }
     }
+    reevaluar();
     guardarInvestigacion(inv);
     for (const x of aEnriquecer) {
       const reg = items[x.clave];

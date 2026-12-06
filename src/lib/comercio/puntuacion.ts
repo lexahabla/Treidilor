@@ -89,11 +89,17 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   s('tendencia', nCre >= 5 ? 14 : nCre === 4 ? 11 : nCre === 3 ? 8 : nCre === 2 ? 6 : nCre === 1 ? 3 : 0, 'observado', `${nCre} sitio(s) hablan de tendencia o novedad`, creciendo.map((f) => f.url));
 
   /* ── Competitividad ── */
-  const precios = preciosObservados(fuentes(inv, (k) => k === `competencia|${p.gtin}`), p, a.dominio);
+  const deCompetencia = (k: string) => k === `competencia|${p.gtin}` || k === `competencia|${p.gtin}|tiendas`;
+  // Primero los precios LEÍDOS en la ficha de otra tienda (mismo producto); los de extractos sólo completan otros dominios.
+  const leidos = new Map<string, { precio: number; url: string }>();
+  for (const c of Object.values(inv.consultas).filter((x) => deCompetencia(x.clave))) for (const x of c.precios ?? []) leidos.set(x.dominio, { precio: x.precio, url: x.url });
+  const extractos = preciosObservados(fuentes(inv, deCompetencia), p, a.dominio).filter((x) => !leidos.has(dominio(x.url)));
+  const precios = leidos.size >= 2 ? [...leidos.values()] : [...leidos.values(), ...extractos];
   if (precios.length >= 2) {
     const orden = precios.map((x) => x.precio).sort((x, y) => x - y);
     const mediana = (orden[Math.floor((orden.length - 1) / 2)] + orden[Math.ceil((orden.length - 1) / 2)]) / 2;
-    s('competitividad', p.precio <= mediana ? 15 : p.precio <= mediana * 1.15 ? 9 : 3, 'estimado', `${p.precio.toFixed(2)} € frente a una mediana de ${mediana.toFixed(2)} € en ${precios.length} extractos de otras webs`, precios.map((x) => x.url));
+    const origen = leidos.size >= 2 ? 'fichas de otras tiendas' : 'otras webs (fichas y extractos)';
+    s('competitividad', p.precio <= mediana ? 15 : p.precio <= mediana * 1.15 ? 9 : 3, leidos.size >= 2 ? 'observado' : 'estimado', `${p.precio.toFixed(2)} € frente a una mediana de ${mediana.toFixed(2)} € en ${precios.length} ${origen}`, precios.map((x) => x.url));
   }
 
   /* ── Rentabilidad: comisión que recibiría TREIDILOR por una venta (máximo publicado), no el margen del comercio ── */
@@ -119,7 +125,9 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
 export type Decision = 'seleccionado' | 'observacion' | 'seguimiento' | 'sin_informacion' | 'descartado';
 /** Sin evidencia de demanda o con confianza baja nadie es prioritario, aunque sume puntos. */
 export function decidir(p: Puntuacion, umbral: number): Decision {
-  if (p.total >= umbral && p.confianza !== 'baja' && p.dimensiones.demanda > 0) return 'seleccionado';
+  // Más de un 15 % por encima de los precios LEÍDOS en otras tiendas: no es competitivo, sume lo que sume.
+  const caro = p.senales?.some((s) => s.dimension === 'competitividad' && s.naturaleza === 'observado' && s.puntos <= 3);
+  if (p.total >= umbral && p.confianza !== 'baja' && p.dimensiones.demanda > 0 && !caro) return 'seleccionado';
   if (p.total >= 65) return 'observacion';
   if (p.total >= 50) return 'seguimiento';
   // Sin ninguna señal de demanda no se sabe si la hay: queda pendiente de investigar, no descartado.

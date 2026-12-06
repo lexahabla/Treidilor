@@ -11,6 +11,7 @@
  * ==============================================================================
  */
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
+import type { PrecioObservado } from './competidores';
 import { runResearch, type ResearchInput, type ResearchOutcome } from '../automationResearch';
 import { nodoPorId, RAICES_APROBADAS } from '../taxonomia/arbol';
 
@@ -25,7 +26,9 @@ const MAX_CONSULTAS = 120;
 const URL_TENDENCIAS = 'https://trends.google.com/trending/rss?geo=ES';
 
 export interface Fuente { titulo: string; url: string; extracto: string; fecha: string | null }
-export interface Consulta { clave: string; tipo: 'demanda' | 'tendencia' | 'competencia'; ambito: string; consulta: string; mercado: string; consultadoEn: string; fuentes: Fuente[]; error?: string }
+export interface Consulta { clave: string; tipo: 'demanda' | 'tendencia' | 'competencia'; ambito: string; consulta: string; mercado: string; consultadoEn: string; fuentes: Fuente[]; error?: string;
+  /** Precios leídos en las páginas devueltas (competidores.ts) y qué pasó con cada una. */
+  precios?: PrecioObservado[]; revisadas?: Array<{ dominio: string; resultado: string }>; preciosEn?: string }
 export interface Tendencia { termino: string; trafico: string | null }
 export interface Investigacion { consultas: Record<string, Consulta>; tendencias: { consultadoEn: string | null; mercado: string; terminos: Tendencia[]; error?: string }; ultima: string | null }
 
