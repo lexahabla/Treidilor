@@ -89,3 +89,8 @@ test('revocar el token lo desactiva; el módulo de lectura no importa ninguna fu
   assert.doesNotMatch(src, /ejecutarCiclo|ejecutarMantenimiento|guardarProductos|writeFile|escribirJson|publicar|importar|fetch\(/, 'solo lecturas');
   A.revokeClient(lista.id); assert.equal((await get(comercio, '/api/automation/v2/comercio', comercioTok)).status, 401);
 });
+
+test('laboratorio: el script que crea el cliente de pruebas solo funciona en un directorio de laboratorio, con alcance comercio:read, caducidad de 1 día y sin imprimir el token', () => {
+  const lab = fs.readFileSync(path.resolve('scripts/lab/crear-cliente-comercio.mjs'), 'utf8');
+  assert.match(lab, /primer-ciclo\|lab/); assert.ok(lab.includes("scopes: ['comercio:read'], ttlDays: 1")); assert.doesNotMatch(lab, /console\.log\([^)]*token/i);
+});
