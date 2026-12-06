@@ -16,7 +16,7 @@ import { dataFile } from '../paths';
 import { escribirJson, leerJson } from './almacen';
 import { hayRelevo } from './relevo';
 
-export type TipoTrabajo = 'descubrimiento' | 'circuito' | 'motor';
+export type TipoTrabajo = 'descubrimiento' | 'circuito' | 'motor' | 'mantenimiento';
 export interface Trabajo { id: string; tipo: TipoTrabajo; clave: string; pid: number; empezadoEn: string; latidoEn: string }
 
 const CARPETA = 'abastecimiento-actividad';

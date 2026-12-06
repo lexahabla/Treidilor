@@ -21,6 +21,10 @@ import { leerFichaComercio } from './fichaComercio';
 export const ARCHIVO_VIGILADOS = 'comercio-vigilados.json';
 export const DIAS_MAXIMOS = 3;
 const FALLOS_PARA_RETIRAR = 2;
+/** Un cambio de precio mayor se considera un dato dudoso: no se aplica ni se retira, queda para una persona. */
+export const VARIACION_SOSPECHOSA = 0.5;
+/** Si una pasada retiraría más que esto, no se retira nada: lo más probable es un fallo de la fuente. */
+export const MAX_RETIRADAS_POR_PASADA = (revisadas: number) => Math.max(3, Math.ceil(revisadas * 0.25));
 
 export interface Vigilado {
   productId: string;
@@ -33,6 +37,8 @@ export interface Vigilado {
   anuncianteId?: string;
   variante?: { referencia?: string; id?: string };
   verificadoEn: string | null;
+  /** Alta en la vigilancia sin lectura previa: da el plazo de gracia antes de retirar por falta de verificación. */
+  inscritoEn?: string;
   precio: number | null;
   fallos: number;
   retirado?: { motivo: string; en: string } | null;
@@ -90,7 +96,8 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
   const anotar = (red: string) => registrarConsumoApi(red, 1, { global: ctx.politica.presupuestoApiDiario }, ahora);
   const veredictos = new Map<string, Veredicto>();
 
-  const ali = lista.filter((v) => v.red === 'aliexpress').slice(0, 50);
+  // Las más antiguas primero (las nunca leídas, al principio): con más de 50 fichas todas se revisan por turnos.
+  const ali = lista.filter((v) => v.red === 'aliexpress').sort((a, b) => (Date.parse(a.verificadoEn ?? '') || 0) - (Date.parse(b.verificadoEn ?? '') || 0)).slice(0, 50);
   if (ali.length && hayPresupuesto()) {
     let detalles: Map<string, DetalleAliExpress> | null = null;
     try {
@@ -105,6 +112,7 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
       else if (d.currency !== 'EUR' || !(d.price > 0)) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'precio_no_verificable' });
       else if (v.sku && d.skuId && v.sku !== d.skuId) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'la_api_cotiza_otra_variante' });
       else if (d.hostAfiliado !== 's.click.aliexpress.com') veredictos.set(v.productId, { tipo: 'retirar', motivo: 'sin_enlace_de_afiliado' });
+      else if (v.precio && Math.abs(d.price - v.precio) / v.precio > VARIACION_SOSPECHOSA) veredictos.set(v.productId, { tipo: 'fallo', motivo: `variacion_de_precio_sospechosa:${v.precio}->${d.price}` });
       else veredictos.set(v.productId, { tipo: 'ok', precio: d.price, disponibilidad: 'unknown', sku: d.skuId });
     }
   }
@@ -123,6 +131,17 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
     else if (f.precio === null || f.moneda !== a.moneda) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'precio_no_verificable' });
     else veredictos.set(v.productId, { tipo: 'ok', precio: f.precio, disponibilidad: 'in_stock', ficha: f.url });
     await dormir(ctx.pausaMs ?? 1500);
+  }
+
+  // Protección contra una fuente que falla a medias: si se fuera a retirar una parte grande, no se retira nada y se avisa.
+  const aRetirar = [...veredictos.entries()].filter(([id, v]) => {
+    if (v.tipo === 'retirar') return true;
+    // Sólo cuenta lo que la fuente SÍ respondió pero omitiendo anuncios (respuesta parcial). Una caída total de la fuente sigue la regla de los 3 días.
+    return v.tipo === 'fallo' && Boolean(v.definitivoTras) && (items[id]?.fallos ?? 0) + 1 >= v.definitivoTras!;
+  });
+  if (veredictos.size >= 8 && aRetirar.length > MAX_RETIRADAS_POR_PASADA(veredictos.size)) {
+    for (const [id] of aRetirar) veredictos.set(id, { tipo: 'fallo', motivo: 'retirada_masiva_aplazada' });
+    out.errores.push(`retirada_masiva_aplazada:${aRetirar.length}/${veredictos.size}`);
   }
 
   // Escritura única y síncrona sobre el catálogo actual.
@@ -157,8 +176,10 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
     else {
       if (veredicto.definitivoTras) v.fallos += 1; // un corte de la fuente no cuenta contra el anuncio
       out.errores.push(`${id}:${veredicto.motivo}`.slice(0, 160));
-      const antiguedad = v.verificadoEn ? (ahora.getTime() - Date.parse(v.verificadoEn)) / 86_400_000 : Infinity;
-      if (veredicto.definitivoTras && v.fallos >= veredicto.definitivoTras) retirar = veredicto.motivo;
+      const ref = v.verificadoEn ?? v.inscritoEn;
+      const antiguedad = ref ? (ahora.getTime() - Date.parse(ref)) / 86_400_000 : Infinity;
+      if (veredicto.motivo === 'retirada_masiva_aplazada' || veredicto.motivo.startsWith('variacion_de_precio_sospechosa')) { /* dato dudoso: se conserva y se informa */ }
+      else if (veredicto.definitivoTras && v.fallos >= veredicto.definitivoTras) retirar = veredicto.motivo;
       else if (antiguedad > DIAS_MAXIMOS) retirar = 'sin_verificacion_reciente';
     }
     if (retirar && !p.retirado) {

@@ -18,6 +18,7 @@ import { detener, reanudar } from '../../../../lib/abastecimiento/estado';
 import { validarPolitica } from '../../../../lib/abastecimiento/politica';
 import { cicloEnCurso, ejecutarCiclo, vistaMotor } from '../../../../lib/comercio/motor';
 import { restaurarPortada } from '../../../../lib/comercio/portada';
+import { vistaMantenimiento } from '../../../../lib/comercio/mantenimiento';
 
 export const prerender = false;
 
@@ -27,7 +28,7 @@ const json = (body: unknown, status = 200) =>
 export const GET: APIRoute = async ({ request }) => {
   if (requireAdminAuth(request) && !isValidApiToken(request)) return unauthorizedApiResponse();
   try {
-    return json({ success: true, motor: vistaMotor() });
+    return json({ success: true, motor: vistaMotor(), mantenimiento: vistaMantenimiento() });
   } catch (error) {
     console.error('[Motor comercial] Error al leer:', error);
     return json({ success: false, message: 'No se pudo leer el estado del motor.' }, 500);

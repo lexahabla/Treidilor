@@ -26,6 +26,7 @@ import { escalonEfectivo } from './escalones';
 import { importadosEnDia } from './lotes';
 import { descubrimientoGlobalActivo, tickDescubrimiento } from './descubrimiento';
 import { tickMotor } from '../comercio/motor';
+import { tickMantenimiento } from '../comercio/mantenimiento';
 
 const TICK_MS = 30 * 60_000;
 const RETRASO_INICIAL_MS = 5 * 60_000;
@@ -95,6 +96,14 @@ export function startAbastecimientoScheduler(): void {
       }
     } catch (error) {
       console.error('[Motor comercial] Tick falló:', error);
+    }
+    try {
+      if (descubrimientoGlobalActivo()) {
+        const m = await tickMantenimiento();
+        if (m.ejecutado) console.log(`[Mantenimiento] ${m.mensaje}`);
+      }
+    } catch (error) {
+      console.error('[Mantenimiento] Tick falló:', error);
     }
     try {
       const r = await tickProgramador();

@@ -148,6 +148,7 @@ export function condicionesMotor(ctx: ContextoMotor = {}): { puede: boolean; mot
   else if (l.estado.parada.activa) motivos.push('parada_automatica_activa');
   // En este proceso o en otro contenedor que comparta los datos (también durante la publicación, ya sin cerrojo).
   if (enCurso || hayTrabajoVivo('motor')) motivos.push('ciclo_en_curso');
+  if (hayTrabajoVivo('mantenimiento')) motivos.push('mantenimiento_en_curso');
   if (hayRelevo()) motivos.push('despliegue_en_curso');
   return { puede: motivos.length === 0, motivos, modo: cargada.politica.comercio.modo };
 }

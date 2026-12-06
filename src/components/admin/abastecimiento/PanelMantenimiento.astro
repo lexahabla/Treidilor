@@ -1,0 +1,62 @@
+---
+/**
+ * TREIDILOR — Panel de abastecimiento · bloque «Mantenimiento diario».
+ * Sólo lectura: última y próxima revisión, qué hizo cada tarea, qué se corrigió solo y qué necesita a una persona.
+ * Los datos salen de `comercio-mantenimiento.json` (una ejecución con identificador por día). Todo se pinta en el servidor.
+ */
+import BloquePlegable from '../BloquePlegable.astro';
+import { formatoFecha } from './datos';
+import type { vistaMantenimiento } from '../../../lib/comercio/mantenimiento';
+
+export interface Props { vista: ReturnType<typeof vistaMantenimiento> | null }
+const { vista: v } = Astro.props;
+const ESTADO: Record<string, string> = { completa: 'Completa', parcial: 'Parcial (alguna tarea falló)', interrumpida: 'Interrumpida', en_curso: 'En curso', omitida: 'Aplazada' };
+const CLASE: Record<string, string> = { detectado: 'Detectado', correccion_segura: 'Corregido', investigar: 'Por investigar', humano: 'Necesita a una persona' };
+---
+
+<BloquePlegable id="ab-mantenimiento" nivel={2} variante="principal" icono="🧹" titulo="Mantenimiento diario"
+  descripcion="Revisa el catálogo, las categorías, la portada, las historias y los precios; corrige sólo lo seguro y deja constancia.">
+  {!v ? (
+    <p class="ab-vacio">No se pudo leer el estado del mantenimiento.</p>
+  ) : (
+    <div class="mt">
+      <ul class="mt-tarjetas">
+        <li><span class="mt-etq">Última revisión</span><strong>{v.ultima ? formatoFecha(v.ultima.empezada) : 'Ninguna'}</strong><span class="mt-ayuda">{v.ultima ? `${v.ultima.clave} · ${ESTADO[v.ultima.estado] ?? v.ultima.estado} · ${v.ultima.actor}` : 'Todavía no se ha ejecutado.'}</span></li>
+        <li><span class="mt-etq">Próxima</span><strong>{formatoFecha(v.proxima)}</strong><span class="mt-ayuda">Una al día desde las {v.hora}:00 UTC, después del ciclo comercial.</span></li>
+        {v.ultima && (
+          <li><span class="mt-etq">Resultado</span><strong>{v.ultima.totales.correccion_segura} corregido(s) · {v.ultima.totales.humano} para una persona</strong><span class="mt-ayuda">{v.ultima.totales.investigar} por investigar · {v.ultima.totales.detectado} detectado(s)</span></li>
+        )}
+      </ul>
+      {v.ultima && (
+        <ul class="mt-lista">
+          {v.ultima.tareas.map((t) => (
+            <li><details><summary><strong>{t.nombre}</strong> · {t.estado === 'ok' ? 'correcta' : t.estado === 'omitida' ? 'omitida' : 'con error'}</summary>
+              <p>{t.resumen}</p>
+              {t.hallazgos.length > 0 && (
+                <ul>{t.hallazgos.slice(0, 15).map((h) => <li>[{CLASE[h.clase]}] {h.objeto ? `${h.objeto}: ` : ''}{h.detalle}{h.corregido ? ' ✔' : ''}</li>)}</ul>
+              )}
+            </details></li>
+          ))}
+        </ul>
+      )}
+      {v.paraUnaPersona.length > 0 && (
+        <>
+          <h3 class="mt-titulo">Incidencias que necesitan a una persona</h3>
+          <ul class="mt-lista">{v.paraUnaPersona.map((h) => <li>{h.objeto ? `${h.objeto}: ` : ''}{h.detalle}</li>)}</ul>
+        </>
+      )}
+      <p class="mt-ayuda">Revisiones recientes: {v.recientes.map((e) => `${e.clave} (${ESTADO[e.estado] ?? e.estado})`).join(' · ') || '—'}.</p>
+    </div>
+  )}
+</BloquePlegable>
+
+<style>
+  .mt { display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.85rem; }
+  .mt-tarjetas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; }
+  .mt-tarjetas li { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.75rem 0.9rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-md); background: var(--color-bg-card); }
+  .mt-etq { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-text-muted); }
+  .mt-ayuda { font-size: 0.75rem; color: var(--color-text-muted); }
+  .mt-titulo { margin: 0.5rem 0 0; font-size: 0.95rem; }
+  .mt-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+  .mt-lista summary { cursor: pointer; }
+</style>
