@@ -50,7 +50,7 @@ if (Astro.request.method === 'POST') {
   if (login) loginAttemptsPerEmail.reset(`admin:${adminUserKey}`);
 
   if (login) {
-    const redirectUrl = login.role === 'admin' ? '/upayp1b4' : '/upayp1b4/perfil';
+    const redirectUrl = login.role === 'admin' ? '/upayp1b4/resumen' : '/upayp1b4/perfil';
     const cookieHeader = createAdminSession(login);
     if (isAjax) {
       return new Response(JSON.stringify({ success: true, redirect: redirectUrl }), {
@@ -81,6 +81,12 @@ if (Astro.request.method === 'POST') {
 // Un usuario sin rol admin no puede ver el catálogo: va a su perfil
 if (sessionUser && sessionUser.role !== 'admin') {
   return new Response(null, { status: 303, headers: { Location: '/upayp1b4/perfil' } });
+}
+
+// Acceso inicial: un administrador autenticado que entra a /upayp1b4 SIN ?section= va al Resumen ejecutivo (decisión del propietario). Las secciones
+// siguen siendo accesibles con ?section=<id>; solo se redirige en GET, así que el login por POST y los fetch del panel no se ven afectados.
+if (sessionUser && Astro.request.method === 'GET' && !Astro.url.searchParams.has('section') && !Astro.url.hash) {
+  return Astro.redirect('/upayp1b4/resumen', 302);
 }
 
 // El panel nunca se cachea: un deploy nuevo tiene que verse a la primera.

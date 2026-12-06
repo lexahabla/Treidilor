@@ -178,7 +178,7 @@ test('marcado: autenticación de administrador, entrada del menú, bloques plega
   assert.match(pagina, /if \(!sessionUser\) return Astro\.redirect\('\/upayp1b4'\)/);
   assert.match(pagina, /sessionUser\.role !== 'admin'/);
   assert.match(pagina, /prerender = false/);
-  assert.match(leer('src/components/AdminNav.astro'), /\{ id: 'abastecimiento', label: 'Abastecimiento', href: '\/upayp1b4\/abastecimiento' \}/);
+  assert.match(leer('src/lib/admin/navegacion.ts'), /\{ id: 'abastecimiento', label: 'Abastecimiento', href: '\/upayp1b4\/abastecimiento' \}/);
   const panel = leer('src/components/admin/abastecimiento/PanelAbastecimiento.astro');
   const tbodies = panel.match(/<tbody[^>]*>/g) || [];
   assert.ok(tbodies.length >= 8);

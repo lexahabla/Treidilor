@@ -281,9 +281,9 @@ test('la página exige sesión y rol admin, reutiliza el backend existente y no 
 });
 
 test('el menú del backend incluye «Portada» como enlace a su ruta, sin tocar el resto de entradas', () => {
-  const nav = read('src/components/AdminNav.astro');
+  const nav = read('src/lib/admin/navegacion.ts'); // menú agrupado en áreas (fuente única)
   assert.match(nav, /\{ id: 'portada', label: 'Portada', href: '\/upayp1b4\/portada' \}/);
-  for (const l of ['Catálogo', 'Importar', 'Categorías', 'Transparencia', 'Desarrollo IA', 'Tráfico y ventas', 'Marketing']) assert.match(nav, new RegExp(`label: '${l}'`), l);
+  for (const l of ['Productos', 'Importar', 'Categorías', 'Transparencia y cumplimiento', 'Desarrollo IA', 'Tráfico y ventas', 'Marketing']) assert.match(nav, new RegExp(`label: '${l}'`), l);
 });
 
 test('compatibilidad con las secciones existentes: home-layout.json es independiente y sections.json no se toca', () => {

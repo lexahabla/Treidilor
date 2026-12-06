@@ -1,0 +1,80 @@
+---
+/**
+ * TREIDILOR — /upayp1b4/resumen: Resumen ejecutivo del panel (landing de administradores). Solo lectura: agrega lo que ya registran los módulos
+ * (lib/admin/resumenEjecutivo.ts). Cada cifra muestra su definición y su fuente; sin datos dice «Sin datos importados» / «No disponible».
+ */
+export const prerender = false;
+import Layout from '../../layouts/Layout.astro';
+import AdminNav from '../../components/AdminNav.astro';
+import AdminSectionHeader from '../../components/admin/AdminSectionHeader.astro';
+import AdminUserMenu from '../../components/AdminUserMenu.astro';
+import { getSessionUser } from '../../lib/adminAuth';
+import { construirResumen } from '../../lib/admin/resumenEjecutivo';
+
+const sessionUser = getSessionUser(Astro.request);
+if (!sessionUser) return Astro.redirect('/upayp1b4');
+if (sessionUser.role !== 'admin') return Astro.redirect('/upayp1b4/perfil');
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+const resumen = construirResumen();
+const fecha = (iso?: string | null) => { const t = Date.parse(String(iso ?? '')); return Number.isFinite(t) ? new Date(t).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; };
+const ETIQUETA: Record<string, string> = { ok: '', sin_datos: 'Sin datos', no_disponible: 'No disponible' };
+---
+<Layout title="Resumen ejecutivo | Admin Treidilor" description="Resumen ejecutivo del panel de Treidilor.">
+  <Fragment slot="header-end"><AdminUserMenu user={sessionUser} active="resumen" /></Fragment>
+  <div class="rs-wrap">
+    <AdminSectionHeader crumbs={[{ label: 'Panel de administración', href: '/upayp1b4/resumen' }, { label: 'Resumen' }]} headingLevel={1} title="Resumen ejecutivo" subtitle="Estado real de la tienda, del motor comercial, del mantenimiento y de la actividad. Cada cifra indica su definición y su fuente." />
+    <AdminNav context="catalogo" active="resumen" user={sessionUser} />
+
+    <p class="rs-hora">Datos leídos el {fecha(resumen.generadoEn)} (hora de Madrid). Solo lectura: esta página no ejecuta ciclos ni consume llamadas.</p>
+
+    {resumen.incidencias.length > 0 && (
+      <section class="rs-card rs-incid" aria-labelledby="rs-inc-t">
+        <h2 id="rs-inc-t" class="rs-h">Incidencias que requieren atención ({resumen.incidencias.length})</h2>
+        <ul class="rs-lista">
+          {resumen.incidencias.map((i) => <li><strong>{i.origen}:</strong> {i.texto} {i.enlace && <a href={i.enlace}>Abrir</a>}</li>)}
+        </ul>
+      </section>
+    )}
+
+    <div class="rs-grid">
+      {resumen.bloques.map((b) => (
+        <section class="rs-card" id={`rs-${b.id}`} aria-labelledby={`rs-${b.id}-t`}>
+          <div class="rs-cab"><h2 id={`rs-${b.id}-t`} class="rs-h">{b.titulo}</h2>{ETIQUETA[b.estado] && <span class="rs-pill">{ETIQUETA[b.estado]}</span>}</div>
+          {b.aviso && <p class="rs-aviso">{b.aviso}</p>}
+          <dl class="rs-datos">
+            {b.datos.map((d) => (
+              <div class="rs-dato">
+                <dt>{d.etiqueta}</dt>
+                <dd><strong>{d.valor === null || d.valor === undefined ? 'Sin datos' : String(d.valor)}</strong>
+                  <details class="rs-def"><summary>Definición y fuente</summary><p>{d.definicion}</p><p class="rs-fuente">Fuente: {d.fuente}{d.actualizadoEn ? ` · dato del ${fecha(d.actualizadoEn)}` : ''}</p></details>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {b.listas?.map((l) => (
+            <div class="rs-sublista"><h3>{l.titulo}</h3>
+              {l.filas.length === 0 ? <p class="rs-fuente">Sin registros.</p> : <ul>{l.filas.map(([k, v]) => <li><span>{k}</span><strong>{String(v)}</strong></li>)}</ul>}
+            </div>
+          ))}
+          {b.enlace && <a class="rs-enlace" href={b.enlace.href}>{b.enlace.texto} →</a>}
+        </section>
+      ))}
+    </div>
+  </div>
+</Layout>
+<style is:global>
+  .rs-wrap { max-width: 1280px; margin: 0 auto; padding: 1rem; }
+  .rs-hora { color: #9ca3af; font-size: .82rem; margin: 1rem 0; }
+  .rs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .rs-card { background: rgba(17,24,39,.85); border: 1px solid rgba(148,163,184,.2); border-radius: 14px; padding: 1.1rem; color: #e5e7eb; }
+  .rs-incid { border-color: rgba(251,191,36,.5); margin-bottom: 1rem; }
+  .rs-cab { display: flex; justify-content: space-between; align-items: center; gap: .6rem; } .rs-h { margin: 0 0 .6rem; font-size: 1.1rem; color: #fff; }
+  .rs-pill { font-size: .72rem; background: #334155; color: #e5e7eb; border-radius: 999px; padding: .1rem .6rem; }
+  .rs-aviso { font-size: .82rem; color: #fde68a; margin: 0 0 .8rem; } .rs-lista { margin: 0; padding-left: 1.1rem; display: grid; gap: .35rem; font-size: .9rem; } .rs-lista a, .rs-enlace { color: #93c5fd; }
+  .rs-datos { margin: 0; display: grid; gap: .7rem; } .rs-dato dt { font-size: .78rem; color: #9ca3af; } .rs-dato dd { margin: .1rem 0 0; font-size: 1.05rem; color: #fff; overflow-wrap: anywhere; }
+  .rs-def { font-size: .78rem; color: #9ca3af; } .rs-def summary { cursor: pointer; color: #93c5fd; width: fit-content; } .rs-def p { margin: .3rem 0; } .rs-fuente { font-size: .76rem; color: #9ca3af; }
+  .rs-sublista { margin-top: .9rem; } .rs-sublista h3 { font-size: .85rem; margin: 0 0 .3rem; color: #cbd5e1; } .rs-sublista ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .2rem; font-size: .85rem; } .rs-sublista li { display: flex; justify-content: space-between; gap: .8rem; border-bottom: 1px solid rgba(148,163,184,.12); padding: .15rem 0; } .rs-sublista li span { overflow-wrap: anywhere; }
+  .rs-enlace { display: inline-block; margin-top: .9rem; font-weight: 700; text-decoration: none; min-height: 44px; line-height: 44px; }
+  @media (max-width: 900px) { .rs-grid { grid-template-columns: 1fr; } }
+</style>

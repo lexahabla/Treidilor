@@ -1,6 +1,8 @@
 ---
 import type { PublicUser } from '../lib/userStore';
 
+import { areaDeActivo, areasVisibles } from '../lib/admin/navegacion';
+
 interface Props {
   context: 'catalogo' | 'usuario';
   active: string;
@@ -9,27 +11,18 @@ interface Props {
 
 const { context, active, user } = Astro.props;
 
-const catalogItems = [
-  { id: 'products', label: 'Catálogo' },
-  { id: 'affiliates', label: 'Importar' },
-  { id: 'abastecimiento', label: 'Abastecimiento', href: '/upayp1b4/abastecimiento' },
-  { id: 'categories', label: 'Categorías' },
-  { id: 'transparency', label: 'Transparencia' },
-  { id: 'desarrollo-ia', label: 'Desarrollo IA' },
-  { id: 'director-ia', label: 'Director IA', href: '/upayp1b4/director-ia' },
-  { id: 'analytics', label: 'Tráfico y ventas', href: '/upayp1b4?section=analytics' },
-  { id: 'marketing', label: 'Marketing', href: '/upayp1b4/marketing' },
-  { id: 'portada', label: 'Portada', href: '/upayp1b4/portada' },
-  { id: 'editorial', label: 'Guías', href: '/upayp1b4/editorial' },
-  { id: 'campanas', label: 'Campañas', href: '/upayp1b4/campanas' },
-];
+// Menú del panel: fuente única en lib/admin/navegacion.ts (siete áreas; Director IA solo se muestra al master).
+const areas = areasVisibles(user);
+const areaActiva = areaDeActivo(active) ?? areas[0];
+const principales = areas.filter((a) => !a.avanzada);
+const avanzada = areas.find((a) => a.avanzada);
 
 const userItems = [
   { id: 'perfil', label: 'Mi perfil', href: '/upayp1b4/perfil' },
   ...(user.role === 'admin' ? [{ id: 'usuarios', label: 'Crear usuarios', href: '/upayp1b4/usuarios' }] : []),
 ];
 
-const items = context === 'catalogo' ? catalogItems : userItems;
+const items = userItems;
 // El menú de usuario (foto + desplegable) vive ahora en la cabecera global:
 // ver AdminUserMenu.astro y el slot `header-end` de Layout.astro.
 ---
@@ -55,13 +48,36 @@ const items = context === 'catalogo' ? catalogItems : userItems;
   </button>
 
   <div class="admin-nav-links" id="adminNavLinks">
-    {items.map((item) => (
-      <a
-        class:list={['admin-nav-item', { 'is-active': active === item.id }]}
-        href={'href' in item ? item.href : `/upayp1b4?section=${item.id}`}
-        data-admin-tab={item.id}
-      >{item.label}</a>
-    ))}
+    {context === 'catalogo' ? (
+      <>
+        <div class="admin-areas">
+          {principales.map((a) => (
+            <a class:list={['admin-area-link', { 'is-active': areaActiva?.id === a.id }]} href={a.href} data-area={a.id} data-admin-area={a.id} aria-current={areaActiva?.id === a.id ? 'true' : undefined}>{a.label}</a>
+          ))}
+          {avanzada && (
+            <details class:list={['admin-adv', { 'is-active': areaActiva?.id === avanzada.id }]} open={areaActiva?.id === avanzada.id} data-area="avanzadas">
+              <summary class="admin-area-link">{avanzada.label} <span aria-hidden="true">▾</span></summary>
+              <div class="admin-adv-lista">
+                {avanzada.entradas.map((e) => (
+                  <a class:list={['admin-nav-item', { 'is-active': active === e.id }]} href={e.href} data-admin-tab={e.id} data-area="avanzadas">{e.label}</a>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+        {principales.filter((a) => a.entradas.length > 1).map((a) => (
+          <div class="admin-subnav" data-area-panel={a.id} hidden={areaActiva?.id !== a.id} role="group" aria-label={`Secciones de ${a.label}`}>
+            {a.entradas.map((e) => (
+              <a class:list={['admin-nav-item', { 'is-active': active === e.id }]} href={e.href} data-admin-tab={e.id} data-area={a.id}>{e.label}</a>
+            ))}
+          </div>
+        ))}
+      </>
+    ) : (
+      items.map((item) => (
+        <a class:list={['admin-nav-item', { 'is-active': active === item.id }]} href={'href' in item ? item.href : `/upayp1b4?section=${item.id}`} data-admin-tab={item.id}>{item.label}</a>
+      ))
+    )}
   </div>
 </nav>
 
@@ -74,6 +90,17 @@ const items = context === 'catalogo' ? catalogItems : userItems;
     const setActiveItem = (section) => {
       navLinks?.querySelectorAll('.admin-nav-item.is-active').forEach((el) => el.classList.remove('is-active'));
       navLinks?.querySelector(`.admin-nav-item[data-admin-tab="${section}"]`)?.classList.add('is-active');
+    };
+
+    // Área activa: al cambiar de sección dentro de la página se actualiza el área resaltada y el submenú visible.
+    const syncArea = (section) => {
+      let area = null;
+      navLinks?.querySelectorAll('.admin-subnav .admin-nav-item, .admin-adv .admin-nav-item').forEach((el) => { if (el.getAttribute('data-admin-tab') === section) area = el.getAttribute('data-area'); });
+      if (!area) return;
+      navLinks?.querySelectorAll('.admin-area-link.is-active, .admin-adv.is-active').forEach((el) => el.classList.remove('is-active'));
+      navLinks?.querySelectorAll('.admin-areas > .admin-area-link').forEach((el) => { if (el.getAttribute('data-admin-area') === area) el.classList.add('is-active'); });
+      if (area === 'avanzadas') navLinks?.querySelector('.admin-adv')?.classList.add('is-active');
+      navLinks?.querySelectorAll('.admin-subnav').forEach((el) => { el.hidden = el.getAttribute('data-area-panel') !== area; });
     };
 
     const closeMenu = () => {
@@ -108,6 +135,7 @@ const items = context === 'catalogo' ? catalogItems : userItems;
         el.classList.toggle('is-visible', destino.indexOf(el) !== -1);
       });
       setActiveItem(section);
+      syncArea(section);
       // Avisa a la cabecera de sección (upayp1b4.astro) para que siga a la pestaña activa.
       document.dispatchEvent(new CustomEvent('admin:section-change', { detail: { section } }));
       if (pushUrl) {
@@ -124,7 +152,7 @@ const items = context === 'catalogo' ? catalogItems : userItems;
     });
 
     navLinks?.addEventListener('click', (event) => {
-      const item = event.target.closest('.admin-nav-item');
+      const item = event.target.closest('.admin-nav-item, .admin-area-link');
       if (!item) return;
       const href = item.getAttribute('href') || '';
       let url;
@@ -166,8 +194,24 @@ const items = context === 'catalogo' ? catalogItems : userItems;
   .admin-nav-item { display: inline-flex; padding: .7rem .9rem; color: var(--color-text-muted); background: transparent; border: 1px solid transparent; border-radius: var(--border-radius-sm); cursor: pointer; font: inherit; font-size: .82rem; font-weight: 700; text-decoration: none; }
   .admin-nav-item:hover, .admin-nav-item.is-active { color: var(--color-text-main); background: rgba(59, 130, 246, .13); border-color: rgba(96, 165, 250, .3); }
 
+  .admin-nav-links { flex-direction: column; align-items: stretch; gap: .35rem; }
+  .admin-areas, .admin-subnav { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+  .admin-subnav { padding-top: .35rem; border-top: 1px solid var(--color-border); }
+  .admin-subnav[hidden] { display: none; }
+  .admin-subnav .admin-nav-item { padding: .5rem .8rem; font-size: .8rem; font-weight: 600; }
+  .admin-area-link { display: inline-flex; align-items: center; gap: .3rem; padding: .7rem .9rem; color: var(--color-text-muted); background: transparent; border: 1px solid transparent; border-radius: var(--border-radius-sm); cursor: pointer; font: inherit; font-size: .84rem; font-weight: 700; text-decoration: none; list-style: none; min-height: 44px; box-sizing: border-box; }
+  .admin-area-link::-webkit-details-marker { display: none; }
+  .admin-area-link:hover, .admin-area-link.is-active, .admin-adv.is-active > summary { color: var(--color-text-main); background: rgba(59, 130, 246, .13); border-color: rgba(96, 165, 250, .3); }
+  .admin-area-link:focus-visible, .admin-nav-item:focus-visible { outline: 2px solid var(--color-accent-amber, #fbbf24); outline-offset: 2px; }
+  .admin-adv { position: relative; margin-left: auto; }
+  .admin-adv-lista { display: flex; flex-direction: column; min-width: 240px; margin-top: .35rem; padding: .4rem; background: rgba(13, 19, 33, .97); border: 1px solid var(--color-border); border-radius: var(--border-radius-md); box-shadow: 0 18px 40px rgba(0, 0, 0, .45); position: absolute; right: 0; z-index: 60; }
+
   @media (max-width: 900px) {
     .admin-nav-toggle { display: inline-flex; }
+    .admin-areas, .admin-subnav { flex-direction: column; align-items: stretch; }
+    .admin-area-link, .admin-nav-item { width: 100%; min-height: 44px; box-sizing: border-box; }
+    .admin-adv { margin-left: 0; }
+    .admin-adv-lista { position: static; box-shadow: none; min-width: 0; margin-left: .6rem; }
     .admin-nav-links { display: none; position: absolute; top: calc(100% + .5rem); left: 0; right: 0; flex-direction: column; align-items: stretch; padding: .65rem; background: rgba(13, 19, 33, .97); border: 1px solid var(--color-border); border-radius: var(--border-radius-md); box-shadow: 0 18px 40px rgba(0, 0, 0, .45); z-index: 60; }
     .admin-nav-links.is-open { display: flex; }
     .admin-nav-item { white-space: normal; width: 100%; }
