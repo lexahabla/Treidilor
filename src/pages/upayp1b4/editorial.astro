@@ -1,0 +1,74 @@
+---
+/**
+ * TREIDILOR — /upayp1b4/editorial: guías, comparativas y selecciones. Crear, editar, previsualizar, aprobar, publicar, programar, archivar y
+ * recuperar versiones. Misma sesión y mismo menú que el resto del panel (no es un panel aparte). Todo pasa por /api/admin/editorial.
+ */
+export const prerender = false;
+import Layout from '../../layouts/Layout.astro';
+import AdminNav from '../../components/AdminNav.astro';
+import AdminSectionHeader from '../../components/admin/AdminSectionHeader.astro';
+import AdminUserMenu from '../../components/AdminUserMenu.astro';
+import { getSessionUser } from '../../lib/adminAuth';
+
+const sessionUser = getSessionUser(Astro.request);
+if (!sessionUser) return Astro.redirect('/upayp1b4');
+if (sessionUser.role !== 'admin') return Astro.redirect('/upayp1b4/perfil');
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+---
+<Layout title="Guías y comparativas | Admin Treidilor" description="Módulo editorial de Treidilor.">
+  <Fragment slot="header-end"><AdminUserMenu user={sessionUser} active="editorial" /></Fragment>
+  <div class="ed-admin">
+    <AdminSectionHeader crumbs={[{ label: 'Panel de administración', href: '/upayp1b4' }, { label: 'Guías' }]} headingLevel={1} title="Guías y comparativas" subtitle="Redacta, revisa y publica contenido útil. Nada se publica sin superar los controles de calidad; los productos se leen siempre del catálogo." />
+    <AdminNav context="catalogo" active="editorial" user={sessionUser} />
+    <div class="eda-cols">
+      <aside class="eda-lista" aria-label="Artículos">
+        <div class="eda-acciones"><button type="button" id="eda-nuevo" class="eda-btn">Nuevo artículo</button><button type="button" id="eda-proponer" class="eda-btn eda-sec">Proponer temas</button></div>
+        <p id="eda-msg" role="status" class="eda-msg"></p>
+        <div id="eda-propuestas"></div>
+        <ul id="eda-articulos" class="eda-ul"></ul>
+      </aside>
+      <section class="eda-form" aria-label="Editor">
+        <form id="eda-f" autocomplete="off" hidden>
+          <div class="eda-fila"><label>Tipo<select id="f-tipo"><option value="guia">Guía de compra</option><option value="comparativa">Comparativa</option><option value="seleccion">Selección</option></select></label>
+          <label>Categoría<select id="f-cat"></select></label></div>
+          <label>Título<input id="f-titulo" maxlength="160" /></label>
+          <label>URL (slug)<input id="f-slug" maxlength="80" placeholder="se genera del título" /></label>
+          <label>Título SEO (opcional, ≤ 65)<input id="f-seo" maxlength="120" /></label>
+          <label>Descripción (70–170 caracteres)<textarea id="f-resumen" rows="2" maxlength="400"></textarea></label>
+          <div class="eda-fila"><label>Imagen propia (ruta «/…», opcional)<input id="f-img" maxlength="300" /></label><label>Texto alternativo<input id="f-alt" maxlength="200" /></label></div>
+          <h3>Secciones</h3>
+          <div id="f-secs"></div>
+          <button type="button" id="f-addsec" class="eda-btn eda-sec">Añadir sección</button>
+          <div id="f-comp" hidden>
+            <h3>Comparativa</h3>
+            <label>Productos (2–4, ids separados por coma o elige abajo)<input id="c-prods" /></label>
+            <label>Características a contrastar (una por línea; deben existir en las fichas)<textarea id="c-cars" rows="3"></textarea></label>
+            <div id="c-analisis"></div>
+          </div>
+          <label>Buscar producto para copiar su id<input id="f-buscar" placeholder="escribe parte del nombre" list="eda-prod-list" /><datalist id="eda-prod-list"></datalist></label>
+          <div class="eda-acciones"><button type="submit" class="eda-btn">Guardar borrador</button>
+            <button type="button" id="b-rev" class="eda-btn eda-sec">Enviar a revisión</button><button type="button" id="b-apr" class="eda-btn eda-sec">Aprobar</button>
+            <button type="button" id="b-pub" class="eda-btn">Publicar</button><label class="eda-prog">Programar<input type="datetime-local" id="f-prog" /></label>
+            <button type="button" id="b-arc" class="eda-btn eda-peligro">Archivar</button><button type="button" id="b-bor" class="eda-btn eda-sec">Volver a borrador</button><button type="button" id="b-del" class="eda-btn eda-peligro">Eliminar</button></div>
+          <div id="f-controles" class="eda-ctrl" aria-live="polite"></div>
+          <div id="f-versiones"></div>
+        </form>
+        <p id="eda-vacio" class="eda-msg">Elige un artículo de la lista o crea uno nuevo.</p>
+        <iframe id="eda-vista" title="Vista previa" class="eda-vista" hidden></iframe>
+      </section>
+    </div>
+  </div>
+</Layout>
+<style is:global>
+  .ed-admin { max-width: 1280px; margin: 0 auto; padding: 1rem; color: #e5e7eb; } .eda-cols { display: grid; grid-template-columns: 330px 1fr; gap: 1.2rem; align-items: start; margin-top: 1rem; }
+  .eda-lista, .eda-form { background: rgba(17,24,39,.85); border: 1px solid rgba(148,163,184,.2); border-radius: 12px; padding: 1rem; } .eda-ul { list-style: none; padding: 0; margin: .8rem 0 0; display: grid; gap: .5rem; }
+  .eda-ul button { width: 100%; text-align: left; background: #0f172a; color: #e5e7eb; border: 1px solid rgba(148,163,184,.25); border-radius: 8px; padding: .55rem .7rem; cursor: pointer; } .eda-ul button.sel { border-color: #fbbf24; }
+  .eda-est { font-size: .72rem; color: #9ca3af; display: block; } .eda-form label { display: block; font-size: .82rem; color: #cbd5e1; margin: .6rem 0; } .eda-form input, .eda-form select, .eda-form textarea { display: block; width: 100%; box-sizing: border-box; background: #0b1220; color: #fff; border: 1px solid rgba(148,163,184,.3); border-radius: 8px; padding: .5rem .6rem; margin-top: .2rem; font: inherit; }
+  .eda-fila { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; } .eda-acciones { display: flex; gap: .5rem; flex-wrap: wrap; align-items: end; margin-top: .8rem; } .eda-prog { margin: 0 !important; }
+  .eda-btn { background: #f59e0b; color: #111827; font-weight: 700; border: 0; border-radius: 8px; padding: .55rem .9rem; cursor: pointer; min-height: 40px; } .eda-sec { background: #334155; color: #fff; } .eda-peligro { background: #7f1d1d; color: #fff; }
+  .eda-sec-bloque { border: 1px solid rgba(148,163,184,.25); border-radius: 10px; padding: .7rem; margin: .6rem 0; } .eda-msg { color: #9ca3af; font-size: .85rem; } .eda-ctrl { margin-top: 1rem; font-size: .85rem; } .eda-ctrl .err { color: #fca5a5; } .eda-ctrl .ok { color: #86efac; } .eda-ctrl .av { color: #fde68a; }
+  .eda-vista { width: 100%; height: 760px; border: 1px solid rgba(148,163,184,.3); border-radius: 10px; margin-top: 1rem; background: #0b1220; } .eda-prop { background: #0f172a; border: 1px dashed rgba(251,191,36,.5); border-radius: 8px; padding: .5rem .7rem; margin-top: .6rem; font-size: .82rem; }
+  @media (max-width: 900px) { .eda-cols { grid-template-columns: 1fr; } .eda-fila { grid-template-columns: 1fr; } }
+</style>
+<script>import '../../scripts/editorialAdmin';</script>

@@ -33,7 +33,11 @@ export type TipoEvento =
   | 'cart_add'
   | 'outbound_click'
   | 'purchase'
-  | 'contact_click';
+  | 'contact_click'
+  /** Impresión y clic de un banner de campaña (no son clics afiliados) y clic en un enlace de tienda dentro de una guía. */
+  | 'banner_impression'
+  | 'banner_click'
+  | 'guide_click';
 
 export interface AnalyticsEvent {
   type: TipoEvento;
@@ -48,6 +52,8 @@ export interface AnalyticsEvent {
   visitorId?: string;
   /** Referente que trajo la visita (document.referrer). */
   referrer?: string;
+  /** Identificador de la campaña (eventos banner_*). */
+  campaignId?: string;
   /** Red de afiliación en las salidas (.exit-cta): amazon, aliexpress, awin… */
   network?: string;
   /** Milisegundos de permanencia en la página (evento page_duration). */

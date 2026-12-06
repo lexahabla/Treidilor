@@ -21,6 +21,9 @@ const ALLOWED_TYPES: readonly TipoEvento[] = [
   'outbound_click',
   'purchase',
   'contact_click',
+  'banner_impression',
+  'banner_click',
+  'guide_click',
 ];
 
 const MAX_BODY_BYTES = 8_192;
@@ -77,6 +80,7 @@ export const POST: APIRoute = async ({ request }) => {
         ...(sessionId ? { sessionId } : {}),
         referrer: texto(payload.referrer, 300),
         network: texto(payload.network, 40),
+        campaignId: texto(payload.campaignId, 60),
         durationMs,
         amount,
         source: 'api',

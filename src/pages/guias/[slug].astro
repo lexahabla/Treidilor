@@ -1,0 +1,27 @@
+---
+/** TREIDILOR — /guias/<slug>: guía, comparativa o selección PUBLICADA. Un artículo que no está publicado (borrador, revisión, archivado) responde 404. */
+import Layout from '../../layouts/Layout.astro';
+import ArticuloCuerpo from '../../components/editorial/ArticuloCuerpo.astro';
+import { leerDocumento } from '../../lib/editorial/articulos';
+import { resolverCatalogo, resolverIds } from '../../lib/editorial/resolver';
+import { datosEstructurados } from '../../lib/editorial/seo';
+import { getCategories } from '../../lib/categories';
+import { jsonLd } from '../../lib/jsonLd';
+
+export const prerender = false;
+const slug = String(Astro.params.slug ?? '');
+const articulo = leerDocumento().articulos.find((a) => a.slug === slug && a.estado === 'publicado');
+if (!articulo) return new Response('No encontrado', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+const catalogo = resolverCatalogo();
+const ids = [...new Set([...articulo.secciones.flatMap((s) => s.productos ?? []), ...(articulo.comparativa?.productos ?? [])])];
+const productos = resolverIds(ids, catalogo);
+const categorias: Record<string, string> = {};
+try { for (const c of getCategories()) categorias[c.id] = c.name; } catch { /* sin nombres de categoría */ }
+const base = (Astro.site?.toString() ?? 'https://treidilor.com/').replace(/\/$/, '');
+const imagen = articulo.imagen ?? productos.find((p) => p.vigente && p.imagen)?.imagen ?? null;
+const estructurados = datosEstructurados(articulo, base, productos, imagen);
+---
+<Layout title={`${articulo.seoTitulo || articulo.titulo} | Treidilor`} description={articulo.resumen} canonicalUrl={`/guias/${articulo.slug}`} image={imagen ?? undefined} imageAlt={articulo.imagen ? articulo.imagenAlt : articulo.titulo} type="article">
+  {estructurados.map((d) => <script type="application/ld+json" set:html={jsonLd(d)} />)}
+  <ArticuloCuerpo articulo={articulo} catalogo={catalogo} categorias={categorias} />
+</Layout>

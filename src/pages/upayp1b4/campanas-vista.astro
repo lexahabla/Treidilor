@@ -1,0 +1,20 @@
+---
+/** Vista previa de una campaña (cualquier estado) o de una propuesta del generador (POST con el contenido). Solo administradores, sin medición, noindex. */
+export const prerender = false;
+import Layout from '../../layouts/Layout.astro';
+import CampanasPortada from '../../components/home/CampanasPortada.astro';
+import { getSessionUser } from '../../lib/adminAuth';
+import { leerCampanas, normalizarCampana, vistaPrevia } from '../../lib/campanas/campanas';
+
+Astro.response.headers.set('Cache-Control', 'no-store'); Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+const u = getSessionUser(Astro.request);
+if (!u) return Astro.redirect('/upayp1b4');
+if (u.role !== 'admin') return new Response('Sólo administradores', { status: 403 });
+const c = leerCampanas().campanas.find((x) => x.id === Astro.url.searchParams.get('id'));
+const v = c ? vistaPrevia(c) : null;
+---
+<Layout title="Vista previa de campaña | Admin Treidilor" noindex={true}>
+  {!v && <p style="padding:2rem;color:#cbd5e1">La campaña no existe.</p>}
+  {v && v.controles.errores.length > 0 && <p style="max-width:1100px;margin:1rem auto 0;padding:.6rem 1rem;background:#7f1d1d;color:#fff;border-radius:8px">No se mostraría en la web: {v.controles.errores[0]}</p>}
+  {v && <CampanasPortada campanas={[{ ...v, ubicacion: v.ubicacion }]} medir={false} />}
+</Layout>

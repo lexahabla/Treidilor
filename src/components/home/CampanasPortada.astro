@@ -1,0 +1,67 @@
+---
+/**
+ * Campañas activas en la portada (banner principal y hasta 3 secundarios). Cada una se compone con la plantilla CSS y apunta a un destino REAL ya
+ * validado por `campanasVisibles`. Sin campañas visibles no se pinta nada. Medición: impresión (una vez por carga, al entrar en pantalla) y clic;
+ * ambas son eventos de campaña (`banner_*`), distintos de los clics afiliados. En vistas previas del panel no se mide (`medir={false}`).
+ */
+import type { CampanaPublica } from '../../lib/campanas/campanas';
+interface Props { campanas: CampanaPublica[]; medir?: boolean }
+const { campanas, medir = true } = Astro.props as Props;
+const principal = campanas.filter((c) => c.ubicacion === 'portada-principal'); const secundarias = campanas.filter((c) => c.ubicacion === 'portada-secundaria');
+---
+{campanas.length > 0 && (
+  <section class="cp-wrap" aria-label="Campañas destacadas" data-medir={medir ? '1' : '0'}>
+    <div class="container">
+      {principal.map((c) => (
+        <article class={`cp-banner cp-${c.fondo} cp-d-${c.escritorio.alineacion} cp-di-${c.escritorio.imagen} cp-m-${c.movil.alineacion} cp-mi-${c.movil.imagen} ${c.imagen ? '' : 'cp-sin-img'}`} data-campana={c.id}>
+          <div class="cp-texto">
+            <h2 class="cp-h">{c.titular}</h2>
+            {c.subtitulo && <p class="cp-s">{c.subtitulo}</p>}
+            <a class="cp-btn" href={c.href} data-campana-click={c.id}>{c.boton}</a>
+            {c.fin && <p class="cp-fin">Disponible hasta el {new Date(c.fin).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' })}</p>}
+          </div>
+          {c.imagen && <div class="cp-img"><img src={c.imagen} alt={c.alt} loading="eager" decoding="async" referrerpolicy="no-referrer" /></div>}
+        </article>
+      ))}
+      {secundarias.length > 0 && (
+        <div class="cp-sec-grid">
+          {secundarias.map((c) => (
+            <article class={`cp-mini cp-${c.fondo}`} data-campana={c.id}>
+              {c.imagen && <div class="cp-mini-img"><img src={c.imagen} alt={c.alt} loading="lazy" decoding="async" referrerpolicy="no-referrer" /></div>}
+              <div><h3 class="cp-mini-h">{c.titular}</h3>{c.subtitulo && <p class="cp-mini-s">{c.subtitulo}</p>}<a class="cp-btn cp-btn-sm" href={c.href} data-campana-click={c.id}>{c.boton}</a></div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  </section>
+)}
+
+<style is:global>
+  .cp-wrap { padding: 1.2rem 0 .4rem; }
+  .cp-banner { display: grid; grid-template-columns: 1.2fr 1fr; align-items: center; gap: 1.5rem; border-radius: 20px; padding: clamp(1.2rem, 3vw, 2.4rem); overflow: hidden; border: 1px solid rgba(255,255,255,.1); }
+  .cp-oscuro { background: linear-gradient(135deg, #0f172a, #1e293b); color: #fff; } .cp-ambar { background: linear-gradient(135deg, #78350f, #b45309); color: #fff; } .cp-azul { background: linear-gradient(135deg, #1e3a8a, #2563eb); color: #fff; } .cp-verde { background: linear-gradient(135deg, #064e3b, #047857); color: #fff; }
+  .cp-h { font-family: var(--font-heading); font-size: clamp(1.6rem, 4vw, 2.6rem); line-height: 1.1; margin: 0 0 .6rem; color: #fff; } .cp-s { font-size: 1.05rem; margin: 0 0 1.1rem; color: rgba(255,255,255,.88); max-width: 52ch; }
+  .cp-btn { display: inline-flex; align-items: center; min-height: 46px; background: #fbbf24; color: #111827; font-weight: 800; border-radius: 12px; padding: .7rem 1.4rem; text-decoration: none; } .cp-btn:hover { background: #fcd34d; } .cp-btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; } .cp-btn-sm { min-height: 40px; padding: .5rem 1rem; font-size: .9rem; }
+  .cp-fin { font-size: .78rem; margin: .8rem 0 0; color: rgba(255,255,255,.75); }
+  .cp-img { background: #fff; border-radius: 16px; display: grid; place-items: center; height: clamp(180px, 26vw, 300px); padding: .8rem; } .cp-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .cp-d-centro .cp-texto { text-align: center; } .cp-d-centro .cp-s { margin-left: auto; margin-right: auto; } .cp-di-izquierda .cp-img { order: -1; } .cp-di-oculta, .cp-sin-img { grid-template-columns: 1fr; } .cp-di-oculta .cp-img { display: none; }
+  .cp-sec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin-top: 1rem; }
+  .cp-mini { display: grid; grid-template-columns: 96px 1fr; gap: .9rem; align-items: center; border-radius: 14px; padding: .9rem; border: 1px solid rgba(255,255,255,.1); } .cp-mini-img { background: #fff; border-radius: 10px; height: 96px; display: grid; place-items: center; } .cp-mini-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .cp-mini-h { margin: 0 0 .2rem; font-size: 1rem; line-height: 1.25; color: #fff; } .cp-mini-s { margin: 0 0 .6rem; font-size: .84rem; color: rgba(255,255,255,.85); }
+  @media (max-width: 760px) { .cp-banner { grid-template-columns: 1fr; border-radius: 16px; } .cp-m-centro .cp-texto { text-align: center; } .cp-m-centro .cp-s { margin-left: auto; margin-right: auto; } .cp-mi-oculta .cp-img { display: none; } .cp-mi-arriba .cp-img { order: -1; height: 190px; } .cp-di-izquierda .cp-img { order: -1; } }
+</style>
+<script>
+  // Medición de campañas: impresión una vez por carga cuando el banner entra en pantalla; clic al pulsar. Sin identificadores en el navegador.
+  const envolver = document.querySelector<HTMLElement>('.cp-wrap[data-medir="1"]');
+  if (envolver) {
+    const enviar = (type: string, campaignId: string) => {
+      const cuerpo = JSON.stringify({ type, campaignId, path: location.pathname });
+      try { if (!(navigator.sendBeacon && navigator.sendBeacon('/api/analytics/event', new Blob([cuerpo], { type: 'application/json' })))) void fetch('/api/analytics/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: cuerpo, keepalive: true }); } catch { /* la medición nunca bloquea la página */ }
+    };
+    const vistos = new Set<string>();
+    const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => { for (const e of es) { const id = (e.target as HTMLElement).dataset.campana; if (e.isIntersecting && id && !vistos.has(id)) { vistos.add(id); enviar('banner_impression', id); io?.unobserve(e.target); } } }, { threshold: 0.5 }) : null;
+    envolver.querySelectorAll<HTMLElement>('[data-campana]').forEach((n) => io?.observe(n));
+    envolver.querySelectorAll<HTMLElement>('[data-campana-click]').forEach((a) => a.addEventListener('click', () => enviar('banner_click', a.dataset.campanaClick!)));
+  }
+</script>

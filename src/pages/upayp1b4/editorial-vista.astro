@@ -1,0 +1,24 @@
+---
+/** Vista previa de un artículo (cualquier estado) para el editor: mismo componente que la página pública. Solo administradores, noindex, sin analítica. */
+export const prerender = false;
+import Layout from '../../layouts/Layout.astro';
+import ArticuloCuerpo from '../../components/editorial/ArticuloCuerpo.astro';
+import { getSessionUser } from '../../lib/adminAuth';
+import { leerDocumento, evaluar } from '../../lib/editorial/articulos';
+import { resolverCatalogo } from '../../lib/editorial/resolver';
+import { getCategories } from '../../lib/categories';
+
+Astro.response.headers.set('Cache-Control', 'no-store'); Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+const u = getSessionUser(Astro.request);
+if (!u) return Astro.redirect('/upayp1b4');
+if (u.role !== 'admin') return new Response('Sólo administradores', { status: 403 });
+const doc = leerDocumento(); const a = doc.articulos.find((x) => x.id === Astro.url.searchParams.get('id'));
+const catalogo = resolverCatalogo(); const categorias: Record<string, string> = {};
+try { for (const c of getCategories()) categorias[c.id] = c.name; } catch { /* sin nombres */ }
+const r = a ? evaluar(a, doc, catalogo) : null;
+---
+<Layout title="Vista previa | Admin Treidilor" noindex={true}>
+  {!a && <p style="padding:2rem;color:#cbd5e1">El artículo no existe.</p>}
+  {a && <p style="max-width:860px;margin:1rem auto 0;padding:.6rem 1rem;background:#78350f;color:#fff;border-radius:8px">Vista previa · estado: {a.estado}{r && !r.puedePublicar ? ` · ${r.errores.length} error(es) de calidad` : ''}</p>}
+  {a && <ArticuloCuerpo articulo={a} catalogo={catalogo} categorias={categorias} />}
+</Layout>

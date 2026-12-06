@@ -191,7 +191,7 @@ test('coordinación: se aparta ante un despliegue o un ciclo vivo, el motor espe
   assert.ok(Rel.hayRelevo === undefined || typeof Rel.hayRelevo === 'function');
   fs.writeFileSync(path.join(DATOS, 'home-stories.json'), '{ no es json');
   const e = await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' });
-  assert.equal(e.tareas.length, 9, 'todas las tareas se intentan');
+  assert.equal(e.tareas.length, 10, 'todas las tareas se intentan');
   assert.equal(tarea(e, 'historias').estado, 'omitida');
   assert.equal(llamadasDeRed, 0, 'ningún consumo de proveedores');
 });

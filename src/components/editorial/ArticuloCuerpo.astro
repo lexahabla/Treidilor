@@ -1,0 +1,128 @@
+---
+/**
+ * Cuerpo de un artículo editorial (público y vista previa del panel: el MISMO componente). Los productos salen del catálogo en el momento de
+ * pintar: precio solo con verificación vigente (con su fecha), disponibilidad tal y como la declara la tienda, enlace de salida por la pasarela
+ * interna (/checkout) que conserva el enlace afiliado. Un producto retirado no se pinta (y el mantenimiento devuelve el artículo a revisión).
+ */
+import type { Articulo } from '../../lib/editorial/tipos';
+import { ETIQUETA_ORIGEN, ETIQUETA_TIPO } from '../../lib/editorial/tipos';
+import { eur, fechaEs, type ProductoResuelto } from '../../lib/editorial/resolver';
+
+interface Props { articulo: Articulo; catalogo: Map<string, ProductoResuelto>; categorias?: Record<string, string> }
+const { articulo: a, catalogo, categorias = {} } = Astro.props as Props;
+const prod = (id: string) => catalogo.get(id);
+const vigentes = (ids: string[] = []) => ids.map(prod).filter((p): p is ProductoResuelto => Boolean(p?.vigente && p.ficha));
+const parrafos = (t: string) => t.split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
+const DISP: Record<string, string> = { en_stock: 'Disponible según la tienda', agotado: 'Agotado según la tienda', pocas_unidades: 'Pocas unidades según la tienda', no_indicada: 'Disponibilidad no indicada' };
+const comp = a.comparativa; const compProds = vigentes(comp?.productos);
+---
+
+<article class="ed-art">
+  <header class="ed-head">
+    <nav class="ed-migas" aria-label="Ruta de navegación"><a href="/">Inicio</a> › <a href="/guias">Guías</a> › <span>{a.titulo}</span></nav>
+    <p class="ed-tipo">{ETIQUETA_TIPO[a.tipo]}{a.categoriaId && categorias[a.categoriaId] ? ` · ${categorias[a.categoriaId]}` : ''}</p>
+    <h1 class="ed-h1">{a.titulo}</h1>
+    <p class="ed-lead">{a.resumen}</p>
+    <p class="ed-meta">Por la Redacción de Treidilor · {a.publicadoEn ? `Publicado el ${fechaEs(a.publicadoEn)} · ` : ''}Actualizado el {fechaEs(a.actualizadoEn)}</p>
+    <p class="ed-aviso">Treidilor puede recibir una comisión si compras a través de los enlaces a las tiendas, sin coste adicional para ti. No hemos probado físicamente los productos: la información procede de los fabricantes, de las tiendas y del catálogo. <a href="/#aviso-afiliacion">Más sobre la afiliación</a>.</p>
+  </header>
+
+  {a.secciones.map((s) => {
+    const ps = vigentes(s.productos);
+    return (
+      <section class="ed-sec" id={s.id}>
+        <h2>{s.titulo}</h2>
+        <p class="ed-origen" title={ETIQUETA_ORIGEN[s.origen]}>{ETIQUETA_ORIGEN[s.origen]}</p>
+        {parrafos(s.texto).map((t) => <p>{t}</p>)}
+        {ps.length > 0 && (
+          <ul class="ed-cards">
+            {ps.map((p) => (
+              <li class="ed-card">
+                {p.imagen && <a href={p.ficha} class="ed-img"><img src={p.imagen} alt={p.titulo} loading="lazy" decoding="async" referrerpolicy="no-referrer" /></a>}
+                <div class="ed-card-body">
+                  <a class="ed-card-t" href={p.ficha}>{p.titulo}</a>
+                  <p class="ed-card-m">{p.comercio || p.red}{p.red && p.comercio && p.comercio !== p.red ? ` · vía ${p.red}` : ''} · {DISP[p.disponibilidad]}</p>
+                  {p.precio !== null
+                    ? <p class="ed-card-p"><strong>{eur(p.precio)}</strong> <small>Precio comprobado el {fechaEs(p.precioVerificadoEn)}</small>{p.descuentoVerificado && <span class="ed-desc">-{p.descuentoVerificado.pct} % verificado</span>}</p>
+                    : <p class="ed-card-p"><small>Consulta el precio actual en la ficha.</small></p>}
+                  <div class="ed-cta-fila">
+                    <a class="ed-cta" href={p.salida} rel="sponsored nofollow noopener" target="_blank" data-editorial-cta={a.slug}>Ver oferta en {p.comercio || 'la tienda'}</a>
+                    <a class="ed-link" href={p.ficha}>Ver la ficha</a>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    );
+  })}
+
+  {comp && compProds.length >= 2 && (
+    <section class="ed-sec" id="comparativa">
+      <h2>Comparativa de características</h2>
+      <p class="ed-origen">Datos comprobados del catálogo</p>
+      <p>Los valores proceden de las especificaciones de cada ficha. «No consta» significa que el catálogo no tiene ese dato, no que el producto carezca de él.</p>
+      <div class="ed-tabla-wrap">
+        <table class="ed-tabla">
+          <thead><tr><th scope="col">Característica</th>{compProds.map((p) => <th scope="col"><a href={p.ficha}>{p.titulo}</a></th>)}</tr></thead>
+          <tbody>
+            <tr><th scope="row">Precio comprobado</th>{compProds.map((p) => <td>{p.precio !== null ? `${eur(p.precio)} (${fechaEs(p.precioVerificadoEn)})` : 'No verificado'}</td>)}</tr>
+            <tr><th scope="row">Comercio</th>{compProds.map((p) => <td>{p.comercio || p.red || 'No consta'}</td>)}</tr>
+            {comp.caracteristicas.map((c) => <tr><th scope="row">{c}</th>{compProds.map((p) => <td>{p.especificaciones[c] ?? 'No consta'}</td>)}</tr>)}
+          </tbody>
+        </table>
+      </div>
+      <h3>Limitaciones y a quién le encaja cada opción</h3>
+      <p class="ed-origen">Análisis editorial</p>
+      <div class="ed-analisis">
+        {compProds.map((p) => (
+          <div class="ed-an">
+            <h4><a href={p.ficha}>{p.titulo}</a></h4>
+            <p><strong>Limitaciones:</strong> {comp.analisis?.[p.id]?.limitaciones}</p>
+            <p><strong>Adecuado para:</strong> {comp.analisis?.[p.id]?.paraQuien}</p>
+            <a class="ed-cta" href={p.salida} rel="sponsored nofollow noopener" target="_blank" data-editorial-cta={a.slug}>Ver oferta en {p.comercio || 'la tienda'}</a>
+          </div>
+        ))}
+      </div>
+    </section>
+  )}
+
+  {a.categoriaId && categorias[a.categoriaId] && (
+    <p class="ed-seguir">Sigue explorando: <a href={`/catalogo?category=${encodeURIComponent(a.categoriaId)}`}>productos de {categorias[a.categoriaId]}</a> · <a href="/guias">todas las guías</a></p>
+  )}
+</article>
+
+<script>
+  // Clic en un enlace de tienda dentro de una guía: evento propio (guide_click), distinto de la salida afiliada que registra /api/redirect. Sin identificadores.
+  document.querySelectorAll<HTMLAnchorElement>('a[data-editorial-cta]').forEach((a) => a.addEventListener('click', () => {
+    const cuerpo = JSON.stringify({ type: 'guide_click', path: location.pathname });
+    try { if (!(navigator.sendBeacon && navigator.sendBeacon('/api/analytics/event', new Blob([cuerpo], { type: 'application/json' })))) void fetch('/api/analytics/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: cuerpo, keepalive: true }); } catch { /* nunca bloquea */ }
+  }));
+</script>
+
+<style is:global>
+  .ed-art { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem 4rem; color: #e5e7eb; line-height: 1.7; }
+  .ed-migas { font-size: .82rem; color: #9ca3af; margin-bottom: .8rem; } .ed-migas a { color: #93c5fd; text-decoration: none; }
+  .ed-tipo { font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: #fbbf24; margin: 0 0 .4rem; font-weight: 700; }
+  .ed-h1 { font-family: var(--font-heading); font-size: clamp(1.8rem, 4.5vw, 2.6rem); line-height: 1.15; color: #fff; margin: 0 0 .8rem; }
+  .ed-lead { font-size: 1.12rem; color: #cbd5e1; margin: 0 0 .8rem; } .ed-meta { font-size: .82rem; color: #9ca3af; margin: 0 0 .8rem; }
+  .ed-aviso { font-size: .82rem; color: #94a3b8; background: rgba(30,41,59,.6); border: 1px solid rgba(148,163,184,.2); border-radius: 10px; padding: .7rem .9rem; }
+  .ed-aviso a, .ed-seguir a, .ed-link { color: #93c5fd; }
+  .ed-sec { margin-top: 2.2rem; } .ed-sec h2 { font-family: var(--font-heading); color: #fff; font-size: 1.5rem; margin: 0 0 .3rem; } .ed-sec h3 { color: #fff; margin: 1.6rem 0 .2rem; } .ed-sec h4 { margin: 0 0 .4rem; color: #fff; } .ed-sec h4 a { color: #fff; }
+  .ed-origen { display: inline-block; font-size: .72rem; color: #9ca3af; border: 1px solid rgba(148,163,184,.3); border-radius: 999px; padding: .1rem .6rem; margin: 0 0 .8rem; }
+  .ed-cards { list-style: none; padding: 0; margin: 1.2rem 0 0; display: grid; gap: 1rem; }
+  .ed-card { display: grid; grid-template-columns: 150px 1fr; gap: 1rem; background: rgba(17,24,39,.85); border: 1px solid rgba(148,163,184,.18); border-radius: 14px; padding: .9rem; }
+  .ed-img { background: #fff; border-radius: 10px; display: grid; place-items: center; height: 150px; overflow: hidden; } .ed-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .ed-card-t { color: #fff; font-weight: 700; text-decoration: none; line-height: 1.3; display: block; } .ed-card-t:hover { text-decoration: underline; }
+  .ed-card-m { font-size: .8rem; color: #9ca3af; margin: .3rem 0; } .ed-card-p { margin: .2rem 0 .6rem; color: #fff; } .ed-card-p small { color: #9ca3af; margin-left: .3rem; }
+  .ed-desc { margin-left: .5rem; background: #14532d; color: #bbf7d0; border-radius: 999px; padding: .05rem .5rem; font-size: .75rem; }
+  .ed-cta-fila { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+  .ed-cta { display: inline-block; background: #f59e0b; color: #111827; font-weight: 800; border-radius: 10px; padding: .65rem 1.1rem; text-decoration: none; min-height: 44px; box-sizing: border-box; }
+  .ed-cta:hover { background: #fbbf24; } .ed-cta:focus-visible, .ed-link:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .ed-tabla-wrap { overflow-x: auto; margin: 1rem 0; } .ed-tabla { border-collapse: collapse; width: 100%; min-width: 520px; font-size: .9rem; }
+  .ed-tabla th, .ed-tabla td { border: 1px solid rgba(148,163,184,.25); padding: .55rem .7rem; text-align: left; vertical-align: top; } .ed-tabla thead th { background: rgba(30,41,59,.9); color: #fff; } .ed-tabla thead a, .ed-tabla tbody th { color: #fff; }
+  .ed-analisis { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); } .ed-an { background: rgba(17,24,39,.85); border: 1px solid rgba(148,163,184,.18); border-radius: 14px; padding: 1rem; } .ed-an p { margin: .3rem 0; font-size: .92rem; }
+  .ed-seguir { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid rgba(148,163,184,.25); }
+  @media (max-width: 560px) { .ed-card { grid-template-columns: 1fr; } .ed-img { height: 180px; } }
+</style>

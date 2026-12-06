@@ -1,0 +1,65 @@
+---
+/**
+ * TREIDILOR — /upayp1b4/campanas: generador y gestor de banners. Plantillas, textos, imagen del catálogo, botón con destino real, escritorio/móvil,
+ * fechas, versiones, activación/pausa/caducidad y rendimiento (impresiones, clics y CTR de campaña; CTR de afiliación aparte). Mismo panel y sesión.
+ */
+export const prerender = false;
+import Layout from '../../layouts/Layout.astro';
+import AdminNav from '../../components/AdminNav.astro';
+import AdminSectionHeader from '../../components/admin/AdminSectionHeader.astro';
+import AdminUserMenu from '../../components/AdminUserMenu.astro';
+import { getSessionUser } from '../../lib/adminAuth';
+
+const sessionUser = getSessionUser(Astro.request);
+if (!sessionUser) return Astro.redirect('/upayp1b4');
+if (sessionUser.role !== 'admin') return Astro.redirect('/upayp1b4/perfil');
+Astro.response.headers.set('Cache-Control', 'no-store'); Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+---
+<Layout title="Campañas | Admin Treidilor" description="Generador y gestor de banners de Treidilor.">
+  <Fragment slot="header-end"><AdminUserMenu user={sessionUser} active="campanas" /></Fragment>
+  <div class="ed-admin">
+    <AdminSectionHeader crumbs={[{ label: 'Panel de administración', href: '/upayp1b4' }, { label: 'Campañas' }]} headingLevel={1} title="Campañas y banners" subtitle="Crea banners con datos reales del catálogo. Una campaña solo se muestra si está activa, dentro de fechas y su destino sigue siendo válido." />
+    <AdminNav context="catalogo" active="campanas" user={sessionUser} />
+    <div class="eda-cols">
+      <aside class="eda-lista">
+        <div class="eda-acciones"><button type="button" id="cm-nueva" class="eda-btn">Nueva campaña</button></div>
+        <p id="cm-msg" role="status" class="eda-msg"></p>
+        <h3>Propuestas del generador</h3><div id="cm-props"></div>
+        <h3>Campañas</h3><ul id="cm-lista" class="eda-ul"></ul>
+        <h3>Rendimiento (30 días)</h3><div id="cm-rend" class="eda-msg"></div>
+      </aside>
+      <section class="eda-form">
+        <form id="cm-f" hidden autocomplete="off">
+          <label>Nombre interno<input id="m-nombre" maxlength="80" /></label>
+          <div class="eda-fila"><label>Plantilla<select id="m-plantilla"><option value="producto">Producto destacado</option><option value="categoria">Categoría</option><option value="seleccion">Selección editorial</option><option value="estacional">Estacional</option><option value="novedad">Novedades</option><option value="promocion">Promoción verificada</option></select></label>
+          <label>Ubicación<select id="m-ubic"><option value="portada-principal">Portada · principal</option><option value="portada-secundaria">Portada · secundaria</option></select></label></div>
+          <label>Titular<input id="m-titular" maxlength="90" /></label><label>Subtítulo<input id="m-sub" maxlength="180" /></label>
+          <div class="eda-fila"><label>Texto del botón<input id="m-btn" maxlength="40" /></label><label>Destino<select id="m-dtipo"><option value="producto">Ficha de producto</option><option value="categoria">Categoría</option><option value="guia">Guía publicada</option><option value="ruta">Ruta interna</option></select></label></div>
+          <label>Destino (elige)<select id="m-did"></select></label><label id="m-ruta-l" hidden>Ruta interna<input id="m-ruta" placeholder="/catalogo" /></label>
+          <div class="eda-fila"><label>Imagen<select id="m-iorig"><option value="producto">Imagen de un producto del catálogo</option><option value="propia">Imagen propia del sitio</option><option value="ninguna">Sin imagen</option></select></label><label>Producto de la imagen<select id="m-iprod"></select></label></div>
+          <div class="eda-fila"><label>Ruta de la imagen propia («/…»)<input id="m-iurl" /></label><label>Texto alternativo<input id="m-ialt" maxlength="160" /></label></div>
+          <div class="eda-fila"><label>Fondo<select id="m-fondo"><option value="oscuro">Oscuro</option><option value="ambar">Ámbar</option><option value="azul">Azul</option><option value="verde">Verde</option></select></label><label>Categoría relacionada<select id="m-cat"></select></label></div>
+          <div class="eda-fila"><label>Escritorio · texto<select id="m-dal"><option value="izquierda">Izquierda</option><option value="centro">Centro</option></select></label><label>Escritorio · imagen<select id="m-dim"><option value="derecha">Derecha</option><option value="izquierda">Izquierda</option><option value="oculta">Oculta</option></select></label></div>
+          <div class="eda-fila"><label>Móvil · texto<select id="m-mal"><option value="izquierda">Izquierda</option><option value="centro">Centro</option></select></label><label>Móvil · imagen<select id="m-mim"><option value="arriba">Arriba</option><option value="oculta">Oculta</option></select></label></div>
+          <div class="eda-fila"><label>Inicio (opcional)<input type="datetime-local" id="m-ini" /></label><label>Fin (opcional)<input type="datetime-local" id="m-fin" /></label></div>
+          <div class="eda-acciones"><button type="submit" class="eda-btn">Guardar borrador</button><button type="button" id="mb-act" class="eda-btn">Activar</button><button type="button" id="mb-pau" class="eda-btn eda-sec">Pausar</button><button type="button" id="mb-arc" class="eda-btn eda-peligro">Archivar</button><button type="button" id="mb-bor" class="eda-btn eda-sec">Volver a borrador</button><button type="button" id="mb-del" class="eda-btn eda-peligro">Eliminar</button></div>
+          <div id="m-ctrl" class="eda-ctrl" aria-live="polite"></div><div id="m-vers"></div>
+        </form>
+        <p id="cm-vacio" class="eda-msg">Elige una campaña o crea una nueva.</p>
+        <div id="cm-vistas" hidden><p class="eda-msg">Vista previa (guarda para actualizarla): escritorio y móvil.</p><iframe id="cm-v-d" title="Escritorio" class="eda-vista" style="height:420px"></iframe><iframe id="cm-v-m" title="Móvil" class="eda-vista" style="width:390px;max-width:100%;height:560px"></iframe></div>
+      </section>
+    </div>
+  </div>
+</Layout>
+<style is:global>
+  .ed-admin { max-width: 1280px; margin: 0 auto; padding: 1rem; color: #e5e7eb; } .eda-cols { display: grid; grid-template-columns: 330px 1fr; gap: 1.2rem; align-items: start; margin-top: 1rem; }
+  .eda-lista, .eda-form { background: rgba(17,24,39,.85); border: 1px solid rgba(148,163,184,.2); border-radius: 12px; padding: 1rem; } .eda-ul { list-style: none; padding: 0; margin: .8rem 0 0; display: grid; gap: .5rem; }
+  .eda-ul button { width: 100%; text-align: left; background: #0f172a; color: #e5e7eb; border: 1px solid rgba(148,163,184,.25); border-radius: 8px; padding: .55rem .7rem; cursor: pointer; } .eda-ul button.sel { border-color: #fbbf24; } .eda-est { font-size: .72rem; color: #9ca3af; display: block; }
+  .eda-form label { display: block; font-size: .82rem; color: #cbd5e1; margin: .6rem 0; } .eda-form input, .eda-form select, .eda-form textarea { display: block; width: 100%; box-sizing: border-box; background: #0b1220; color: #fff; border: 1px solid rgba(148,163,184,.3); border-radius: 8px; padding: .5rem .6rem; margin-top: .2rem; font: inherit; }
+  .eda-fila { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; } .eda-acciones { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; }
+  .eda-btn { background: #f59e0b; color: #111827; font-weight: 700; border: 0; border-radius: 8px; padding: .55rem .9rem; cursor: pointer; min-height: 40px; } .eda-sec { background: #334155; color: #fff; } .eda-peligro { background: #7f1d1d; color: #fff; }
+  .eda-msg { color: #9ca3af; font-size: .85rem; } .eda-ctrl { margin-top: 1rem; font-size: .85rem; } .eda-ctrl .err { color: #fca5a5; } .eda-ctrl .ok { color: #86efac; } .eda-ctrl .av { color: #fde68a; }
+  .eda-vista { width: 100%; border: 1px solid rgba(148,163,184,.3); border-radius: 10px; margin-top: .6rem; background: #0b1220; display: block; } .eda-prop { background: #0f172a; border: 1px dashed rgba(251,191,36,.5); border-radius: 8px; padding: .5rem .7rem; margin-top: .6rem; font-size: .82rem; }
+  @media (max-width: 900px) { .eda-cols { grid-template-columns: 1fr; } .eda-fila { grid-template-columns: 1fr; } }
+</style>
+<script>import '../../scripts/campanasAdmin';</script>

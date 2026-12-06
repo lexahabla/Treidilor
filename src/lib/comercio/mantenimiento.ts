@@ -20,6 +20,9 @@
 import fs from 'node:fs';
 import { analizarDuplicados } from '../abastecimiento/duplicados';
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
+import { mantenerEditorial } from '../editorial/articulos';
+import { proponerTemas } from '../editorial/temas';
+import { mantenerCampanas } from '../campanas/campanas';
 import { hayRelevo } from '../abastecimiento/relevo';
 import { hayTrabajoVivo, iniciarTrabajo } from '../abastecimiento/actividad';
 import { cargarPolitica } from '../abastecimiento/politica';
@@ -123,6 +126,24 @@ function saludCatalogo(ahora: Date, diasCaducado: number): Tarea {
   if (c.descripcionCorta) hallar(t, { tipo: 'descripcion_corta', clase: 'investigar', detalle: `${c.descripcionCorta} ficha(s) con descripción de menos de 40 caracteres.` });
   if (c.sinEspecificaciones) hallar(t, { tipo: 'sin_especificaciones', clase: 'investigar', detalle: `${c.sinEspecificaciones} ficha(s) sin especificaciones.` });
   t.resumen = `${P.length} fichas activas: ${c.sinImagen} sin imagen, ${c.descripcionCorta} con descripción corta, ${c.sinEspecificaciones} sin especificaciones, ${c.enlaceSinAfiliacion} con enlace sin afiliación, ${dup.grupos.length} grupo(s) de posibles duplicados.`;
+  return t;
+}
+
+/* ───────────── 1b · editorial y campañas (mismo programador; sin llamadas externas) ───────────── */
+
+function editorialYCampanas(ahora: Date, corregir: boolean): Tarea {
+  const t = tarea('editorial_campanas', 'Guías, comparativas y campañas');
+  const ed = mantenerEditorial(ahora, corregir);
+  const cm = mantenerCampanas(ahora, corregir);
+  // Propone temas (solo propuestas: nada se redacta ni se publica solo). Con corregir=false no guarda.
+  const temas = proponerTemas(ahora, corregir);
+  for (const x of ed.devueltosARevision) hallar(t, { tipo: 'articulo_a_revision', clase: 'humano', objeto: x.id, detalle: `Un artículo publicado ya no supera los controles (${x.motivo}); ${corregir ? 'pasa a revisión y deja de mostrarse' : 'se informaría y pasaría a revisión'}.`, corregido: corregir });
+  for (const a of ed.avisos) hallar(t, { tipo: 'articulo_programado_no_publicado', clase: 'humano', detalle: a });
+  for (const id of cm.caducadas) hallar(t, { tipo: 'campana_caducada', clase: 'correccion_segura', objeto: id, detalle: 'La fecha de fin pasó: la campaña deja de mostrarse y se archiva.', corregido: corregir });
+  for (const x of cm.pausadasPorInvalidas) hallar(t, { tipo: 'campana_invalida', clase: 'humano', objeto: x.id, detalle: `La campaña activa ya no es válida (${x.motivo}); ${corregir ? 'se pausa' : 'se pausaría'}.`, corregido: corregir });
+  if (temas.nuevas.length) hallar(t, { tipo: 'temas_propuestos', clase: 'investigar', detalle: `${temas.nuevas.length} tema(s) editorial(es) propuesto(s) para revisar en el panel.` });
+  t.datos = { articulosPublicadosAhora: ed.publicadosAhora.length, articulosDevueltosARevision: ed.devueltosARevision.length, programadosPendientes: ed.programadosPendientes, campanasActivas: cm.activas, campanasCaducadas: cm.caducadas.length, campanasPausadas: cm.pausadasPorInvalidas.length, temasPropuestos: temas.nuevas.length, temasPendientes: temas.pendientes };
+  t.resumen = `Editorial: ${ed.publicadosAhora.length} publicado(s) por programación, ${ed.devueltosARevision.length} a revisión. Campañas: ${cm.activas} activa(s), ${cm.caducadas.length} caducada(s). ${temas.nuevas.length} tema(s) propuesto(s).`;
   return t;
 }
 
@@ -431,6 +452,7 @@ export async function ejecutarMantenimiento(ctx: ContextoMantenimiento = {}): Pr
     const pasos: Array<[string, () => Tarea]> = [
       ['salud_catalogo', () => saludCatalogo(ahora, politica.diasPrecioCaducado)],
       ['subcategorias', () => organizarSubcategorias(ahora, politica, corregir)],
+      ['editorial_campanas', () => editorialYCampanas(ahora, corregir)],
       ['cobertura', () => cobertura()],
       ['publicados', () => revisarPublicados(ahora, politica, corregir)],
       ['portada', () => auditarPortada(ahora, corregir, publicarPortada)],

@@ -5,6 +5,11 @@ import MethodSection from '../components/home/MethodSection.astro';
 import { getCatalogProducts } from '../lib/catalog';
 import { readSections } from '../lib/sections';
 import HomeLayoutBlocks from '../components/home/HomeLayoutBlocks.astro';
+import CampanasPortada from '../components/home/CampanasPortada.astro';
+import GuiasPortada from '../components/home/GuiasPortada.astro';
+import { campanasVisibles } from '../lib/campanas/campanas';
+import { leerDocumento as leerEditorial, publicados as guiasPublicadas } from '../lib/editorial/articulos';
+import { resolverCatalogo as resolverCatalogoEditorial } from '../lib/editorial/resolver';
 import HomeStories from '../components/home/HomeStories.astro';
 import { buildPublicHome, composeHome } from '../lib/homeLayout/public';
 import type { Block } from '../lib/homeLayout/types';
@@ -100,6 +105,14 @@ if (layoutHome) {
     layoutHome = null;
   }
 }
+// Campañas y guías (módulos nuevos): se leen del mismo catálogo en cada petición y NUNCA rompen la portada (cada lectura está protegida y, sin contenido válido, no se pinta nada).
+// No se muestran en vistas previas del editor, en búsquedas/filtros ni en la página de catálogo.
+let campanasPortada: ReturnType<typeof campanasVisibles> = [];
+let guiasEnPortada: ReturnType<typeof guiasPublicadas> = [];
+let catalogoEditorial: ReturnType<typeof resolverCatalogoEditorial> = new Map();
+if (!previewBlocks && !catalogPage && !listingMode) {
+  try { catalogoEditorial = resolverCatalogoEditorial(); campanasPortada = campanasVisibles(new Date(), catalogoEditorial); guiasEnPortada = guiasPublicadas(leerEditorial()).slice(0, 3); } catch { /* sin campañas ni guías */ }
+}
 const belowSectionsToRender = layoutHome || catalogPage ? [] : belowCatalogSections;
 // El panel de filtros sólo aparece al buscar (buscador de la cabecera) o al elegir una categoría; con filtros ya en la URL también, para no ocultarlos.
 const showFilters = Boolean(queryParam) || listingParams.category.length > 0 || filtersActive;
@@ -187,6 +200,7 @@ const formatCurrency = (amount: number) =>
 <Layout title={pageTitle} description={pageDescription} noindex={Boolean(previewBlocks)}>
   {previewBlocks && <style is:inline set:html={PREVIEW_CSS}></style>}
   {previewNothing && <p style="padding:2rem;text-align:center;color:#cbd5e1">Con este contenido no hay nada visible todavía (bloques ocultos o sin datos).</p>}
+  {campanasPortada.length > 0 && <CampanasPortada campanas={campanasPortada} />}
   {layoutHome && <HomeStories stories={layoutHome.stories} />}
   {layoutHome && <HomeLayoutBlocks blocks={layoutHome.top} products={layoutProducts} region="top" />}
   <!-- ============================================================
@@ -453,6 +467,7 @@ const formatCurrency = (amount: number) =>
   <!-- ============================================================
        SECCIONES DINÁMICAS POR DEBAJO DEL CATÁLOGO (carrusel deslizable)
        ============================================================ -->
+  {guiasEnPortada.length > 0 && <GuiasPortada guias={guiasEnPortada} catalogo={catalogoEditorial} />}
   {layoutHome && <HomeLayoutBlocks blocks={layoutHome.bottom} products={layoutProducts} region="bottom" />}
   {belowSectionsToRender.map((section) => (
     <section class="feed-section" id={`section-${section.id}`} data-dynamic-section={section.id} data-section-speed={section.speed || 'normal'} aria-label={section.title}>

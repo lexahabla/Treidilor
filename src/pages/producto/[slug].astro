@@ -37,6 +37,8 @@ import { buildOffersView } from '../../lib/offersView';
 import { buildSpecsView } from '../../lib/specsView';
 import { withPublicText } from '../../lib/publicClaims';
 import OffersComparator from '../../components/OffersComparator.astro';
+import { leerDocumento as leerEditorial, publicados as guiasPublicadas } from '../../lib/editorial/articulos';
+import { urlArticulo } from '../../lib/editorial/seo';
 
 const allProducts = getCatalogProducts();
 const cleanMarketplaceSuffix = (text: string) => text.replace(/\s*[\-|:]\s*(Amazon(?:\.es)?|PcComponentes|El Corte Inglés|MediaMarkt|Fnac|AliExpress|Carrefour|Apple).*$/i, '').trim();
@@ -220,6 +222,14 @@ const hasVariants = variantProducts.length > 0;
 const sameCategoryRelated = allProducts.filter(
   (p) => p.id !== product.id && !isTwinOfCurrent(p) && String(p.category || '').trim() === String(product.category || '').trim()
 );
+
+// Guías y comparativas PUBLICADAS que incluyen este producto (enlaces internos; nunca falla la ficha si el módulo editorial no responde).
+let guiasConEsteProducto: Array<{ slug: string; titulo: string; tipo: string }> = [];
+try {
+  guiasConEsteProducto = guiasPublicadas(leerEditorial())
+    .filter((g) => g.secciones.some((s) => (s.productos ?? []).includes(product.id)) || (g.comparativa?.productos ?? []).includes(product.id))
+    .slice(0, 3).map((g) => ({ slug: g.slug, titulo: g.titulo, tipo: g.tipo }));
+} catch { guiasConEsteProducto = []; }
 
 // SEO: Datos estructurados de producto (Schema.org Product)
 const productSchema = {
@@ -531,7 +541,7 @@ const productSchema = {
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
-          Reserva tu opción sin compromiso: sólo se cobra en la pasarela oficial de {fulfillmentProvider}
+          Saldrás a la pasarela oficial de {fulfillmentProvider}, donde se hace el pedido y el cobro. Treidilor no cobra nada
         </p>
 
         <!-- CTA secundario: guardar en Mi Radar (gratis, con o sin cuenta) -->
@@ -758,6 +768,24 @@ const productSchema = {
           ))}
         </dl>
       )}
+    </section>
+
+    {guiasConEsteProducto.length > 0 && (
+      <section class="container guias-ficha" aria-label="Guías y comparativas con este producto">
+        <h2 class="specs-title">Guías y comparativas que incluyen este producto</h2>
+        <ul class="guias-ficha-lista">
+          {guiasConEsteProducto.map((g) => <li><a href={urlArticulo(g.slug)}>{g.titulo}</a></li>)}
+        </ul>
+      </section>
+)}
+
+    <!-- Segunda llamada a la acción, tras leer la ficha técnica: mismo destino que la principal (pasarela interna que conserva el enlace afiliado). -->
+    <section class="container cta-segunda" aria-label="Acceso a la oferta">
+      <a href={checkoutUrl} class="cta-primary-btn cta-segunda-btn" id={`order-cta2-${product.id}`}>
+        Ver oferta en {fulfillmentProvider}
+        <svg class="arrow-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+      </a>
+      <p class="cta-micro">Precio y disponibilidad: los que indique la tienda al finalizar. Enlace de afiliado: Treidilor puede recibir una comisión sin coste para ti.</p>
     </section>
 
     <!-- ======================================================
@@ -1945,6 +1973,8 @@ const productSchema = {
     transform: translateY(-1px);
   }
 
+  .guias-ficha { margin: 1.5rem auto; } .guias-ficha-lista { list-style: none; padding: 0; margin: .6rem 0 0; display: grid; gap: .4rem; } .guias-ficha-lista a { color: #93c5fd; }
+  .cta-segunda { margin: 1.5rem auto; text-align: center; } .cta-segunda-btn { display: inline-flex; max-width: 420px; width: 100%; justify-content: center; }
   .cta-micro {
     display: flex;
     align-items: center;
