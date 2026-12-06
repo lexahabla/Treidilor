@@ -73,8 +73,10 @@ export function brandFromSpecs(specs: unknown, merchant?: unknown): string {
  */
 export function resolveBrand(product: AnyRecord): string {
   const current = typeof product.brand === 'string' ? product.brand : '';
-  if (current && !isMerchantOrPlaceholderBrand(current, product.merchant)) return normalizeBrand(current).display || current.trim();
-  return brandFromSpecs(product.specs, product.merchant);
+  // En una red de afiliación el comercio es el anunciante, que puede ser el propio fabricante: su nombre no invalida la marca.
+  const tienda = /^(awin|cj|admitad)$/i.test(String(product.network ?? '')) ? undefined : product.merchant;
+  if (current && !isMerchantOrPlaceholderBrand(current, tienda)) return normalizeBrand(current).display || current.trim();
+  return brandFromSpecs(product.specs, tienda);
 }
 
 /**

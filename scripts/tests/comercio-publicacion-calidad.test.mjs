@@ -81,6 +81,7 @@ test('comercio, red y precio comprobado en la ficha publicada', async () => {
   const { productos: [p], registro, fetchImpl } = await ciclo(ESPANOL, ESPANOL);
   assert.equal(p.merchant, 'Mibro');
   assert.equal(p.network, 'awin');
+  assert.equal(p.brand, 'Mibro', 'la marca del fabricante no se borra por llamarse como su tienda');
   assert.equal(O.resolveSeller(p).name, 'Mibro', 'el anunciante sigue reconocido como vendedor');
   assert.equal(E.verifiedAtOf(p), registro.ficha.consultadoEn);
   assert.equal(p.extra.comprobacionPrecio.metodo, 'ficha_del_comercio');
