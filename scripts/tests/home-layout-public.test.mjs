@@ -1,3 +1,4 @@
+process.env.TREIDILOR_CRITERIO_COMERCIAL = 'prueba-sin-criterio'; // catálogos de juguete: el criterio comercial único tiene sus propias pruebas
 // Portada editable · etapa 6: plan público (`buildPublicHome`). Candados, versión FIJADA, bloques manuales/automáticos/sección/editorial,
 // secciones existentes (posición, sin duplicar, no referenciadas), fallback ante errores y rendimiento con 2.000 productos.
 import test from 'node:test';

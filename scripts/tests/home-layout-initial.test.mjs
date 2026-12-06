@@ -1,3 +1,4 @@
+process.env.TREIDILOR_CRITERIO_COMERCIAL = 'prueba-sin-criterio'; // catálogos de juguete: el criterio comercial único tiene sus propias pruebas
 // Portada editable: carga de la portada inicial y del rediseño en una sola acción. La inicial sólo actúa sobre portada virgen (nunca sobrescribe), validada
 // con los datos reales, publicada y activada internamente por las decisiones existentes; el rediseño sólo sustituye el borrador si es la v1 sin modificar.
 import test from 'node:test';

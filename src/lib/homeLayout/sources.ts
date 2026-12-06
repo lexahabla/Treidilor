@@ -19,6 +19,8 @@ import { getCatalogProducts } from '../catalog';
 import { readDeletedIds } from '../deletedProducts';
 import { detectNetworkId } from '../productNetwork';
 import { shownDiscount } from '../commercialClaims';
+import { evaluarElegibilidad } from '../comercial/elegibilidad';
+import { estadoComercial } from '../comercial/seleccion';
 import { DEFAULT_CATEGORIES, normalizeKey, slugifyCategory } from '../categories';
 
 export interface ProductInfo {
@@ -44,6 +46,8 @@ export interface ProductInfo {
   addedAt?: string | null;
   /** Rediseño: % de bajada VERIFICADA (`shownDiscount`: observación vigente y coherente con el precio publicado) o null. */
   discountPct?: number | null;
+  /** Criterio comercial ÚNICO (`comercial/elegibilidad.ts`): precio verificado ≤14 d, imagen, descripción, enlace afiliado, stock… */
+  elegible?: boolean;
 }
 
 export interface CategoryInfo {
@@ -77,6 +81,8 @@ export interface ReferenceSources {
   sections: Map<string, SectionInfo>;
   /** Orden original de `sections.json`. */
   sectionList: SectionInfo[];
+  /** Posición (0 = primero) de cada producto elegible en el ranking comercial; ausente en pruebas. */
+  ranking?: Map<string, number>;
   status: {
     products: { status: SourceStatus; count: number };
     categories: { status: SourceStatus; count: number; origin: 'file' | 'defaults' };
@@ -112,6 +118,16 @@ function verifiedPct(p: Record<string, unknown>): number | null {
   }
 }
 
+function elegibleSeguro(p: Record<string, unknown>): boolean {
+  // Solo para pruebas heredadas con catálogos de juguete (sin precios verificados): nunca se define en producción.
+  if (process.env.TREIDILOR_CRITERIO_COMERCIAL === 'prueba-sin-criterio') return true;
+  try {
+    return evaluarElegibilidad(p).elegible;
+  } catch {
+    return false;
+  }
+}
+
 /* ───────── Productos ───────── */
 function readProducts(): { map: Map<string, ProductInfo>; retired: Set<string>; networks: Map<string, number>; status: SourceStatus } {
   const map = new Map<string, ProductInfo>();
@@ -137,6 +153,7 @@ function readProducts(): { map: Map<string, ProductInfo>; retired: Set<string>; 
         image: typeof p.image === 'string' && p.image.trim() ? p.image.trim().slice(0, 600) : undefined,
         addedAt: reliableAddedAt(p),
         discountPct: verifiedPct(p),
+        elegible: elegibleSeguro(p),
       });
       if (network) networks.set(network, (networks.get(network) ?? 0) + 1);
     }
@@ -218,6 +235,14 @@ function readSectionsReadOnly(): { list: SectionInfo[]; status: SourceStatus; in
   }
 }
 
+function rankingSeguro(): Map<string, number> {
+  try {
+    return estadoComercial().posicion;
+  } catch {
+    return new Map();
+  }
+}
+
 /** Instantánea de solo lectura de los datos reales. No lanza. */
 export function loadSources(): ReferenceSources {
   const prod = readProducts();
@@ -232,6 +257,7 @@ export function loadSources(): ReferenceSources {
     networks,
     sections: new Map(secs.list.map((s) => [s.id, s])),
     sectionList: secs.list,
+    ranking: rankingSeguro(),
     status: {
       products: { status: prod.status, count: prod.map.size },
       categories: { status: cats.status, count: cats.list.length, origin: cats.origin },

@@ -121,7 +121,7 @@ export const MODALITY_REGISTRY: Record<Modality, ModalitySpec> = {
         issues.push(`${path}.config.rules: faltan las reglas`);
       } else {
         const rules = cfg.rules;
-        const allowed = new Set(['categoryId', 'subcategoryId', 'merchant', 'order', 'limit', 'onlyWithPrice', 'onlyVerifiedDiscount']);
+        const allowed = new Set(['categoryId', 'subcategoryId', 'merchant', 'order', 'limit', 'onlyWithPrice', 'onlyVerifiedDiscount', 'pinnedIds']);
         for (const key of Object.keys(rules)) {
           if (FORBIDDEN_AUTO_CRITERIA.includes(key)) issues.push(`${path}.config.rules.${key}: criterio no permitido (no hay datos verificables que lo respalden)`);
           else if (!allowed.has(key)) issues.push(`${path}.config.rules.${key}: criterio desconocido`);
@@ -137,6 +137,7 @@ export const MODALITY_REGISTRY: Record<Modality, ModalitySpec> = {
         if (rules.subcategoryId !== undefined && rules.categoryId === undefined) issues.push(`${path}.config.rules.subcategoryId: requiere una categoría`);
         if (rules.onlyWithPrice !== undefined && typeof rules.onlyWithPrice !== 'boolean') issues.push(`${path}.config.rules.onlyWithPrice: debe ser verdadero o falso`);
         if (rules.onlyVerifiedDiscount !== undefined && typeof rules.onlyVerifiedDiscount !== 'boolean') issues.push(`${path}.config.rules.onlyVerifiedDiscount: debe ser verdadero o falso`);
+        if (rules.pinnedIds !== undefined && !(Array.isArray(rules.pinnedIds) && rules.pinnedIds.length <= 24 && rules.pinnedIds.every((x) => typeof x === 'string' && REF_ID_RE.test(x)))) issues.push(`${path}.config.rules.pinnedIds: lista de hasta 24 ids válidos`);
         out.rules = {
           order: (AUTO_ORDERS.includes(order as never) ? order : 'recientes') as AutomaticConfig['rules']['order'],
           limit: Number.isInteger(limit) ? limit : 1,
@@ -145,6 +146,7 @@ export const MODALITY_REGISTRY: Record<Modality, ModalitySpec> = {
           ...(typeof rules.merchant === 'string' ? { merchant: rules.merchant.toLowerCase() } : {}),
           ...(typeof rules.onlyWithPrice === 'boolean' ? { onlyWithPrice: rules.onlyWithPrice } : {}),
           ...(typeof rules.onlyVerifiedDiscount === 'boolean' ? { onlyVerifiedDiscount: rules.onlyVerifiedDiscount } : {}),
+          ...(Array.isArray(rules.pinnedIds) && rules.pinnedIds.length ? { pinnedIds: [...new Set((rules.pinnedIds as unknown[]).filter((x): x is string => typeof x === 'string'))] } : {}),
         };
       }
       const refs = parseRefs(block.refs, `${path}.refs`, issues, [], 0, 0);

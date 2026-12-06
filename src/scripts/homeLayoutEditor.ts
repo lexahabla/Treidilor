@@ -58,7 +58,7 @@ type BackupRow = { id: string; createdAt: string; by: string; reason: string; bl
 const WIDTH_LABEL: Record<number, string> = { 3: '¼', 4: '⅓', 6: '½', 8: '⅔', 9: '¾', 12: '1' };
 const WIDTH_NAME: Record<number, string> = { 3: 'un cuarto', 4: 'un tercio', 6: 'la mitad', 8: 'dos tercios', 9: 'tres cuartos', 12: 'el ancho completo' };
 const CARD_LABEL: Record<CardKind, string> = { producto: 'Tarjeta de producto', categoria: 'Tarjeta de categoría', promocion: 'Tarjeta de promoción' };
-const ORDER_LABEL: Record<string, string> = { recientes: 'Más recientes', precio_asc: 'Precio ascendente', precio_desc: 'Precio descendente', descuento_desc: 'Mayor bajada VERIFICADA' };
+const ORDER_LABEL: Record<string, string> = { recientes: 'Más recientes', precio_asc: 'Precio ascendente', precio_desc: 'Precio descendente', descuento_desc: 'Mayor bajada VERIFICADA', ranking: 'Ranking comercial (demanda real + calidad)' };
 const VARIANT_LABEL: Record<string, string> = { plain: 'Clásico (texto e imagen de fondo)', hero: 'Presentación (hero con dos imágenes)', campaign: 'Campaña (cifra o fecha grande)', guide: 'Banner de categoría/guía (texto + imagen)', trust: 'Franja de confianza (hasta 4 mensajes)' };
 const LINK_LABEL: Record<string, string> = { path: 'Ruta propia (/…)', url: 'URL externa (https)', product: 'Ficha de producto', category: 'Categoría', section: 'Sección' };
 
@@ -552,6 +552,7 @@ export function initHomeLayoutEditor(root: HTMLElement): void {
       field('Orden', h('select', { onchange: (e: any) => patchRules(b.id, { order: e.target.value }) }, ...optionList(Object.entries(ORDER_LABEL).map(([value, label]) => ({ value, label })), rules.order)), 'Solo criterios con datos fiables: no hay descuentos, bajadas de precio ni ventas. «Más recientes» sólo funciona si todos los productos tienen fecha de alta fiable.'),
       field(`Máximo de productos (1–${maxItemsFor(b.format)})`, h('input', { type: 'number', min: 1, max: maxItemsFor(b.format), value: rules.limit, oninput: (e: any) => patchRules(b.id, { limit: Number(e.target.value) }) })),
       h('label', { class: 'pe-check' }, h('input', { type: 'checkbox', checked: (rules as { onlyVerifiedDiscount?: boolean }).onlyVerifiedDiscount === true, onchange: (e: any) => patchRules(b.id, { onlyVerifiedDiscount: e.target.checked ? true : undefined }) }), ' Solo con bajada de precio VERIFICADA (si no hay ninguna, el bloque no se muestra)'),
+      field('Fijados a mano (modo mixto)', h('textarea', { rows: 2, placeholder: 'ids de producto separados por comas; van primero y el resto se completa con la regla', value: ((rules as { pinnedIds?: string[] }).pinnedIds ?? []).join(', '), onchange: (e: any) => patchRules(b.id, { pinnedIds: String(e.target.value).split(/[\s,;]+/).map((x: string) => x.trim()).filter(Boolean).slice(0, 24) }) }), 'Un producto fijado solo se muestra si cumple el criterio comercial (precio verificado, enlace y stock).'),
       h('label', { class: 'pe-check' }, h('input', { type: 'checkbox', checked: rules.onlyWithPrice === true, onchange: (e: any) => patchRules(b.id, { onlyWithPrice: e.target.checked ? true : undefined }) }), ' Solo productos con precio'));
   }
 

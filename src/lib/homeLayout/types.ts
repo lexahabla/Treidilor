@@ -43,7 +43,7 @@ export interface ContentRef {
 
 /** Criterios de la modalidad automática en la primera versión (solo con datos fiables). El motor NO existe todavía. */
 /** `descuento_desc` (rediseño): mayor bajada VERIFICADA primero (sólo productos con descuento acreditado; nunca el «precio de lista» del comercio). */
-export const AUTO_ORDERS = ['recientes', 'precio_asc', 'precio_desc', 'descuento_desc'] as const;
+export const AUTO_ORDERS = ['recientes', 'precio_asc', 'precio_desc', 'descuento_desc', 'ranking'] as const;
 export type AutoOrder = (typeof AUTO_ORDERS)[number];
 export interface AutomaticRules {
   /** Categoría real del catálogo (id de categories.json). */
@@ -56,6 +56,8 @@ export interface AutomaticRules {
   onlyWithPrice?: boolean;
   /** Rediseño: sólo productos con bajada de precio VERIFICADA (misma prueba que la insignia «-N %» y el filtro «Gangas»). */
   onlyVerifiedDiscount?: boolean;
+  /** Modo mixto: ids fijados a mano que van primero (si siguen siendo elegibles); el resto se completa con la regla hasta el límite. */
+  pinnedIds?: string[];
 }
 
 export type LinkType = 'path' | 'url' | 'product' | 'category' | 'section';

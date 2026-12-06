@@ -71,7 +71,7 @@ function limpiar() { for (const f of fs.readdirSync(DATOS)) fs.rmSync(path.join(
 test('Resumen con datos vacíos: no inventa cifras, comisiones dice «Sin datos importados» (nunca 0 €)', () => {
   limpiar();
   const r = Res.construirResumen(AHORA);
-  assert.deepEqual(r.bloques.map((b) => b.id), ['catalogo', 'comercial', 'mantenimiento', 'fuentes', 'trafico', 'comisiones']);
+  assert.deepEqual(r.bloques.map((b) => b.id), ['portada-comercial', 'catalogo', 'comercial', 'mantenimiento', 'fuentes', 'trafico', 'comisiones']);
   const c = bloque(r, 'comisiones'); assert.equal(c.estado, 'sin_datos'); assert.equal(dato(c, 'Comisiones confirmadas').valor, 'Sin datos importados');
   assert.doesNotMatch(JSON.stringify(c), /0\s?€|0\.00/);
   assert.equal(bloque(r, 'comercial').estado, 'sin_datos'); assert.equal(dato(bloque(r, 'comercial'), 'Último ciclo').valor, null);
@@ -106,7 +106,7 @@ test('Resumen: una fuente que falla solo afecta a su tarjeta; las fuentes desact
   limpiar();
   fs.writeFileSync(path.join(DATOS, 'comercio-estado.json'), '{roto');
   const r = Res.construirResumen(AHORA);
-  assert.equal(r.bloques.length, 6);
+  assert.equal(r.bloques.length, 7);
   const f = bloque(r, 'fuentes'); const operativas = dato(f, 'Fuentes operativas').valor;
   assert.ok(operativas < dato(f, 'Fuentes registradas').valor, 'hay fuentes no operativas y no se cuentan');
   assert.ok(f.listas[0].filas.every(([, e]) => typeof e === 'string'));

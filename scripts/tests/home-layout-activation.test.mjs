@@ -1,3 +1,4 @@
+process.env.TREIDILOR_CRITERIO_COMERCIAL = 'prueba-sin-criterio'; // catálogos de juguete: el criterio comercial único tiene sus propias pruebas
 // Portada editable · etapa 6: activación y desactivación de emergencia. Modelo puro, API (permisos, CSRF, confirmación, concurrencia,
 // bloqueos, registro, archivos dañados, fallos de escritura) y recuperación de la portada anterior.
 import test from 'node:test';

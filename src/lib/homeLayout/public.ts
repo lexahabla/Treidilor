@@ -31,6 +31,8 @@ import { selectActiveVersion } from './activation';
 import { findCategory, loadSources, type ReferenceSources } from './sources';
 import { resolveBlocks, type ResolvedBlock } from './resolve';
 import { checkStories, type Story } from './stories';
+import { leerAjustes, type AjustesComerciales } from '../comercial/ajustes';
+import { completarConRanking, historiasPorCategoria } from '../comercial/portadaDinamica';
 import { isPublicSafeExternalUrl, isPublicSafeImage, isPublicSafePath } from './publicSafety';
 
 export interface PublicEditorial {
@@ -91,6 +93,7 @@ export interface PublicDeps {
   sources?: () => ReferenceSources;
   sectionDescriptions?: () => Map<string, string>;
   imageExists?: (localPath: string) => boolean;
+  ajustes?: () => AjustesComerciales;
 }
 
 const legacy = (reason: string): PublicHome => ({ mode: 'legacy', reason });
@@ -192,7 +195,8 @@ function blockCore(b: Block, rb: ResolvedBlock, src: ReferenceSources, descripti
   const base = { id: b.id, modality: b.modality, format: b.format, width: b.width, title: b.title, card: b.card };
   const presentable = (ids: string[]) => ids.filter((id) => {
     const p = src.products.get(id);
-    return Boolean(p && p.title && p.price !== null);
+    // Criterio comercial único: nunca se pinta un producto sin precio verificado, imagen, enlace afiliado o stock válidos.
+    return Boolean(p && p.title && p.price !== null && p.elegible !== false);
   });
   const limitFor = (ids: string[]) => (b.format === 'banner' ? ids.slice(0, 1) : b.format === 'cuadricula2x2' ? ids.slice(0, 4) : b.format === 'lista' ? ids.slice(0, 10) : ids);
 
@@ -251,6 +255,29 @@ export function publicStories(stories: readonly Story[], src: ReferenceSources, 
   return out;
 }
 
+const eurText = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(n);
+
+/** Historias dinámicas por categoría: portada de la categoría + los productos mejor situados del ranking (enlazan a su ficha). */
+function historiasAutomaticas(existentes: readonly PublicStory[], src: ReferenceSources, ajustes: AjustesComerciales, imageExists: (p: string) => boolean = localImageExists): PublicStory[] {
+  const yaCubiertas = new Set<string>();
+  for (const st of existentes) for (const sc of st.screens) { const m = /category=([^&#]+)/.exec(sc.href ?? ''); if (m) yaCubiertas.add(decodeURIComponent(m[1])); }
+  const hueco = Math.max(0, ajustes.maxHistorias - existentes.length);
+  const slugsCubiertos = new Set([...yaCubiertas]);
+  const cubiertasIds = new Set([...src.categories.values()].filter((c) => slugsCubiertos.has(c.slug)).map((c) => c.id));
+  const out: PublicStory[] = [];
+  for (const h of historiasPorCategoria(src, { minimoHistoria: ajustes.minimoHistoria, maxHistorias: hueco }, cubiertasIds)) {
+    const cat = src.categories.get(h.categoriaId)!;
+    const productos = h.productos.map((id) => src.products.get(id)!).filter((p) => p.image && isPublicSafeImage(p.image) && (!p.image.startsWith('/') || imageExists(p.image)));
+    if (productos.length < 1) continue;
+    const screens: PublicStoryScreen[] = [
+      { image: productos[0].image as string, title: cat.name, text: `${h.total} productos con precio verificado`, buttonLabel: 'Ver la selección', href: categoryHref(cat.slug), duration: 5 },
+      ...productos.slice(0, 3).map((p) => ({ image: p.image as string, title: p.title.slice(0, 80), text: `${eurText(p.price as number)} · precio verificado`, buttonLabel: 'Ver ficha', href: productHref(p.id), duration: 5 })),
+    ];
+    out.push({ id: h.id, name: cat.name, cover: screens[0].image, screens });
+  }
+  return out;
+}
+
 /** Plan de la portada pública. No lanza ni escribe. */
 export function buildPublicHome(deps: PublicDeps = {}): PublicHome {
   try {
@@ -298,6 +325,7 @@ export function composeHome(blocks: readonly Block[], meta: { version: number; p
         (pb.section.position === 'above' ? top : bottom).push(pb);
       } else top.push(pb);
     }
+    const ajustes = (deps.ajustes ?? leerAjustes)();
     // Secciones publicadas que ningún bloque referencia: se conservan donde estaban (sin duplicar).
     for (const s of [...src.sectionList].sort((a, b) => a.order - b.order)) {
       if (!s.published || referenced.has(s.id) || seenSections.has(s.id)) continue;
@@ -309,6 +337,12 @@ export function composeHome(blocks: readonly Block[], meta: { version: number; p
       };
       (s.position === 'above' ? top : bottom).push(pb);
     }
+    // Relleno dinámico: si los bloques no llegan al objetivo, se completa con el ranking comercial (solo elegibles, sin repetir).
+    if (ajustes.completarPortada) {
+      const mostrados = new Set<string>([...top, ...bottom].flatMap((b) => b.productIds));
+      const extra = completarConRanking(src, mostrados, Math.min(36, ajustes.objetivoPortada - mostrados.size));
+      if (extra.length >= 4) top.push({ id: 'ranking-dinamico', modality: 'automatica', format: 'carrusel', width: 12, title: 'Selección del momento', card: 'producto', productIds: extra, subtitle: 'Productos con precio verificado, ordenados por calidad y demanda real', seeAll: '/catalogo' });
+    }
     if (!top.length && !bottom.length) return legacy('sin_contenido_visible');
 
     let stories: PublicStory[] = [];
@@ -317,6 +351,10 @@ export function composeHome(blocks: readonly Block[], meta: { version: number; p
       if (sr.status === 'ok') stories = publicStories(sr.doc.draft.stories, src, deps.imageExists);
     } catch {
       stories = [];
+    }
+    // Historias por categoría (automáticas): solo con productos elegibles suficientes; se suman a las del editor sin repetir categoría.
+    if (ajustes.historiasAuto) {
+      try { stories = [...stories, ...historiasAutomaticas(stories, src, ajustes, deps.imageExists)]; } catch { /* las del editor siguen */ }
     }
     const independent = isIndependentFromCatalog(blocks);
     if (independent) stories = stories.map((st) => ({ ...st, screens: st.screens.map((sc) => (sc.href ? { ...sc, href: toCatalogHref(sc.href) } : sc)) }));

@@ -13,6 +13,9 @@
  *   · «Candidatos del abastecimiento» (abastecimiento-candidatos.json): válido / revisión / descartado / publicado, de la última generación.
  * ==============================================================================
  */
+import { estadoComercial } from '../comercial/seleccion';
+import { leerAjustes } from '../comercial/ajustes';
+import { buildPublicHome } from '../homeLayout/public';
 import { getCatalogProducts } from '../catalog';
 import { getAnalyticsEvents } from '../analytics';
 import { leerBorradores, leerEstadoMotor, leerProductosComerciales, proximaEjecucion, type EstadoComercial } from '../comercio/motor';
@@ -52,6 +55,31 @@ export interface ResumenEjecutivo { generadoEn: string; bloques: Bloque[]; incid
 export function construirResumen(ahora = new Date()): ResumenEjecutivo {
   const incidencias: ResumenEjecutivo['incidencias'] = [];
   const bloques: Bloque[] = [];
+
+  bloques.push(seguro('portada-comercial', 'Portada y ranking comercial', () => {
+    const e = estadoComercial();
+    const aj = leerAjustes();
+    let enPortada: number | string = 'Portada anterior (sin diseño activo)', historias = 0;
+    try {
+      const h = buildPublicHome();
+      if (h.mode === 'layout') { enPortada = new Set([...h.top, ...h.bottom].flatMap((b) => b.productIds)).size; historias = h.stories.length; }
+    } catch { /* se informa como no disponible */ }
+    const motivos = Object.entries(e.exclusiones).sort((a, b) => b[1] - a[1]);
+    const ETQ: Record<string, string> = { precio_sin_verificar: 'Precio sin verificar', precio_caducado: 'Verificación de más de 14 días', sin_precio: 'Sin precio', descripcion_corta: 'Descripción corta', descripcion_no_espanol: 'Descripción no está en español', sin_imagen: 'Sin imagen', agotado: 'Agotado', sin_vendedor: 'Sin vendedor', enlace_no_afiliado: 'Enlace sin afiliación reconocible', enlace_inactivo: 'Enlace no activo', sin_categoria: 'Sin categoría', retirado: 'Retirado', sin_titulo: 'Sin título', duplicado: 'Duplicado' };
+    return {
+      enlace: { href: '/upayp1b4/resumen#ajustes-comerciales', texto: 'Ajustes de portada y ranking' },
+      datos: [
+        { etiqueta: 'Productos comerciales válidos (PCV)', valor: e.elegibles, definicion: 'Productos que cumplen TODO el criterio único: imagen, descripción en español, precio verificado en los últimos 14 días, stock no negativo, enlace de afiliación activo, vendedor y categoría, sin duplicado. Es el único filtro de portada, historias y ranking.', fuente: 'comercial/elegibilidad.ts', actualizadoEn: e.generadoEn },
+        { etiqueta: 'Productos distintos en la portada', valor: enPortada, definicion: 'Productos distintos que la portada pública pinta ahora (suma de bloques y relleno por ranking). Objetivo configurado: ' + aj.objetivoPortada + '. Nunca se rellena con productos no válidos.', fuente: 'homeLayout/public.ts · composeHome' },
+        { etiqueta: 'Historias activas', valor: historias, definicion: 'Historias que se muestran (editor + automáticas por categoría con al menos ' + aj.minimoHistoria + ' PCV).', fuente: 'home-stories.json + ranking' },
+        { etiqueta: 'Productos con señal de demanda', valor: e.demanda.size, definicion: 'Productos con sesiones independientes (vistas de ficha o salidas al vendedor) en los últimos ' + aj.ventanaDias + ' días; excluye panel, servidor y duplicados.', fuente: 'analytics.json' },
+      ],
+      listas: [
+        { titulo: 'PCV por categoría raíz', filas: filas(e.porRaiz) },
+        { titulo: 'Por qué se excluyen (un producto puede sumar en varios motivos)', filas: motivos.map(([k, v]) => [ETQ[k] ?? k, v] as [string, number]) },
+      ],
+    };
+  }));
 
   bloques.push(seguro('catalogo', 'Catálogo', () => {
     const tienda = getCatalogProducts().length;

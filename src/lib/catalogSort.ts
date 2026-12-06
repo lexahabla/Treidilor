@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './paths';
+import { estadoComercial } from './comercial/seleccion';
 
 const SORT_FILE = path.join(DATA_DIR, 'catalog-sort.json');
 
@@ -16,6 +17,7 @@ export const ALLOWED_CATALOG_SORTS = [
   'comercio',
   'descuento',
   'default',
+  'ranking',
 ] as const;
 
 export type CatalogSortOption = (typeof ALLOWED_CATALOG_SORTS)[number];
@@ -39,6 +41,7 @@ export const DIVERSITY_EXEMPT_SORTS: string[] = [
   'categoria',
   'comercio',
   'default',
+  'ranking',
 ];
 
 export function getGlobalCatalogSort(): CatalogSortOption {
@@ -56,7 +59,7 @@ export function getGlobalCatalogSort(): CatalogSortOption {
   } catch {
     // Fallback silencioso
   }
-  return 'score';
+  return 'ranking';
 }
 
 export function setGlobalCatalogSort(sort: string): void {
@@ -67,7 +70,7 @@ export function setGlobalCatalogSort(sort: string): void {
     const trimmed = sort.trim().toLowerCase();
     const cleanSort = ALLOWED_CATALOG_SORTS.includes(trimmed as CatalogSortOption)
       ? trimmed
-      : 'score';
+      : 'ranking';
     fs.writeFileSync(
       SORT_FILE,
       JSON.stringify({ sort: cleanSort, updatedAt: new Date().toISOString() }, null, 2),
@@ -154,6 +157,14 @@ export function sortCatalogProducts<T = any>(products: T[], sortKey: string): T[
       return list.sort(
         (a: any, b: any) => isPub(b) - isPub(a) || scoreOfProduct(b) - scoreOfProduct(a)
       );
+    }
+
+    case 'ranking': {
+      // Criterio comercial único + demanda real: los elegibles primero, en el orden estable del ranking; después el resto por puntuación.
+      let pos = new Map<string, number>();
+      try { pos = estadoComercial().posicion; } catch { /* sin ranking: orden por puntuación */ }
+      const posOf = (p: any) => pos.get(String(p.id)) ?? Number.MAX_SAFE_INTEGER;
+      return list.sort((a: any, b: any) => posOf(a) - posOf(b) || scoreOfProduct(b) - scoreOfProduct(a) || (String(a.id) < String(b.id) ? -1 : 1));
     }
 
     case 'score':

@@ -1,3 +1,4 @@
+process.env.TREIDILOR_CRITERIO_COMERCIAL = 'prueba-sin-criterio'; // catálogos de juguete: el criterio comercial único tiene sus propias pruebas
 // Portada editable · etapa 5: motor de la modalidad Automática (puro, determinista, sin escribir), su integración opt-in en el resolvedor,
 // la API de previsualización con datos reales y el rendimiento con 2.000 productos. Datos aislados, sin red.
 import test from 'node:test';

@@ -166,9 +166,11 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
           if (stock === undefined) delete p.inStock; else p.inStock = stock;
           p.availability = veredicto.disponibilidad;
           out.actualizadas += 1;
-          if (!veredicto.ficha) delete p.lastPriceSync; // la fecha de una comprobación anterior no vale para otro precio
+          if (!veredicto.ficha) delete p.lastPriceSync; // la fecha de una comprobación anterior no vale para otro precio (se fija la de ahora justo debajo)
         }
         if (veredicto.ficha) anotarComprobacion(p, { url: veredicto.ficha, precio: veredicto.precio, en: ahora.toISOString() });
+        // Lectura real del anuncio, de su variante y de su afiliación (API oficial del programa): es la verificación del precio publicado.
+        if (!veredicto.ficha) p.lastPriceSync = ahora.toISOString();
         p.capturedAt = ahora.toISOString(); v.precio = veredicto.precio; cambiado = true;
         if (p.retirado) { delete p.retirado; v.retirado = null; out.repuestas += 1; anota('repuesta en el escaparate'); }
       }

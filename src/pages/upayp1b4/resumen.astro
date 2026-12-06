@@ -10,6 +10,7 @@ import AdminSectionHeader from '../../components/admin/AdminSectionHeader.astro'
 import AdminUserMenu from '../../components/AdminUserMenu.astro';
 import { getSessionUser } from '../../lib/adminAuth';
 import { construirResumen } from '../../lib/admin/resumenEjecutivo';
+import { leerAjustes } from '../../lib/comercial/ajustes';
 
 const sessionUser = getSessionUser(Astro.request);
 if (!sessionUser) return Astro.redirect('/upayp1b4');
@@ -17,6 +18,7 @@ if (sessionUser.role !== 'admin') return Astro.redirect('/upayp1b4/perfil');
 Astro.response.headers.set('Cache-Control', 'no-store');
 Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 const resumen = construirResumen();
+const ajustes = leerAjustes();
 const fecha = (iso?: string | null) => { const t = Date.parse(String(iso ?? '')); return Number.isFinite(t) ? new Date(t).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; };
 const ETIQUETA: Record<string, string> = { ok: '', sin_datos: 'Sin datos', no_disponible: 'No disponible' };
 ---
@@ -61,8 +63,43 @@ const ETIQUETA: Record<string, string> = { ok: '', sin_datos: 'Sin datos', no_di
         </section>
       ))}
     </div>
+
+    <section class="rs-card" id="ajustes-comerciales" aria-labelledby="rs-aj-t" style="margin-top:1rem">
+      <div class="rs-cab"><h2 id="rs-aj-t" class="rs-h">Ajustes de portada, historias y ranking</h2></div>
+      <p class="rs-fuente">La portada y el catálogo se alimentan solos del criterio comercial único. Aquí se ajusta cuánto se muestra; el orden y la visibilidad de los bloques se editan en el editor de portada.</p>
+      <form id="form-ajustes-comerciales" class="rs-form" data-ajustes={JSON.stringify(ajustes)}>
+        <label>Productos objetivo en portada <input type="number" name="objetivoPortada" min="6" max="60" value={ajustes.objetivoPortada} /></label>
+        <label><input type="checkbox" name="completarPortada" checked={ajustes.completarPortada} /> Completar la portada con el ranking (solo productos válidos)</label>
+        <label><input type="checkbox" name="historiasAuto" checked={ajustes.historiasAuto} /> Historias automáticas por categoría</label>
+        <label>Mínimo de PCV para una historia <input type="number" name="minimoHistoria" min="1" max="12" value={ajustes.minimoHistoria} /></label>
+        <label>Máximo de historias <input type="number" name="maxHistorias" min="0" max="12" value={ajustes.maxHistorias} /></label>
+        <label>Ventana de demanda (días) <input type="number" name="ventanaDias" min="7" max="90" value={ajustes.ventanaDias} /></label>
+        <label>Máx. seguidos del mismo vendedor <input type="number" name="maxSeguidosComercio" min="1" max="6" value={ajustes.maxSeguidosComercio} /></label>
+        <button type="submit" class="rs-enlace">Guardar ajustes</button>
+        <span id="rs-aj-msg" role="status" class="rs-fuente"></span>
+      </form>
+      <p class="rs-fuente"><a class="rs-enlace" href="/upayp1b4/portada">Abrir el editor de portada y historias →</a></p>
+    </section>
   </div>
 </Layout>
+<script>
+  const form = document.getElementById('form-ajustes-comerciales') as HTMLFormElement | null;
+  form?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const msg = document.getElementById('rs-aj-msg')!;
+    const fd = new FormData(form);
+    const body = {
+      objetivoPortada: Number(fd.get('objetivoPortada')), completarPortada: fd.get('completarPortada') === 'on', historiasAuto: fd.get('historiasAuto') === 'on',
+      minimoHistoria: Number(fd.get('minimoHistoria')), maxHistorias: Number(fd.get('maxHistorias')), ventanaDias: Number(fd.get('ventanaDias')), maxSeguidosComercio: Number(fd.get('maxSeguidosComercio')),
+    };
+    msg.textContent = 'Guardando…';
+    try {
+      const r = await fetch('/api/admin/comercial', { method: 'POST', headers: { 'content-type': 'application/json', 'x-comercial': '1' }, body: JSON.stringify(body) });
+      const j = await r.json();
+      msg.textContent = j.success ? 'Guardado. La web pública lo aplica en unos minutos.' : (j.mensaje ?? 'No se pudo guardar.');
+    } catch { msg.textContent = 'No se pudo guardar.'; }
+  });
+</script>
 <style is:global>
   .rs-wrap { max-width: 1280px; margin: 0 auto; padding: 1rem; }
   .rs-hora { color: #9ca3af; font-size: .82rem; margin: 1rem 0; }

@@ -36,6 +36,7 @@ export type AutoReason =
   | 'comercio_sin_productos'
   | 'sin_productos_con_precio'
   | 'sin_bajadas_verificadas'
+  | 'sin_productos_elegibles'
   | 'recientes_sin_fecha_fiable'
   | 'categoria_no_existe'
   | 'subcategoria_no_valida'
@@ -47,6 +48,8 @@ export interface AutoStats {
   afterCategory: number;
   afterMerchant: number;
   afterPrice: number;
+  /** Tras el criterio comercial único (precio verificado ≤14 d, imagen, enlace afiliado, stock…). */
+  afterEligible?: number;
   /** Sólo con «recientes»: candidatos con y sin fecha de alta fiable. */
   withDate?: number;
   withoutDate?: number;
@@ -140,6 +143,13 @@ export function runAutomatic(rules: AutomaticRules, src: ReferenceSources): Auto
     return { status: 'vacio', ids: [], reason: 'sin_productos_con_precio', message: 'Ninguno de los productos que cumplen las reglas tiene un precio utilizable.', stats };
   }
 
+  // 4 ter. CRITERIO COMERCIAL ÚNICO: sólo productos elegibles (el mismo que usan portada, historias y catálogo).
+  list = list.filter((p) => p.elegible !== false);
+  stats.afterEligible = list.length;
+  if (!list.length) {
+    return { status: 'vacio', ids: [], reason: 'sin_productos_elegibles', message: 'Ninguno de los productos de estas reglas cumple ahora el criterio comercial (precio verificado en los últimos 14 días, imagen, enlace de afiliado y disponibilidad): el bloque no se muestra.', stats };
+  }
+
   // 4 bis. Sólo con bajada de precio VERIFICADA (misma prueba que la insignia «-N %»; nunca el «precio de lista» del comercio).
   if (rules.onlyVerifiedDiscount || rules.order === 'descuento_desc') list = list.filter((p) => (p.discountPct ?? 0) > 0);
   if (!list.length) {
@@ -148,7 +158,10 @@ export function runAutomatic(rules: AutomaticRules, src: ReferenceSources): Auto
 
   // 5. Orden.
   const price = (p: ProductInfo) => p.price as number;
-  if (rules.order === 'descuento_desc') {
+  if (rules.order === 'ranking') {
+    const pos = (id: string) => src.ranking?.get(id) ?? Number.MAX_SAFE_INTEGER;
+    list.sort((a, b) => pos(a.id) - pos(b.id) || cmpId(a.id, b.id));
+  } else if (rules.order === 'descuento_desc') {
     list.sort((a, b) => ((b.discountPct ?? 0) - (a.discountPct ?? 0)) || (a.price === b.price ? cmpId(a.id, b.id) : (a.price ?? Infinity) - (b.price ?? Infinity)));
   } else if (rules.order === 'precio_asc' || rules.order === 'precio_desc') {
     const dir = rules.order === 'precio_asc' ? 1 : -1;
@@ -179,5 +192,8 @@ export function runAutomatic(rules: AutomaticRules, src: ReferenceSources): Auto
 
   // 6. Límite.
   const limit = Math.max(1, Math.min(Number.isFinite(rules.limit) ? Math.floor(rules.limit) : MAX_AUTO_ITEMS, MAX_AUTO_ITEMS));
-  return { status: 'ok', ids: list.slice(0, limit).map((p) => p.id), stats };
+  // Modo mixto: los fijados a mano (si siguen siendo elegibles y existen) van primero; el resto completa hasta el límite.
+  const pinned = (rules.pinnedIds ?? []).filter((id, i, a) => a.indexOf(id) === i && src.products.has(id) && !src.retiredIds.has(id) && src.products.get(id)!.elegible !== false);
+  const rest = list.map((p) => p.id).filter((id) => !pinned.includes(id));
+  return { status: 'ok', ids: [...pinned, ...rest].slice(0, limit), stats };
 }

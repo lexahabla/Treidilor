@@ -1,3 +1,4 @@
+process.env.TREIDILOR_CRITERIO_COMERCIAL = 'prueba-sin-criterio'; // catálogos de juguete: el criterio comercial único tiene sus propias pruebas
 // Rediseño de la portada (maquetas v4): ampliación COMPATIBLE del modelo de bloques (variantes editoriales, enlace «Ver todo», subtítulo, lista numerada,
 // bajadas verificadas), plan público con datos reales, panel de categorías y página «Todas las categorías».
 import test from 'node:test';

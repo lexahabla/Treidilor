@@ -128,7 +128,7 @@ const userSortQuery = listingParams.sort;
 const cookieSessionSort = Astro.cookies.get('tradylor_session_sort')?.value;
 const rawActiveSort = userSortQuery || cookieSessionSort || globalDefaultSort;
 const normalizedActiveSort = rawActiveSort === 'precio-desc' ? 'precio_desc' : (rawActiveSort === 'precio-asc' ? 'precio_asc' : rawActiveSort);
-const activeSort = normalizedActiveSort || 'score';
+const activeSort = normalizedActiveSort || 'ranking';
 
 const sortHref = (sortKey: string) => listingHref(listingParams, { sort: sortKey, base: catalogBase });
 
@@ -320,10 +320,11 @@ const formatCurrency = (amount: number) =>
           <span class="catalog-sort-label-short">Ordenar:</span>
         </label>
         <select id="catalogSortSelect" class="catalog-sort-select" aria-label="Ordenar catálogo" data-catalog-sort-select>
+          <option value="ranking" selected={activeSort === 'ranking'}>Recomendados (precio verificado y demanda real)</option>
           <option value="precio_desc" selected={activeSort === 'precio_desc'}>Precio de mayor a menor</option>
           <option value="precio_asc" selected={activeSort === 'precio_asc'}>Precio de menor a mayor</option>
           <option value="valoracion" selected={activeSort === 'valoracion'}>Mejor valorados</option>
-          <option value="ventas" selected={activeSort === 'ventas'}>Más vendidos</option>
+          <option value="ventas" selected={activeSort === 'ventas'}>Más opiniones (dato del vendedor)</option>
           <option value="score" selected={activeSort === 'score'}>Más destacados</option>
           <optgroup label="Perfil de comprador" data-catalog-profile-options hidden></optgroup>
         </select>
