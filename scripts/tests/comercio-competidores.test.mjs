@@ -23,6 +23,8 @@ const pagina = (nombre, precio, extra = {}) => `<script type="application/ld+jso
 test('identidad: mismo GTIN o marca y modelo exactos; versiones y accesorios fuera', () => {
   assert.equal(C.mismoProducto(P, 'Mibro GS Explorer S Smartwatch con GPS', null), 'modelo');
   assert.equal(C.mismoProducto(P, 'lo que sea', '06976367680756'), 'gtin');
+  assert.equal(C.mismoProducto(P, 'Smartwatch Mibro GS Explorer S, GPS, Aut. 20 días, doble correa, Negro', null), 'modelo', 'el reloj que incluye correas');
+  for (const accesorio of ['Mibro GS Explorer S correa de silicona', 'Protector pantalla Mibro GS Explorer S', 'Cargador compatible Mibro GS Explorer S']) assert.equal(C.mismoProducto(P, accesorio, null), null, accesorio);
   for (const [nombre, gtin] of [['Mibro GS Explorer S-Ti Standard', null], ['Mibro GS Explorer Smartwatch', null], ['Mibro GS Explorer S Pro', null], ['Correa para Mibro GS Explorer S', null], ['Amazfit GS Explorer S', null], ['Mibro GS Explorer S', '1234567890123']]) assert.equal(C.mismoProducto(P, nombre, gtin), null, nombre);
   assert.equal(C.mismoProducto({ ...P, titulo: 'Mibro Explorer - Black' }, 'Mibro Explorer Black', null), null, 'modelo de una palabra exige GTIN');
 });

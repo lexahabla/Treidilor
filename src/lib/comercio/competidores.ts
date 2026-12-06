@@ -39,11 +39,13 @@ export function mismoProducto(p: ProductoBuscado, nombre: string, gtin: string |
   const marca = normal(p.marca);
   const modelo = modeloDe(p.titulo, p.marca);
   // Un modelo de una sola palabra es demasiado genérico para identificarlo sin GTIN.
-  if (!marca || modelo.length < 2 || !n.includes(` ${marca} `) || (ACCESORIO.test(n) && !ACCESORIO.test(` ${normal(p.titulo)} `))) return null;
+  if (!marca || modelo.length < 2 || !n.includes(` ${marca} `)) return null;
   const secuencia = ` ${modelo.join(' ')} `;
   const i = n.indexOf(secuencia);
   if (i < 0) return null;
   const siguiente = n.slice(i + secuencia.length).split(' ')[0];
+  // Un accesorio se anuncia ANTES del modelo («Correa para …») o justo detrás («… correa»). «… doble correa» es el propio reloj.
+  if (!ACCESORIO.test(` ${normal(p.titulo)} `) && (ACCESORIO.test(n.slice(0, i + 1)) || ACCESORIO.test(siguiente) || / (para|compatible) $/.test(n.slice(0, n.indexOf(` ${marca} `) + 1)))) return null;
   return VERSION.has(siguiente) ? null : 'modelo';
 }
 
