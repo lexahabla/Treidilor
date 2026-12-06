@@ -73,7 +73,7 @@ test('productos obsoletos y duplicados: precios caducados, sin verificar y agota
 });
 
 test('precios: las fichas de AliExpress se dan de alta en la vigilancia en lotes y con plazo de gracia; Amazon y eBay se informan', async () => {
-  const ae = Array.from({ length: 30 }, (_, i) => producto(i + 1, { lastPriceSync: hace(30) }));
+  const ae = Array.from({ length: 30 }, (_, i) => producto(i + 1, { lastPriceSync: hace(30), ...(i % 2 ? { sourceId: String(1005000000000 + i + 1) } : {}) }));
   sembrar({ productos: [...ae, producto(100, { network: 'amazon', sourceId: 'B0ABCDEFGH', lastPriceSync: hace(30) }), producto(101, { network: 'ebay', sourceId: '123456789012', lastPriceSync: hace(30) })] });
   const e = await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' });
   const p = tarea(e, 'precios').datos;
@@ -205,4 +205,30 @@ test('el panel y la API leen el resultado: próxima ejecución, última y lo que
   assert.equal(v.proxima, '2026-12-07T05:00:00.000Z');
   assert.ok(v.paraUnaPersona.some((h) => h.tipo === 'enlace_sin_afiliacion'));
   assert.equal(v.recientes[0].clave, 'mant-20261206');
+});
+
+test('enlaces: el de Amazon se evalúa con la etiqueta que se le añade al salir; uno sin afiliación posible va a una persona', async () => {
+  sembrar({ productos: [producto(1, { network: 'amazon', sourceId: 'B0ABCDEFGH', affiliateUrl: 'https://www.amazon.es/dp/B0ABCDEFGH?language=es' }), producto(2, { network: 'temu', affiliateUrl: 'https://www.temu.com/x.html' })] });
+  const e = await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' });
+  const sin = hallazgos(e, 'enlace_sin_afiliacion').map((h) => h.objeto);
+  assert.ok(sin.includes('p-2'), 'Temu no tiene afiliación');
+  assert.ok(!sin.includes('p-1'), 'Amazon siempre sale con la etiqueta de afiliado que se le añade');
+});
+
+test('categorías: la raíz de electrónica de producción (id anterior) y las subcategorías «raíz--sub» cuentan en su raíz aprobada', async () => {
+  const C = await lib('categoriasComerciales.ts');
+  assert.equal(C.resolverRaizComercial('electronica-y-tecnologia'), 'electronica-tecnologia');
+  assert.equal(C.resolverRaizComercial('electronica-y-tecnologia--audio-y-sonido'), 'electronica-tecnologia');
+  assert.equal(C.resolverRaizComercial('hogar-cocina--iluminacion'), 'hogar-cocina');
+  assert.equal(C.resolverRaizComercial('informatica'), 'electronica-tecnologia', 'las antiguas siguen igual');
+  assert.equal(C.resolverRaizComercial('categoria-inventada'), null);
+  assert.equal(C.resolverRaizAprobada('electronica-y-tecnologia'), null, 'la navegación de cabecera conserva su resolutor');
+  const sub = (id, padre) => ({ id, name: id, slug: id, icon: '·', keywords: [], parentId: padre });
+  const categorias = [...RAICES_APROBADAS.filter((r) => r !== 'electronica-tecnologia').map(raiz), { ...raiz('hogar-cocina'), id: 'electronica-y-tecnologia', slug: 'electronica-y-tecnologia', name: 'Electrónica y tecnología' }, sub('electronica-y-tecnologia--audio-y-sonido', 'electronica-y-tecnologia')];
+  sembrar({ productos: [1, 2, 3].map((n) => producto(n, { category_id: 'electronica-y-tecnologia', subcategory_id: 'electronica-y-tecnologia--audio-y-sonido' })), categorias });
+  assert.equal(C.conteosPorRaiz().get('electronica-tecnologia'), 3);
+  assert.equal(C.slugRealDeRaiz('electronica-tecnologia', categorias), 'electronica-y-tecnologia');
+  assert.equal(C.slugRealDeRaiz('hogar-cocina', categorias), 'hogar-cocina');
+  const cobertura = tarea(await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' }), 'cobertura');
+  assert.equal(cobertura.datos.porRaiz['electronica-tecnologia'], 3);
 });

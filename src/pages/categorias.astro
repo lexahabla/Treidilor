@@ -30,6 +30,8 @@ import {
   iconoRaizAprobada,
   esCategoriaHistorica,
   resolverRaizAprobada,
+  resolverRaizComercial,
+  slugRealDeRaiz,
   categoríasHistóricasDeRaiz,
   raícesConProductos,
   categoriasDeProducto,
@@ -49,7 +51,7 @@ const conteosRaiz = new Map<string, number>();
 for (const r of RAICES_APROBADAS) conteosRaiz.set(r, 0);
 for (const p of productos) {
   const cats = categoriasDeProducto(p);
-  const raices = new Set(cats.map((c) => resolverRaizAprobada(c)).filter(Boolean));
+  const raices = new Set(cats.map((c) => resolverRaizComercial(c)).filter(Boolean));
   for (const raiz of raices) conteosRaiz.set(raiz, (conteosRaiz.get(raiz) ?? 0) + 1);
 }
 
@@ -58,7 +60,7 @@ const subcategoríasPorRaiz = new Map<string, Array<{ id: string; name: string; 
 for (const raiz of RAICES_APROBADAS) {
   const subs: Array<{ id: string; name: string; slug: string; conteo: number }> = [];
   for (const c of categories) {
-    if (c.parentId && resolverRaizAprobada(c.id) === raiz) {
+    if (c.parentId && resolverRaizComercial(c.id) === raiz) {
       const n = productos.filter((p) => categoriasDeProducto(p).includes(c.id)).length;
       if (n > 0) subs.push({ id: c.id, name: c.name, slug: c.slug, conteo: n });
     }
@@ -107,11 +109,11 @@ const description = 'Explora todas las categorías y subcategorías de Treidilor
           const subs = subcategoríasPorRaiz.get(raiz.id) ?? [];
           return (
             <section class="cats-group" aria-labelledby={`cat-${raiz.id}`}>
-              <a class="cats-media" href={`/?category=${encodeURIComponent(raiz.id)}#catalogo`} tabindex="-1" aria-hidden="true">
+              <a class="cats-media" href={`/?category=${encodeURIComponent(slugRealDeRaiz(raiz.id, categories))}#catalogo`} tabindex="-1" aria-hidden="true">
                 <span class="cats-icon">{iconoRaizAprobada(raiz.id)}</span>
               </a>
               <h2 class="cats-name" id={`cat-${raiz.id}`}>
-                <a href={`/?category=${encodeURIComponent(raiz.id)}#catalogo`}>{raiz.nombre}<span aria-hidden="true"> ›</span></a>
+                <a href={`/?category=${encodeURIComponent(slugRealDeRaiz(raiz.id, categories))}#catalogo`}>{raiz.nombre}<span aria-hidden="true"> ›</span></a>
               </h2>
               <p class="cats-count">{raiz.conteo} producto{raiz.conteo !== 1 ? 's' : ''}</p>
               {subs.length > 0 && (

@@ -73,6 +73,30 @@ export function resolverRaizAprobada(categoriaSlugOId: string): string | null {
   return LEGADO_A_RAIZ.get(categoriaSlugOId) ?? null;
 }
 
+/**
+ * Categorías de producción que NO son una raíz aprobada ni una antigua, pero cuelgan de una (la raíz de electrónica se creó antes con
+ * el id `electronica-y-tecnologia`; la aprobada es `electronica-tecnologia`). Sólo se usa para CONTAR y mostrar raíces: ningún dato cambia.
+ */
+const ALIAS_DE_RAIZ: Map<string, string> = new Map([['electronica-y-tecnologia', 'electronica-tecnologia']]);
+
+/**
+ * Como `resolverRaizAprobada`, pero además reconoce el alias anterior y las subcategorías con id «<raíz>--<subcategoría>»
+ * (las que crea la taxonomía dinámica). No sustituye a la anterior: la navegación de cabecera sigue usando esa.
+ */
+export function resolverRaizComercial(categoriaSlugOId: string): string | null {
+  const id = String(categoriaSlugOId ?? '');
+  const padre = id.split('--')[0];
+  return resolverRaizAprobada(id) ?? resolverRaizAprobada(padre) ?? ALIAS_DE_RAIZ.get(padre) ?? null;
+}
+
+/** Slug de la categoría real que representa una raíz aprobada en categories.json (la propia raíz o su alias anterior). */
+export function slugRealDeRaiz(raiz: string, categorias: Array<{ id: string; slug: string; parentId: string | null }> = getCategories()): string {
+  const propia = categorias.find((c) => !c.parentId && c.id === raiz);
+  if (propia) return propia.slug;
+  const alias = categorias.find((c) => !c.parentId && resolverRaizComercial(c.id) === raiz);
+  return alias?.slug ?? raiz;
+}
+
 /** Nombre de visualización de una raíz aprobada. */
 export function nombreRaizAprobada(id: string): string {
   const nodo = TAXONOMIA.find((n) => n.id === id && n.nivel === 1);
@@ -117,7 +141,7 @@ export function conteosPorRaiz(): Map<string, number> {
   for (const raiz of RAICES_APROBADAS) conteos.set(raiz, 0);
   for (const p of productos) {
     const cats = categoriasDeProducto(p);
-    const raices = new Set(cats.map((c) => resolverRaizAprobada(c)).filter(Boolean));
+    const raices = new Set(cats.map((c) => resolverRaizComercial(c)).filter(Boolean));
     for (const raiz of raices) conteos.set(raiz, (conteos.get(raiz) ?? 0) + 1);
   }
   return conteos;

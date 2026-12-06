@@ -25,7 +25,7 @@ import { hayTrabajoVivo, iniciarTrabajo } from '../abastecimiento/actividad';
 import { cargarPolitica } from '../abastecimiento/politica';
 import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
 import { consumoApiDelDia, leerEstado } from '../abastecimiento/estado';
-import { categoriasVisibles, resolverRaizAprobada } from '../categoriasComerciales';
+import { categoriasDeProducto, categoriasVisibles, resolverRaizComercial } from '../categoriasComerciales';
 import { getCatalogProducts } from '../catalog';
 import { getCategories } from '../categories';
 import { readHomeLayout } from '../homeLayout/store';
@@ -36,7 +36,7 @@ import { blockingErrors, checkStories, type Story } from '../homeLayout/stories'
 import { readStories, writeStories } from '../homeLayout/storiesStore';
 import { dataFile } from '../paths';
 import { readProductsFromFile } from '../productStore';
-import { hasAffiliateTracking } from '../purchaseUrl';
+import { buildPurchaseUrl, hasAffiliateTracking } from '../purchaseUrl';
 import { clasificarProducto } from '../taxonomia/clasificar';
 import { RAICES_APROBADAS } from '../taxonomia/arbol';
 import { leerInvestigacion } from './investigacion';
@@ -78,6 +78,10 @@ function guardar(e: EjecucionMantenimiento): void {
   escribirJson(ARCHIVO_MANTENIMIENTO, { actualizadoEn: new Date().toISOString(), ejecuciones: [...otras, e].slice(-MAX_EJECUCIONES) });
 }
 
+/** Raíz aprobada de una ficha, con el mismo criterio que la navegación pública (categoría, subcategoría y nombre). */
+const raicesDe = (p: Any): string[] => [...new Set(categoriasDeProducto(p).map((c) => resolverRaizComercial(c)).filter((x): x is string => Boolean(x)))];
+/** Enlace tal y como sale hacia la tienda (añade la etiqueta de Amazon y la campaña de eBay si están configuradas). */
+const enlaceDeSalida = (p: Any): string => { try { return buildPurchaseUrl(p as never); } catch { return String(p.affiliateUrl ?? ''); } };
 const tarea = (id: string, nombre: string): Tarea => ({ id, nombre, estado: 'ok', resumen: '', datos: {}, hallazgos: [] });
 const hallar = (t: Tarea, h: Hallazgo) => { if (t.hallazgos.length < MAX_HALLAZGOS) t.hallazgos.push(h); };
 const fechaDe = (p: Any): number => {
@@ -97,15 +101,15 @@ function saludCatalogo(ahora: Date, diasCaducado: number): Tarea {
     if (String(p.description ?? '').trim().length < 40) c.descripcionCorta++;
     if (!p.specs || !Object.keys(p.specs).length) c.sinEspecificaciones++;
     if (!p.subcategory_id) c.sinSubcategoria++;
-    if (!hasAffiliateTracking(String(p.affiliateUrl ?? ''))) { c.enlaceSinAfiliacion++; hallar(t, { tipo: 'enlace_sin_afiliacion', clase: 'humano', objeto: p.id, detalle: 'El enlace de salida no lleva un seguimiento de afiliado reconocible.' }); }
-    if (p.link_status && p.link_status !== 'active') { c.enlaceNoActivo++; hallar(t, { tipo: 'enlace_no_activo', clase: 'humano', objeto: p.id, detalle: `Estado del enlace: ${p.link_status}.` }); }
+    if (!hasAffiliateTracking(enlaceDeSalida(p))) { c.enlaceSinAfiliacion++; hallar(t, { tipo: 'enlace_sin_afiliacion', clase: 'humano', objeto: p.id, detalle: `El enlace con el que se sale hacia la tienda (${p.network ?? 'sin red'}) no lleva un seguimiento de afiliado reconocible.` }); }
+    if (p.link_status && p.link_status !== 'active') { c.enlaceNoActivo++; hallar(t, { tipo: 'enlace_no_activo', clase: 'detectado', objeto: p.id, detalle: `Estado del enlace en la ficha: ${p.link_status}.` }); }
     const f = fechaDe(p);
     if (!Number.isFinite(f)) c.precioNuncaVerificado++; else if (ahora.getTime() - f > diasCaducado * DIA_MS) c.precioCaducado++;
     if (p.inStock === undefined) c.existenciasDesconocidas++; else if (p.inStock === false) { c.agotados++; hallar(t, { tipo: 'agotado', clase: 'detectado', objeto: p.id, detalle: 'La ficha figura sin existencias.' }); }
     try {
-      const raiz = resolverRaizAprobada(String(p.category_id ?? ''));
+      const raices = raicesDe(p);
       const r = clasificarProducto({ titulo: String(p.title ?? '') });
-      if (raiz && r.confianza === 'segura' && r.categoriaId && r.categoriaId !== raiz) { c.clasificacionDudosa++; hallar(t, { tipo: 'clasificacion_dudosa', clase: 'humano', objeto: p.id, detalle: `Está en «${raiz}» y el clasificador propone «${r.categoriaId}».` }); }
+      if (raices.length && r.confianza === 'segura' && r.categoriaId && !raices.includes(r.categoriaId)) { c.clasificacionDudosa++; hallar(t, { tipo: 'clasificacion_dudosa', clase: 'humano', objeto: p.id, detalle: `Está en «${raices.join(', ')}» y el clasificador propone «${r.categoriaId}».` }); }
     } catch { /* un título ilegible no detiene la revisión */ }
   }
   const dup = analizarDuplicados(P as never);
@@ -128,8 +132,7 @@ function cobertura(): Tarea {
   const porRaiz: Record<string, number> = Object.fromEntries(RAICES_APROBADAS.map((r) => [r, 0]));
   const porSub = new Map<string, number>();
   for (const p of P) {
-    const raiz = resolverRaizAprobada(String(p.category_id ?? ''));
-    if (raiz) porRaiz[raiz] += 1;
+    for (const raiz of raicesDe(p)) porRaiz[raiz] += 1;
     if (p.subcategory_id) porSub.set(String(p.subcategory_id), (porSub.get(String(p.subcategory_id)) ?? 0) + 1);
   }
   const subs = categorias.filter((c) => c.parentId);
@@ -162,7 +165,7 @@ function auditarPortada(ahora: Date, corregir: boolean, publicar: boolean): Tare
     if (!p) motivos.push('ya no existe'); else {
       if (p.retirado) motivos.push('retirado del escaparate');
       if (p.inStock === false) motivos.push('sin existencias');
-      if (!hasAffiliateTracking(String(p.affiliateUrl ?? ''))) motivos.push('enlace sin afiliación');
+      if (!hasAffiliateTracking(enlaceDeSalida(p))) motivos.push('enlace sin afiliación');
       if (!v?.verificadoEn || ahora.getTime() - Date.parse(v.verificadoEn) > 72 * 3_600_000) motivos.push('precio sin reverificar en 72 h');
     }
     if (motivos.length) { invalidos++; hallar(t, { tipo: 'portada_producto_no_elegible', clase: 'correccion_segura', objeto: id, detalle: motivos.join(', ') }); }
@@ -252,10 +255,11 @@ function preciosYDisponibilidad(ahora: Date, diasCaducado: number, corregir: boo
     const f = fechaDe(p); if (!Number.isFinite(f) || ahora.getTime() - f > diasCaducado * DIA_MS) r.caducadas++;
   }
   // AliExpress: la API oficial permite la reverificación diaria; se dan de alta en lotes pequeños (la reverificación ya existe).
-  const pendientes = P.filter((p) => p.network === 'aliexpress' && /^AE-\d+$/.test(String(p.sourceId ?? '')) && !vig[p.id]);
+  const idAliExpress = (p: Any): string | null => String(p.sourceId ?? '').match(/^(?:AE-)?(\d{10,20})$/)?.[1] ?? null;
+  const pendientes = P.filter((p) => p.network === 'aliexpress' && idAliExpress(p) && !vig[p.id]);
   let altas = 0;
   if (corregir) for (const p of pendientes.slice(0, ALTAS_DIARIAS_VIGILANCIA)) {
-    vigilar({ productId: p.id, red: 'aliexpress', sourceId: String(p.sourceId).slice(3), verificadoEn: null, inscritoEn: ahora.toISOString(), precio: typeof p.price === 'number' ? p.price : null } as never);
+    vigilar({ productId: p.id, red: 'aliexpress', sourceId: idAliExpress(p)!, verificadoEn: null, inscritoEn: ahora.toISOString(), precio: typeof p.price === 'number' ? p.price : null } as never);
     altas++;
   }
   if (altas) hallar(t, { tipo: 'alta_en_vigilancia', clase: 'correccion_segura', detalle: `${altas} ficha(s) de AliExpress incorporadas a la reverificación diaria (quedan ${Math.max(0, pendientes.length - altas)}).`, corregido: true });
