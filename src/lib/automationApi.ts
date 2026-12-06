@@ -25,12 +25,13 @@ import { resolveClientIp } from './clientIp';
 
 /** `catalog:write` (Director IA, operaciones de catálogo aprobadas por el propietario) es EXCLUSIVO: un cliente que escribe no puede además leer ni al revés.
  *  `research:search` (investigación web de los agentes con el buscador del servidor; tope de créditos, sin pago) también es EXCLUSIVO: credencial propia, no lee ni escribe catálogo. */
-export const AUTOMATION_SCOPES = ['catalog:read', 'analytics:read', 'catalog:write', 'research:search'] as const;
-export const EXCLUSIVE_SCOPES: readonly string[] = ['catalog:write', 'research:search'];
+/** `comercio:read` (Director IA, resultado del motor comercial: ciclos, decisiones, motivos y publicaciones) es EXCLUSIVO y SOLO de lectura: no lee catálogo ni analítica y no puede invocar el motor. Su interruptor es `AUTOMATION_COMERCIO_ENABLED` (apagado por defecto). */
+export const AUTOMATION_SCOPES = ['catalog:read', 'analytics:read', 'catalog:write', 'research:search', 'comercio:read'] as const;
+export const EXCLUSIVE_SCOPES: readonly string[] = ['catalog:write', 'research:search', 'comercio:read'];
 export type AutomationScope = (typeof AUTOMATION_SCOPES)[number];
 
-export type AutomationFeature = 'readV2' | 'write' | 'research';
-const FEATURE_ENV: Record<AutomationFeature, string> = { readV2: 'AUTOMATION_READ_V2_ENABLED', write: 'AUTOMATION_WRITE_ENABLED', research: 'AUTOMATION_RESEARCH_ENABLED' };
+export type AutomationFeature = 'readV2' | 'write' | 'research' | 'comercio';
+const FEATURE_ENV: Record<AutomationFeature, string> = { readV2: 'AUTOMATION_READ_V2_ENABLED', write: 'AUTOMATION_WRITE_ENABLED', research: 'AUTOMATION_RESEARCH_ENABLED', comercio: 'AUTOMATION_COMERCIO_ENABLED' };
 /** Interruptores INDEPENDIENTES (solo el valor exacto «true»; apagados por defecto y siempre subordinados a `AUTOMATION_API_ENABLED`). */
 export function featureEnabled(feature: AutomationFeature): boolean {
   return automationEnabled() && process.env[FEATURE_ENV[feature]] === 'true';
