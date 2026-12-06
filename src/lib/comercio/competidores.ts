@@ -18,12 +18,18 @@ import { AGENTE } from './fichaComercio';
 import type { Fuente } from './investigacion';
 
 export interface PrecioObservado { url: string; dominio: string; precio: number; nombre: string; identidad: 'gtin' | 'modelo'; consultadoEn: string }
+/** Registro de una comparación. `directa`: leído en los datos estructurados de la tienda; `extracto`: citado por el buscador. */
+export interface Comparacion { url: string; comercio: string; modelo: string; variante: string; precio: number; observadoEn: string | null; metodo: 'directa' | 'extracto' }
+/** Texto que sigue al primer separador del título («… - Black»): la variante tal como se anuncia; vacío si no la declara. */
+export const varianteDe = (titulo: string) => titulo.split(/\s[-–]\s/).slice(1).join(' - ').slice(0, 80);
 export interface ProductoBuscado { marca: string; titulo: string; gtin: string; precio: number }
 export interface ResultadoCompetencia { precios: PrecioObservado[]; revisadas: Array<{ dominio: string; resultado: string }> }
 
 const EXCLUIDOS = /(^|\.)(amazon\.[a-z.]+|aliexpress\.[a-z.]+|ebay\.[a-z.]+|wallapop\.com|milanuncios\.com|temu\.com|tavily\.com|youtube\.com|reddit\.com|facebook\.com|instagram\.com|tiktok\.com)$/;
 const ACCESORIO = /\b(correa|cargador|protector|funda|cable|repuesto|recambio|compatible|soporte|pulsera)\b/;
-const VERSION = new Set(['ti', 'pro', 'lite', 'max', 'plus', 'mini', 'ultra', 'se', 's', '2', '3', '4', 'neo', 'active', 'kids']);
+const VERSION = new Set(['ti', 'pro', 'lite', 'max', 'plus', 'mini', 'ultra', 'se', 's', '2', '3', '4', '5', '6', 'neo', 'active', 'kids', 'titanium', 'titan', 'titanio', 'premium', 'elite', 'sport', 'classic', 'solar', 'air', 'fe', 'xl', 'x', 'r', 'lte', 'cellular', 'nfc', 'v2', 'v3', 'gen']);
+/** Variantes que cambian el producto aunque el nombre las ponga lejos del modelo. */
+const VARIANTE_MAYOR = ['titanium', 'titanio', 'pro', 'ultra', 'lite'];
 const normal = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const sinCeros = (g: string) => g.replace(/^0+/, '');
 
@@ -46,6 +52,8 @@ export function mismoProducto(p: ProductoBuscado, nombre: string, gtin: string |
   const siguiente = n.slice(i + secuencia.length).split(' ')[0];
   // Un accesorio se anuncia ANTES del modelo («Correa para …») o justo detrás («… correa»). «… doble correa» es el propio reloj.
   if (!ACCESORIO.test(` ${normal(p.titulo)} `) && (ACCESORIO.test(n.slice(0, i + 1)) || ACCESORIO.test(siguiente) || / (para|compatible) $/.test(n.slice(0, n.indexOf(` ${marca} `) + 1)))) return null;
+  const propio = ` ${normal(p.titulo)} `;
+  if (VARIANTE_MAYOR.some((v) => n.includes(` ${v} `) && !propio.includes(` ${v} `))) return null;
   return VERSION.has(siguiente) ? null : 'modelo';
 }
 

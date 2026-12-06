@@ -27,7 +27,7 @@ import type { DetalleAliExpress } from '../networks/connectors/aliexpress';
 import { asinsDeInvestigacion, buscarAmazon, registroDeAsin } from './amazon';
 import { descubrirFuentes, leerFuentes, listaDeFuentes, observar } from './fuentes';
 import { actualizarPortada, leerEstadoPortada } from './portada';
-import { leerVigilados, reverificar, vigilar } from './reverificacion';
+import { leerVigilados, marcarPrecioComprobado, reverificar, vigilar } from './reverificacion';
 import { cargarPolitica, evaluarCandidato, interruptorComercialActivo, motivosPublicacion, titulosCasiIdenticos } from '../abastecimiento/politica';
 import type { Candidato, Politica } from '../abastecimiento/tipos';
 import { getAnalyticsEvents, getProductAnalytics } from '../analytics';
@@ -40,6 +40,7 @@ import { clasificarProducto } from '../taxonomia/clasificar';
 import { ANUNCIANTES, anunciantePorId, categoriaDeclarada, raizDeCategoria, type Anunciante } from './anunciantes';
 import { preciosDeCompetidores } from './competidores';
 import { leerFichaComercio, urlDelComercio, type FichaComercio } from './fichaComercio';
+import { estaEnEspanol } from './idioma';
 import { consultar, guardarInvestigacion, investigarMercado, leerInvestigacion, type OpcionesInvestigacion } from './investigacion';
 import { decidir, preciosObservados, puntuar, type Puntuacion } from './puntuacion';
 
@@ -189,14 +190,20 @@ export function motivosDeFicha(o: Oferta, f: FichaComercio): string[] {
   if (f.disponibilidad !== 'in_stock') m.push(f.disponibilidad === 'out_of_stock' ? 'sin_existencias' : 'existencias_no_declaradas');
   if (f.enviaA.length ? !f.enviaA.includes(o.a.mercado) : !o.a.envioDeclarado) m.push('envio_al_mercado_no_declarado');
   if (!f.nombre) m.push('ficha_sin_nombre');
+  if (!descripcionEnEspanol(o, f)) m.push('descripcion_no_esta_en_espanol');
   return m;
+}
+
+/** La descripción del feed o, si no está en español, la que publica la ficha. Sólo texto del comercio: nada se traduce ni se redacta. */
+export function descripcionEnEspanol(o: Oferta, f: FichaComercio): string | null {
+  return [o.descripcion, f.descripcion ?? ''].find((d) => d.length >= 80 && estaEnEspanol(d)) ?? null;
 }
 
 const fechaES = (iso: string) => new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' }).format(new Date(iso));
 
 /** Producto canónico verificado: es lo que entra en la puerta de publicación existente. Ningún texto lo redacta una IA. */
 export function productoVerificado(o: Oferta, f: FichaComercio): Record<string, unknown> {
-  const descripcion = `${o.descripcion} Descripción facilitada por ${o.a.nombre}. Precio y existencias comprobados en la tienda el ${fechaES(f.consultadoEn)}. ${o.a.envio}`;
+  const descripcion = `${descripcionEnEspanol(o, f) ?? o.descripcion} Descripción facilitada por ${o.a.nombre}. Precio y existencias comprobados en la tienda el ${fechaES(f.consultadoEn)}. ${o.a.envio}`;
   return {
     network: 'awin', externalId: o.id, affiliateUrl: o.afiliado, directUrl: f.url, title: o.titulo, description: descripcion, price: f.precio, currency: o.a.moneda,
     inStock: true, availability: 'in_stock', category: o.tipo || o.ruta, brand: o.marca, gtin: f.gtin ?? o.gtin, merchantName: o.a.nombre, merchantId: o.a.id,
@@ -229,21 +236,33 @@ export function fuenteDeCandidatos(productos: Array<Record<string, unknown>>, re
 
 /* ───────────────────────── Medición y aprendizaje ───────────────────────── */
 
+/** Ruta del panel o de su API: quien pasa por ellas es el propietario o una automatización, no demanda. */
+const RUTA_INTERNA = /upayp1b4|\/api\/(admin|v1\/admin|automation)/;
+const referenteExterno = (url: unknown) => {
+  try { const h = new URL(String(url ?? '')).hostname.toLowerCase(); return h.includes('.') && !/(^|\.)(treidilor\.com|tradylor\.com|easypanel\.host)$|^localhost$|^[\d.]+$/.test(h); } catch { return false; }
+};
+
 /**
- * Clics propios por raíz en los últimos 30 días. Sólo cuentan las salidas con sesión de navegador: las que llegan sin ella
- * pueden ser robots y no prueban demanda. Son clics: ninguna venta se atribuye sin confirmación de la red.
+ * Clics INDEPENDIENTES por raíz en los últimos 30 días. Sólo cuenta una salida cuya sesión vio antes una página llegando
+ * desde otro sitio y que (ni ella ni su visitante) pasó nunca por el panel. Sin esa prueba —sin sesión, tráfico directo,
+ * pruebas propias, automatizaciones— no es demanda: ni suma ni resta. Son clics: ninguna venta se atribuye sin la red.
  */
-export function rendimientoPorRaiz(ahora = new Date()): Record<string, { visitas: number; salidas: number }> {
+export function rendimientoPorRaiz(ahora = new Date(), medidos: unknown[] = getAnalyticsEvents()): Record<string, { visitas: number; salidas: number }> {
   const porId = new Map(readProductsFromFile().map((p) => [p.id, String((p as { category_id?: string }).category_id ?? '')]));
+  const eventos = medidos as Array<{ type: string; productId?: string; path?: string; createdAt: string; sessionId?: string; visitorId?: string; referrer?: string }>;
+  const internos = new Set<string>();
+  for (const e of eventos) if (RUTA_INTERNA.test(e.path ?? '')) for (const k of [e.sessionId, e.visitorId]) if (k) internos.add(k);
+  const interno = (e: (typeof eventos)[number]) => Boolean((e.sessionId && internos.has(e.sessionId)) || (e.visitorId && internos.has(e.visitorId)));
+  const llegada = new Map<string, number>();
+  for (const e of eventos) if (e.type === 'page_view' && e.sessionId && referenteExterno(e.referrer)) llegada.set(e.sessionId, Math.min(llegada.get(e.sessionId) ?? Infinity, Date.parse(e.createdAt)));
   const out: Record<string, { visitas: number; salidas: number }> = {};
-  const sesiones = new Set<string>();
-  for (const e of getAnalyticsEvents()) {
+  const contadas = new Set<string>();
+  for (const e of eventos) {
     const raiz = e.productId ? porId.get(e.productId) : undefined;
-    if (!raiz || ahora.getTime() - Date.parse(e.createdAt) > 30 * 86_400_000) continue;
+    if (!raiz || interno(e) || ahora.getTime() - Date.parse(e.createdAt) > 30 * 86_400_000) continue;
     const r = (out[raiz] ??= { visitas: 0, salidas: 0 });
     if (e.type === 'page_view') r.visitas += 1;
-    const sesion = (e as { sessionId?: string }).sessionId;
-    if (e.type === 'outbound_click' && sesion && !sesiones.has(`${sesion}|${e.productId}`)) { sesiones.add(`${sesion}|${e.productId}`); r.salidas += 1; }
+    if (e.type === 'outbound_click' && e.sessionId && (llegada.get(e.sessionId) ?? Infinity) <= Date.parse(e.createdAt) && !contadas.has(`${e.sessionId}|${e.productId}`)) { contadas.add(`${e.sessionId}|${e.productId}`); r.salidas += 1; }
   }
   return out;
 }
@@ -584,6 +603,7 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
         items[res.clave] = { ...items[res.clave], estado: 'PUBLISHED', productId: res.productId, publicadoEn: ahora.toISOString(), actualizadoEn: ahora.toISOString() };
         const reg = items[res.clave];
         vigilar({ productId: res.productId, red: 'awin', sourceId: res.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, variante: reg.variante, verificadoEn: ahora.toISOString(), precio: reg.precio });
+        if (reg.ficha) marcarPrecioComprobado(res.productId, { url: reg.ficha.url, precio: reg.ficha.precio, en: reg.ficha.consultadoEn });
         ej.publicacion.productos.push(res.productId); ej.metricas.publicados += 1;
       }
       guardarProductos(items);

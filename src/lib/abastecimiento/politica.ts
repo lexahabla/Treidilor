@@ -38,6 +38,7 @@
  *     clasificación (`confianzaMinima`).
  * ==============================================================================
  */
+import { estaEnEspanol } from '../comercio/idioma';
 import { ebayCampaignId, hasAffiliateTracking, withEbayCampaign } from '../purchaseUrl';
 import { ARCHIVO_POLITICA, escribirJson, leerJson } from './almacen';
 import type { Candidato, ConfianzaClasificacion, ControlesCalidad, CriteriosPromocion, Escalon, Politica, PoliticaComercio, PoliticaDescubrimiento, PoliticaTaxonomia, ReglaPolitica, UmbralesParada } from './tipos';
@@ -459,6 +460,7 @@ export function motivosPublicacion(p: Politica, c: Pick<Candidato, 'precio' | 'm
   if (typeof c.precio !== 'number' || typeof v.precio !== 'number' || Math.abs(v.precio - c.precio) >= 0.005 || v.moneda !== c.moneda) m.push('precio_no_corresponde_a_la_variante');
   if (v.disponibilidad !== 'in_stock') m.push('disponibilidad_no_confirmada');
   if (String(v.descripcion ?? '').trim().length < DESCRIPCION_MINIMA) m.push('informacion_comercial_insuficiente');
+  else if (!estaEnEspanol(String(v.descripcion))) m.push('descripcion_no_esta_en_espanol');
   const t = Date.parse(v.verificadoEn ?? '');
   if (!String(v.fuente ?? '').trim() || !Number.isFinite(t) || t > ahora.getTime() + 3_600_000 || (ahora.getTime() - t) / 86_400_000 > DIAS_VERIFICACION) m.push('verificacion_caducada_o_sin_fuente');
   return m;

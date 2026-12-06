@@ -89,10 +89,18 @@ export function sellerRejection(raw: unknown, platformHints: string[] = []): Sel
   return null;
 }
 
+/** Redes de afiliación: no venden nada; el comercio es el anunciante. */
+export const REDES_AFILIACION = new Set(['awin', 'cj', 'admitad']);
+/** Nombres que NO pueden ser un vendedor. En una red de afiliación el campo `merchant` ES el anunciante, así que no se excluye. */
+export function pistasDePlataforma(product: Any): string[] {
+  const red = String(product.network ?? '');
+  return REDES_AFILIACION.has(red.toLowerCase()) ? [red] : [red, String(product.merchant ?? '')];
+}
+
 /** Vendedor de una FICHA con la jerarquía aprobada: offerSeller → Tienda → fulfillmentProvider. */
 export function resolveSeller(product: P): ResolvedSeller {
   const extra = (product.extra ?? {}) as Any;
-  const hints = [String(product.network ?? ''), String(product.merchant ?? '')];
+  const hints = pistasDePlataforma(product as Any);
   const rejected: ResolvedSeller['rejected'] = [];
   const tryName = (source: SellerSource, value: unknown, id?: unknown): ResolvedSeller | null => {
     const reason = sellerRejection(value, hints);
@@ -121,7 +129,7 @@ export function resolveSeller(product: P): ResolvedSeller {
 /** Vendedor de una oferta EXPLÍCITA (`extra.offers`): el nombre y el id guardados por el importador, validados. */
 function sellerOfOffer(offer: StoredOffer, product: P): ResolvedSeller {
   const rejected: ResolvedSeller['rejected'] = [];
-  const reason = sellerRejection(offer.sellerName, [offer.platform, String(product.network ?? ''), String(product.merchant ?? '')]);
+  const reason = sellerRejection(offer.sellerName, [offer.platform, ...pistasDePlataforma(product as Any)]);
   const id = offer.sellerId && typeof offer.sellerId === 'string' && offer.sellerId.trim() ? offer.sellerId.trim() : undefined;
   if (reason === null) return { name: String(offer.sellerName).trim(), id, source: 'oferta', known: true, rejected };
   if (reason !== 'vacio') rejected.push({ source: 'oferta', value: String(offer.sellerName), reason });

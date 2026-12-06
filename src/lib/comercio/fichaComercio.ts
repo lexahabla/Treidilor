@@ -27,6 +27,8 @@ export interface FichaComercio {
   opiniones: number | null;
   devolucionDias: number | null;
   consultadoEn: string;
+  /** Descripción que publica la propia ficha (sin marcado). */
+  descripcion?: string;
   /** true = la ficha tiene varias variantes y se ha identificado la del feed por su referencia. */
   varianteConfirmada?: boolean;
 }
@@ -97,6 +99,7 @@ export function interpretarFicha(html: string, url: string, ahora = new Date(), 
     opiniones: numero(p.aggregateRating?.reviewCount ?? p.aggregateRating?.ratingCount),
     devolucionDias: numero(o.hasMerchantReturnPolicy?.merchantReturnDays),
     consultadoEn: ahora.toISOString(),
+    descripcion: texto(String(p.description ?? '').replace(/<[^>]+>/g, ' '), 1500),
   };
 }
 

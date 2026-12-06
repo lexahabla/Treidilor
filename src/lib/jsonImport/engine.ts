@@ -22,7 +22,7 @@
 import { cleanTitleKey, canonicalProductUrl, extractSourceId } from '../curation';
 import { normalizeBrand, normalizeSourceId, offerKey as baseOfferKey } from '../offerIdentity';
 import { mergeReimport, readLockedFields } from '../reimportMerge';
-import { contradictionOfOffer, resolveSeller, sameSeller, sellerRejection, type ResolvedSeller } from '../comparableOffers';
+import { contradictionOfOffer, pistasDePlataforma, REDES_AFILIACION, resolveSeller, sameSeller, sellerRejection, type ResolvedSeller } from '../comparableOffers';
 import { isMerchantOrPlaceholderBrand, resolveBrand } from '../brandResolve';
 import { slugify, type Product } from '../productStore';
 import { normalizeCondition, normalizeRecord } from './normalize';
@@ -203,7 +203,7 @@ function sellerOfRecord(rec: CanonicalRecord): ResolvedSeller {
 /** Vendedor (validado) de una oferta EXISTENTE: la implícita usa la jerarquía offerSeller → Tienda → fulfillmentProvider. */
 function sellerOfExisting(p: P, offer: StoredOffer): ResolvedSeller {
   if (offer.implicit) return resolveSeller(p);
-  const reason = sellerRejection(offer.sellerName, [offer.platform, String(p.network ?? ''), String(p.merchant ?? '')]);
+  const reason = sellerRejection(offer.sellerName, [offer.platform, ...pistasDePlataforma(p as never)]);
   const id = offer.sellerId && String(offer.sellerId).trim() ? String(offer.sellerId).trim() : undefined;
   if (reason === null) return { name: String(offer.sellerName).trim(), id, source: 'oferta', known: true, rejected: [] };
   if (id) return { id, source: 'oferta', known: true, rejected: [] };
@@ -507,7 +507,8 @@ function buildProduct(rec: CanonicalRecord, id: string, batchId: string, nowIso:
     gallery: rec.product.images.length > 1 ? rec.product.images : undefined,
     // Sin categoría = vacía: es la convención del panel (preset “Sin Categoria”) y de keepUncategorized.
     category: rec.product.category as string,
-    merchant: platformLabel(o.platform),
+    // En una red de afiliación el comercio es el ANUNCIANTE; la red queda en `network`.
+    merchant: REDES_AFILIACION.has(o.platform) && sellerRejection(o.sellerName, [o.platform]) === null ? String(o.sellerName).trim() : platformLabel(o.platform),
     network: o.platform,
     currency: o.currency,
     inStock: o.availability === 'in_stock' ? true : o.availability === 'out_of_stock' ? false : undefined,

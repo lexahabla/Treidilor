@@ -79,6 +79,8 @@ const techSheet = (product.techSheet ?? '').trim();
 // Ficha técnica desplegable: 6 características principales según la categoría + el resto tras «Ver todas las características».
 const specsView = specs ? buildSpecsView(product as any) : null;
 const fulfillmentProvider = product.fulfillmentProvider ?? product.merchant;
+// La red de afiliación no es el comercio: se nombra aparte.
+const redAfiliacion = ({ awin: 'Awin', cj: 'CJ', admitad: 'Admitad' } as Record<string, string>)[String((product as { network?: string }).network ?? '').toLowerCase()] ?? '';
 // Clave normalizada del comerciante (para colorear el sello según la tienda).
 const merchantSlug = String(product.merchant ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 // Estado físico (Nuevo/Usado/Reacondicionado...): señal de confianza igual
@@ -439,6 +441,7 @@ const productSchema = {
         <div class="merchant-row">
           <span class="vendor-label">Comercio</span>
           <span class="vendor-name" data-merchant={merchantSlug}>{product.merchant}</span>
+          {redAfiliacion && <span class="vendor-label">Red de afiliación: {redAfiliacion}</span>}
           {fulfillmentProvider && fulfillmentProvider !== product.merchant && (
             <span class="vendor-label">Envía y factura {fulfillmentProvider}</span>
           )}

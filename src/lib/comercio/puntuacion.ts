@@ -10,7 +10,7 @@
  * ==============================================================================
  */
 import type { Anunciante } from './anunciantes';
-import { mismoProducto } from './competidores';
+import { mismoProducto, modeloDe, varianteDe, type Comparacion } from './competidores';
 import type { FichaComercio } from './fichaComercio';
 import type { Fuente, Investigacion } from './investigacion';
 
@@ -18,7 +18,7 @@ export const PESOS = { demanda: 35, tendencia: 20, competitividad: 15, rentabili
 export type Dimension = keyof typeof PESOS;
 export type Confianza = 'alta' | 'media' | 'baja';
 export interface Senal { dimension: Dimension; puntos: number; naturaleza: 'observado' | 'estimado' | 'inferido'; texto: string; urls?: string[] }
-export interface Puntuacion { total: number; dimensiones: Record<Dimension, number>; confianza: Confianza; senales: Senal[]; sinDatos: Dimension[] }
+export interface Puntuacion { total: number; dimensiones: Record<Dimension, number>; confianza: Confianza; senales: Senal[]; sinDatos: Dimension[]; comparaciones?: Comparacion[] }
 
 export interface ProductoPuntuable {
   titulo: string;
@@ -51,15 +51,15 @@ function fuentes(inv: Investigacion, filtro: (clave: string) => boolean): Fuente
  * Precios (€) que extractos de OTROS dominios citan para EL MISMO producto (GTIN, o marca y modelo exactos en el título:
  * otra versión del modelo no vale). De varios precios plausibles se toma el MENOR, el criterio más exigente para nosotros.
  */
-export function preciosObservados(lista: Fuente[], p: Pick<ProductoPuntuable, 'marca' | 'titulo' | 'gtin' | 'precio'>, propio: string): Array<{ precio: number; url: string }> {
-  const out = new Map<string, { precio: number; url: string }>();
+export function preciosObservados(lista: Fuente[], p: Pick<ProductoPuntuable, 'marca' | 'titulo' | 'gtin' | 'precio'>, propio: string): Array<{ precio: number; url: string; nombre: string; fecha: string | null }> {
+  const out = new Map<string, { precio: number; url: string; nombre: string; fecha: string | null }>();
   for (const f of lista) {
     const d = dominio(f.url);
     if (!d || d === propio || !(`${f.titulo} ${f.extracto}`.includes(p.gtin) || mismoProducto(p, f.titulo, null))) continue;
     const precios = [...`${f.titulo} ${f.extracto}`.matchAll(/(\d{1,4}[.,]\d{2})\s?(?:€|EUR)|(?:€|EUR)\s?(\d{1,4}[.,]\d{2})/g)].map((m) => Number((m[1] ?? m[2]).replace(',', '.')));
     // Sólo precios del mismo orden de magnitud: un extracto mezcla formatos y artículos distintos.
     const menor = precios.filter((x) => x >= p.precio * 0.5 && x <= p.precio * 2).sort((a, b) => a - b)[0];
-    if (menor !== undefined && !out.has(d)) out.set(d, { url: f.url, precio: menor });
+    if (menor !== undefined && !out.has(d)) out.set(d, { url: f.url, precio: menor, nombre: f.titulo, fecha: f.fecha });
   }
   return [...out.values()];
 }
@@ -81,7 +81,7 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   s('demanda', nTipo >= 3 ? 14 : nTipo === 2 ? 9 : nTipo === 1 ? 4 : 0, 'observado', `${nTipo} sitio(s) tratan «${p.tipo}» como producto demandado o recomendado`, dTipo.map((f) => f.url));
   const dMarca = conDemanda.filter(sobreMarca); const nMarca = new Set(dMarca.map((f) => dominio(f.url))).size;
   s('demanda', nMarca >= 3 ? 8 : nMarca === 2 ? 6 : nMarca === 1 ? 3 : 0, 'observado', `${nMarca} sitio(s) citan la marca ${p.marca} entre lo demandado o recomendado`, dMarca.map((f) => f.url));
-  s('demanda', rendimiento.salidas >= 5 ? 6 : rendimiento.salidas >= 1 ? 3 : 0, 'observado', `${rendimiento.salidas} clic(s) de salida propios en esta categoría (clics, no ventas)`);
+  s('demanda', rendimiento.salidas >= 5 ? 6 : rendimiento.salidas >= 1 ? 3 : 0, 'observado', `${rendimiento.salidas} clic(s) de salida de visitantes independientes en esta categoría (clics, no ventas)`);
 
   /* ── Tendencia ── */
   const enGoogle = inv.tendencias.terminos.filter((t) => { const n = normal(t.termino); return tipos.some((x) => menciona(n, x)) || (marca.length >= 4 && menciona(n, marca)); });
@@ -94,9 +94,15 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   /* ── Competitividad ── */
   const deCompetencia = (k: string) => k === `competencia|${p.gtin}` || k.startsWith(`competencia|${p.gtin}|`);
   // Primero los precios LEÍDOS en la ficha de otra tienda (mismo producto); los de extractos sólo completan otros dominios.
-  const leidos = new Map<string, { precio: number; url: string }>();
-  for (const c of Object.values(inv.consultas).filter((x) => deCompetencia(x.clave))) for (const x of c.precios ?? []) leidos.set(x.dominio, { precio: x.precio, url: x.url });
-  const extractos = preciosObservados(fuentes(inv, deCompetencia), p, a.dominio).filter((x) => !leidos.has(dominio(x.url)));
+  const leidos = new Map<string, Comparacion>();
+  const consultas = Object.values(inv.consultas).filter((x) => deCompetencia(x.clave));
+  // Un precio guardado se vuelve a contrastar con las reglas de identidad vigentes.
+  for (const c of consultas) for (const x of c.precios ?? []) {
+    if (x.identidad === 'modelo' && !mismoProducto(p, x.nombre, null)) continue;
+    leidos.set(x.dominio, { url: x.url, comercio: x.dominio, modelo: modeloDe(x.nombre ?? '', p.marca).join(' '), variante: varianteDe(x.nombre ?? ''), precio: x.precio, observadoEn: x.consultadoEn ?? null, metodo: 'directa' });
+  }
+  const extractos: Comparacion[] = consultas.flatMap((c) => preciosObservados(c.fuentes, p, a.dominio).map((x) => ({ url: x.url, comercio: dominio(x.url), modelo: modeloDe(x.nombre, p.marca).join(' '), variante: varianteDe(x.nombre), precio: x.precio, observadoEn: c.consultadoEn ?? x.fecha, metodo: 'extracto' as const })))
+    .filter((x, i, l) => !leidos.has(x.comercio) && l.findIndex((y) => y.comercio === x.comercio) === i);
   const precios = leidos.size >= 2 ? [...leidos.values()] : [...leidos.values(), ...extractos];
   if (precios.length >= 2) {
     const orden = precios.map((x) => x.precio).sort((x, y) => x - y);
@@ -122,7 +128,7 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   const sinDatos = (Object.keys(PESOS) as Dimension[]).filter((d) => dimensiones[d] === 0);
   const sitios = new Set(senales.filter((x) => x.dimension === 'demanda' || x.dimension === 'tendencia').flatMap((x) => (x.urls ?? []).map(dominio))).size;
   const confianza: Confianza = ficha && sitios >= 4 && sinDatos.length === 0 ? 'alta' : ficha && sitios >= 2 && dimensiones.demanda > 0 ? 'media' : 'baja';
-  return { total: Object.values(dimensiones).reduce((n, x) => n + x, 0), dimensiones, confianza, senales, sinDatos };
+  return { total: Object.values(dimensiones).reduce((n, x) => n + x, 0), dimensiones, confianza, senales, sinDatos, comparaciones: precios };
 }
 
 export type Decision = 'seleccionado' | 'observacion' | 'seguimiento' | 'sin_informacion' | 'descartado';
@@ -130,7 +136,7 @@ export type Decision = 'seleccionado' | 'observacion' | 'seguimiento' | 'sin_inf
 export function decidir(p: Puntuacion, umbral: number): Decision {
   // Más de un 15 % por encima de los precios LEÍDOS en otras tiendas: no es competitivo, sume lo que sume.
   const caro = p.senales?.some((s) => s.dimension === 'competitividad' && s.naturaleza === 'observado' && s.puntos <= 3);
-  if (p.total >= umbral && p.confianza !== 'baja' && p.dimensiones.demanda > 0 && !caro) return 'seleccionado';
+  if (p.total >= umbral && p.confianza === 'alta' && p.dimensiones.demanda > 0 && !caro) return 'seleccionado';
   if (p.total >= 65) return 'observacion';
   if (p.total >= 50) return 'seguimiento';
   // Sin ninguna señal de demanda no se sabe si la hay: queda pendiente de investigar, no descartado.

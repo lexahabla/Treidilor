@@ -48,6 +48,22 @@ export function vigilar(v: Omit<Vigilado, 'fallos' | 'historial'>): void {
   guardarVigilados(items);
 }
 
+/** Deja constancia de un precio LEÍDO en la ficha del propio comercio: es lo único que permite mostrar «Precio verificado». */
+function anotarComprobacion(p: Record<string, any>, c: { url: string; precio: number; en: string }): void {
+  p.lastPriceSync = c.en;
+  p.extra = { ...(p.extra ?? {}), comprobacionPrecio: { metodo: 'ficha_del_comercio', ...c } };
+}
+
+/** Tras publicar: sólo si el precio publicado es exactamente el leído en la ficha. */
+export function marcarPrecioComprobado(productId: string, c: { url: string; precio: number | null; en: string }): boolean {
+  const productos = readProductsFromFile() as Array<Record<string, any>>;
+  const p = productos.find((x) => x.id === productId);
+  if (!p || c.precio === null || p.price !== c.precio) return false;
+  anotarComprobacion(p, { url: c.url, precio: c.precio, en: c.en });
+  writeProductsToFile(productos as never);
+  return true;
+}
+
 export interface ContextoReverificacion {
   ahora?: Date;
   politica: Politica;
@@ -58,7 +74,7 @@ export interface ContextoReverificacion {
 export interface ResultadoReverificacion { revisadas: number; actualizadas: number; retiradas: number; repuestas: number; errores: string[] }
 
 type Veredicto =
-  | { tipo: 'ok'; precio: number; disponibilidad: 'in_stock' | 'unknown'; sku?: string }
+  | { tipo: 'ok'; precio: number; disponibilidad: 'in_stock' | 'unknown'; sku?: string; ficha?: string }
   | { tipo: 'retirar'; motivo: string }
   | { tipo: 'fallo'; motivo: string; definitivoTras?: number };
 
@@ -105,7 +121,7 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
     else if (f.disponibilidad !== 'in_stock') veredictos.set(v.productId, { tipo: 'retirar', motivo: 'sin_existencias' });
     else if (f.enviaA.length ? !f.enviaA.includes(a.mercado) : !a.envioDeclarado) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'sin_envio_al_mercado' });
     else if (f.precio === null || f.moneda !== a.moneda) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'precio_no_verificable' });
-    else veredictos.set(v.productId, { tipo: 'ok', precio: f.precio, disponibilidad: 'in_stock' });
+    else veredictos.set(v.productId, { tipo: 'ok', precio: f.precio, disponibilidad: 'in_stock', ficha: f.url });
     await dormir(ctx.pausaMs ?? 1500);
   }
 
@@ -131,7 +147,9 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
           if (stock === undefined) delete p.inStock; else p.inStock = stock;
           p.availability = veredicto.disponibilidad;
           out.actualizadas += 1;
+          if (!veredicto.ficha) delete p.lastPriceSync; // la fecha de una comprobación anterior no vale para otro precio
         }
+        if (veredicto.ficha) anotarComprobacion(p, { url: veredicto.ficha, precio: veredicto.precio, en: ahora.toISOString() });
         p.capturedAt = ahora.toISOString(); v.precio = veredicto.precio; cambiado = true;
         if (p.retirado) { delete p.retirado; v.retirado = null; out.repuestas += 1; anota('repuesta en el escaparate'); }
       }
