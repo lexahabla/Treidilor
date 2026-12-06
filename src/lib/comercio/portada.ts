@@ -26,11 +26,15 @@ import { isSafeImageUrl, validateDocument } from '../homeLayout/validate';
 import { readProductsFromFile } from '../productStore';
 import { hasAffiliateTracking } from '../purchaseUrl';
 import { nodoPorId, RAICES_APROBADAS } from '../taxonomia/arbol';
+import { idRealDeRaiz, resolverRaizComercial } from '../categoriasComerciales';
 import type { Investigacion } from './investigacion';
 import { leerVigilados } from './reverificacion';
 
 export const ARCHIVO_PORTADA = 'comercio-portada.json';
 export const MINIMO_ELEGIBLES = 6;
+/** Un carrusel de categoría con menos productos deja media fila en blanco: no se compone. */
+export const MINIMO_CARRUSEL_CATEGORIA = 3;
+const nombreDeCategoria = (id: string): string => getCategories().find((c) => c.id === id)?.name ?? nodoPorId(resolverRaizComercial(id) ?? id)?.nombre ?? id;
 const HORAS_VIGENCIA = 48;
 
 export interface EstadoPortada { versionPendiente?: number | null; ultimaVersion: number | null; versionPrevia: number | null; firma: string | null; publicadaEn: string | null; mensaje: string; propuesta: { tema: string; titular: string; categorias: string[]; destacados: string[] } | null }
@@ -64,10 +68,11 @@ export function temporada(ahora: Date): { tema: string; titular: string; rotulo:
 
 /** Categorías con fichas, ordenadas por interés observado (clics propios y menciones en la investigación). */
 export function categoriasPorInteres(inv: Investigacion, clics: Record<string, { salidas: number }>): string[] {
-  const conFichas = new Set((readProductsFromFile() as Any[]).filter((p) => !p.retirado).map((p) => p.category_id));
-  const existentes = new Set(getCategories().map((c) => c.id));
-  const interes = (id: string) => (clics[id]?.salidas ?? 0) * 10 + (inv.consultas[`demanda|${id}`]?.fuentes.length ?? 0) + (inv.consultas[`tendencia|${id}`]?.fuentes.length ?? 0);
-  return RAICES_APROBADAS.filter((id) => conFichas.has(id) && existentes.has(id)).sort((a, b) => interes(b) - interes(a));
+  const categorias = getCategories();
+  // Raíces aprobadas con fichas, contando el id anterior de electrónica; se devuelve el id REAL de la categoría (el de categories.json).
+  const conFichas = new Set((readProductsFromFile() as Any[]).filter((p) => !p.retirado).map((p) => resolverRaizComercial(String(p.category_id ?? ''))).filter(Boolean));
+  const interes = (raiz: string, id: string) => (clics[id]?.salidas ?? clics[raiz]?.salidas ?? 0) * 10 + (inv.consultas[`demanda|${raiz}`]?.fuentes.length ?? 0) + (inv.consultas[`tendencia|${raiz}`]?.fuentes.length ?? 0);
+  return RAICES_APROBADAS.filter((raiz) => conFichas.has(raiz)).map((raiz) => ({ raiz, id: idRealDeRaiz(raiz, categorias) })).filter((x): x is { raiz: string; id: string } => Boolean(x.id)).sort((a, b) => interes(b.raiz, b.id) - interes(a.raiz, a.id)).map((x) => x.id);
 }
 
 const fechaES = (d: Date) => new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' }).format(d);
@@ -90,7 +95,7 @@ export function disenar(elegibles: Any[], categorias: string[], ahora: Date, ant
     ...(t.campana ? [base('motor-campana', { modality: 'editorial', format: 'banner', width: 4, title: 'Portada · campaña', card: 'promocion', config: { variant: 'campaign', eyebrow: t.campana.rotulo, kicker: t.campana.cifra, headline: t.campana.titular, buttonLabel: 'Ver el catálogo', link: { type: 'path', target: '/catalogo' } } })] : []),
     base('motor-destacados', { title: 'Precio recién comprobado', refs: mezcla.slice(0, 12).map(ref), subtitle: `Comprobado el ${fechaES(ahora)}` }),
     base('motor-categorias', { title: 'Compra por categoría', card: 'categoria', refs: categorias.map((id) => ({ kind: 'category' as const, id })), link: { type: 'path', target: '/categorias' } }),
-    ...categorias.filter((c) => (grupos.get(c)?.length ?? 0) >= 2).slice(0, 3).map((c) => base(`motor-cat-${c}`.slice(0, 60), { title: nodoPorId(c)!.nombre, refs: grupos.get(c)!.slice(0, 10).map(ref), link: { type: 'category', target: c } })),
+    ...categorias.filter((c) => (grupos.get(c)?.length ?? 0) >= MINIMO_CARRUSEL_CATEGORIA).slice(0, 3).map((c) => base(`motor-cat-${c}`.slice(0, 60), { title: nombreDeCategoria(c), refs: grupos.get(c)!.slice(0, 10).map(ref), link: { type: 'category', target: c } })),
     ...anterior.filter((b) => b.modality === 'editorial' && (b.config as Any).variant === 'trust').slice(0, 1),
   ];
   const firma = JSON.stringify([t.tema, t.titular, bloques.map((b) => [b.id, b.refs.map((r) => r.id)])]);

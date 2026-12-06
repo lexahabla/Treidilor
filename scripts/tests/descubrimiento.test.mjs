@@ -117,13 +117,16 @@ test('ronda: descubre, guarda candidatos, crea categorías por agrupación real 
   assert.ok((await D.ejecutarRonda({ ahora: AHORA, politica: politica() })).motivos.includes('ronda_del_dia_terminada'));
 });
 
-test('categorías vacías: creadas pero no visibles; con una ficha, aparece la raíz y su subcategoría', () => {
+test('categorías vacías: creadas pero no visibles; con una ficha aparece la raíz y la subcategoría sólo a partir de tres', () => {
   const categorias = getCategories();
   assert.equal(categoriasVisibles(categorias, []).length, 0);
   const sub = categorias.find((c) => c.parentId === 'electrodomesticos');
-  const visibles = categoriasVisibles(categorias, [{ id: 'x', category_id: 'electrodomesticos', subcategory_id: sub.id, category: 'Electrodomésticos' }]).map((c) => c.id);
-  assert.ok(visibles.includes('electrodomesticos') && visibles.includes(sub.id), visibles.join(','));
-  assert.ok(!visibles.includes('motor-movilidad'));
+  const ficha = (id) => ({ id, category_id: 'electrodomesticos', subcategory_id: sub.id, category: 'Electrodomésticos' });
+  const una = categoriasVisibles(categorias, [ficha('x')]).map((c) => c.id);
+  assert.ok(una.includes('electrodomesticos') && !una.includes(sub.id), 'con una ficha la raíz se ve y la subcategoría es sólo candidata interna');
+  const tres = categoriasVisibles(categorias, [ficha('x'), ficha('y'), ficha('z')]).map((c) => c.id);
+  assert.ok(tres.includes('electrodomesticos') && tres.includes(sub.id), tres.join(','));
+  assert.ok(!tres.includes('motor-movilidad'));
 });
 
 test('umbral: una subcategoría no nace de un producto aislado y repetir no crea nada', async () => {

@@ -35,6 +35,7 @@ import {
   categoríasHistóricasDeRaiz,
   raícesConProductos,
   categoriasDeProducto,
+  MINIMO_SUBCATEGORIA_VISIBLE,
 } from '../lib/categoriasComerciales';
 
 export const prerender = false;
@@ -62,7 +63,7 @@ for (const raiz of RAICES_APROBADAS) {
   for (const c of categories) {
     if (c.parentId && resolverRaizComercial(c.id) === raiz) {
       const n = productos.filter((p) => categoriasDeProducto(p).includes(c.id)).length;
-      if (n > 0) subs.push({ id: c.id, name: c.name, slug: c.slug, conteo: n });
+      if (n >= MINIMO_SUBCATEGORIA_VISIBLE) subs.push({ id: c.id, name: c.name, slug: c.slug, conteo: n });
     }
   }
   if (subs.length) subcategoríasPorRaiz.set(raiz, subs);

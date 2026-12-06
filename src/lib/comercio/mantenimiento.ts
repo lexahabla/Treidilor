@@ -25,9 +25,9 @@ import { hayTrabajoVivo, iniciarTrabajo } from '../abastecimiento/actividad';
 import { cargarPolitica } from '../abastecimiento/politica';
 import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
 import { conOrigen, consumoApiDelDia, leerEstado, restanteParaOrigen } from '../abastecimiento/estado';
-import { categoriasDeProducto, categoriasVisibles, resolverRaizComercial } from '../categoriasComerciales';
+import { categoriasDeProducto, categoriasVisibles, MINIMO_SUBCATEGORIA_VISIBLE, resolverRaizComercial } from '../categoriasComerciales';
 import { getCatalogProducts } from '../catalog';
-import { getCategories } from '../categories';
+import { getCategories, writeCategories } from '../categories';
 import { readHomeLayout } from '../homeLayout/store';
 import { buildInitialStories } from '../homeLayout/initialStories';
 import { localImageExists } from '../homeLayout/public';
@@ -35,10 +35,13 @@ import { loadSources } from '../homeLayout/sources';
 import { blockingErrors, checkStories, type Story } from '../homeLayout/stories';
 import { readStories, writeStories } from '../homeLayout/storiesStore';
 import { dataFile } from '../paths';
-import { readProductsFromFile } from '../productStore';
+import { readProductsFromFile, writeProductsToFile } from '../productStore';
+import { readLockedFields } from '../reimportMerge';
+import { aplicarPlanTaxonomia } from '../abastecimiento/taxonomiaDinamica';
+import { iconoRaizAprobada } from '../categoriasComerciales';
 import { buildPurchaseUrl, hasAffiliateTracking } from '../purchaseUrl';
 import { clasificarProducto } from '../taxonomia/clasificar';
-import { RAICES_APROBADAS } from '../taxonomia/arbol';
+import { nodoPorId, RAICES_APROBADAS } from '../taxonomia/arbol';
 import { leerInvestigacion } from './investigacion';
 import { leerEstadoMotor, leerProductosComerciales, rendimientoPorRaiz, reevaluarPublicados } from './motor';
 import { actualizarPortada, leerEstadoPortada, productosARevisar } from './portada';
@@ -50,7 +53,7 @@ export const ARCHIVO_MANTENIMIENTO = 'comercio-mantenimiento.json';
 export const ARCHIVO_HISTORIAL_HISTORIAS = 'comercio-historias-historial.json';
 /** Hora UTC a partir de la cual se ejecuta (tras descubrimiento 03:00 y ciclo comercial 04:00). */
 export const HORA_MANTENIMIENTO_UTC = 5;
-export const MINIMO_SUBCATEGORIA = 3;
+export const MINIMO_SUBCATEGORIA = MINIMO_SUBCATEGORIA_VISIBLE;
 export const MINIMO_RAIZ = 6;
 export const ALTAS_DIARIAS_VIGILANCIA = 25;
 const MAX_EJECUCIONES = 60;
@@ -143,10 +146,85 @@ function cobertura(): Tarea {
   // Una subcategoría vacía NUNCA debe verse; una con fichas se ve (decisión vigente), pero la débil queda anotada como candidata.
   const vacíasVisibles = vacias.filter((c) => visibles.has(c.id));
   for (const [raiz, n] of Object.entries(porRaiz)) if (n < MINIMO_RAIZ) hallar(t, { tipo: 'raiz_con_cobertura_insuficiente', clase: 'investigar', objeto: raiz, detalle: `${n} ficha(s); objetivo mínimo ${MINIMO_RAIZ}. El descubrimiento diario prioriza los huecos.` });
-  for (const c of debiles.slice(0, 15)) hallar(t, { tipo: 'subcategoria_debil', clase: 'detectado', objeto: c.id, detalle: `${porSub.get(c.id)} ficha(s): candidata hasta llegar a ${MINIMO_SUBCATEGORIA}.` });
+  for (const c of debiles.slice(0, 15)) hallar(t, { tipo: 'subcategoria_debil', clase: 'detectado', objeto: c.id, detalle: `${porSub.get(c.id)} ficha(s): candidata interna, oculta al público hasta llegar a ${MINIMO_SUBCATEGORIA}.` });
   for (const c of vacíasVisibles.slice(0, 15)) hallar(t, { tipo: 'subcategoria_vacia_visible', clase: 'humano', objeto: c.id, detalle: 'Está vacía y aparece en la navegación.' });
-  t.datos = { porRaiz, subcategoriasTotal: subs.length, conFichas: conFichas.length, debiles: debiles.length, vacias: vacias.length, vacíasVisibles: vacíasVisibles.length, visibles: visibles.size };
+  const ocultasPorMinimo = debiles.filter((c) => !visibles.has(c.id)).length;
+  t.datos = { porRaiz, subcategoriasTotal: subs.length, conFichas: conFichas.length, debiles: debiles.length, ocultasPorMinimo, vacias: vacias.length, vacíasVisibles: vacíasVisibles.length, visibles: visibles.size };
   t.resumen = `Raíces: ${Object.entries(porRaiz).map(([k, n]) => `${k} ${n}`).join(' · ')}. Subcategorías: ${conFichas.length} con fichas (${debiles.length} con menos de ${MINIMO_SUBCATEGORIA}), ${vacias.length} vacías, ${vacíasVisibles.length} vacías visibles.`;
+  return t;
+}
+
+/* ───────────── 2a · subcategorías: poblar y crear con el gestor existente ───────────── */
+
+/**
+ * Asigna la subcategoría que falta cuando el clasificador único está SEGURO, la subcategoría ya existe, cuelga de la misma raíz que la
+ * ficha y la ficha no la tiene bloqueada; y crea (con el gestor de categorías existente) las subcategorías aprobadas que reúnan los
+ * productos y vendedores que exige la política. Lo dudoso o entre raíces distintas se informa; nada se mueve de una subcategoría a otra.
+ */
+function organizarSubcategorias(ahora: Date, politica: Parameters<typeof reevaluarPublicados>[2], corregir: boolean): Tarea {
+  const t = tarea('subcategorias', 'Subcategorías: población y creación');
+  const productos = readProductsFromFile() as Any[];
+  const categorias = getCategories();
+  const existentes = new Map(categorias.map((c) => [c.id, c]));
+  const activos = productos.filter((p) => !p.retirado);
+  const faltantes = new Map<string, { n: number; vendedores: Set<string>; productos: Any[] }>();
+  const asignar: Array<{ p: Any; sub: string }> = [];
+  const dudosos: string[] = [];
+  const sufijo = (id: string) => String(id ?? '').split('--')[1] ?? '';
+  let mal = 0;
+  for (const p of activos) {
+    let r: ReturnType<typeof clasificarProducto>;
+    try { r = clasificarProducto({ titulo: String(p.title ?? ''), categoriaOrigen: p.category ?? null, marca: p.brand ?? null, red: p.network ?? null }); } catch { continue; }
+    const sub = r.subcategoriaId; const actual = p.subcategory_id ? String(p.subcategory_id) : '';
+    if (!sub || r.confianza !== 'segura') { if (!actual && sub) dudosos.push(`${p.id}: ${sufijo(sub)} (${r.confianza})`); continue; }
+    const nodo = nodoPorId(sub);
+    if (!nodo || nodo.nivel !== 2 || !raicesDe(p).includes(String(nodo.padre))) { if (!actual) dudosos.push(`${p.id}: propuesta en otra raíz`); continue; }
+    if (actual) {
+      // Ya tiene subcategoría: sólo se avisa si otra distinta parece más precisa; nada se mueve solo.
+      if (sufijo(actual) !== sufijo(sub) && actual !== sub) { mal++; hallar(t, { tipo: 'subcategoria_discutible', clase: 'humano', objeto: p.id, detalle: `Está en «${sufijo(actual)}» y el clasificador propone «${sufijo(sub)}» con seguridad.` }); }
+      continue;
+    }
+    if (existentes.has(sub)) { if (!readLockedFields(p as never).includes('subcategory_id')) asignar.push({ p, sub }); else dudosos.push(`${p.id}: subcategoría bloqueada`); continue; }
+    const g = faltantes.get(sub) ?? { n: 0, vendedores: new Set<string>(), productos: [] };
+    g.n++; g.vendedores.add(String(p.merchant ?? p.network ?? '?')); g.productos.push(p); faltantes.set(sub, g);
+  }
+  // Subcategorías aprobadas que faltan y cumplen el mínimo de la política (gestor existente; sin padre existente no se puede crear).
+  const cfg = politica.taxonomia;
+  const crear = [...faltantes].filter(([id, g]) => cfg.crearCategorias && g.n >= cfg.minimoCandidatos && g.vendedores.size >= cfg.minimoVendedores && existentes.has(String(nodoPorId(id)?.padre)))
+    .map(([id, g]) => ({ id, nombre: nodoPorId(id)!.nombre, padre: nodoPorId(id)!.padre!, candidatos: g.n, vendedores: g.vendedores.size }));
+  const cercanas = [...faltantes].filter(([id]) => !crear.some((c) => c.id === id)).map(([id, g]) => ({ id, fichas: g.n, vendedores: g.vendedores.size, sinPadre: !existentes.has(String(nodoPorId(id)?.padre)) }));
+  let creadas: string[] = [];
+  if (corregir && crear.length) {
+    const r = aplicarPlanTaxonomia({ crear, cercanas: [] });
+    creadas = r.creadas;
+    for (const o of r.omitidas) hallar(t, { tipo: 'subcategoria_no_creada', clase: 'humano', objeto: o.id, detalle: o.motivo });
+    for (const id of creadas) for (const p of faltantes.get(id)!.productos) if (!readLockedFields(p as never).includes('subcategory_id')) asignar.push({ p, sub: id });
+  }
+  let asignadas = 0;
+  if (corregir && asignar.length) {
+    const todos = readProductsFromFile() as Any[];
+    for (const { p, sub } of asignar) {
+      const vivo = todos.find((x) => x.id === p.id);
+      if (!vivo || vivo.subcategory_id) continue;
+      vivo.subcategory_id = sub;
+      vivo.extra = { ...(vivo.extra ?? {}), subcategoriaAsignada: { en: ahora.toISOString(), por: 'mantenimiento', antes: null, despues: sub } };
+      asignadas++;
+      hallar(t, { tipo: 'subcategoria_asignada', clase: 'correccion_segura', objeto: p.id, detalle: `Sin subcategoría → «${sufijo(sub)}» (clasificador único, confianza segura).`, corregido: true });
+    }
+    if (asignadas) writeProductsToFile(todos as never);
+  } else for (const { p, sub } of asignar) hallar(t, { tipo: 'subcategoria_asignable', clase: 'correccion_segura', objeto: p.id, detalle: `Sin subcategoría; se asignaría «${sufijo(sub)}» (modo informe).`, corregido: false });
+  for (const c of crear) if (!creadas.includes(c.id) && !corregir) hallar(t, { tipo: 'subcategoria_creable', clase: 'correccion_segura', objeto: c.id, detalle: `${c.candidatos} fichas de ${c.vendedores} vendedores (modo informe).` });
+  for (const c of cercanas.slice(0, 10)) hallar(t, { tipo: 'subcategoria_candidata', clase: 'detectado', objeto: c.id, detalle: `${c.fichas} ficha(s) de ${c.vendedores} vendedor(es); mínimo ${cfg.minimoCandidatos} y ${cfg.minimoVendedores}${c.sinPadre ? '; su raíz aún no existe como categoría' : ''}.` });
+  for (const d of dudosos.slice(0, 8)) hallar(t, { tipo: 'sin_subcategoria_dudosa', clase: 'investigar', detalle: d });
+  // Las raíces con el icono genérico de «carpeta» comparten símbolo con otras: se les pone el de la taxonomía aprobada (sólo el icono; ids y URLs no cambian).
+  const iconos = getCategories().filter((c) => !c.parentId).map((c) => ({ c, raiz: resolverRaizComercial(c.id) })).filter((x): x is { c: (typeof categorias)[number]; raiz: string } => Boolean(x.raiz) && ['📦', '', undefined].includes(x.c.icon as string | undefined) && iconoRaizAprobada(x.raiz!) !== '📦');
+  if (iconos.length) {
+    if (corregir) writeCategories(getCategories().map((c) => { const i = iconos.find((x) => x.c.id === c.id); return i ? { ...c, icon: iconoRaizAprobada(i.raiz) } : c; }));
+    for (const { c, raiz } of iconos) hallar(t, { tipo: 'icono_de_categoria', clase: 'correccion_segura', objeto: c.id, detalle: `Icono ${c.icon || '(vacío)'} → ${iconoRaizAprobada(raiz)} (el de la taxonomía aprobada).`, corregido: corregir });
+  }
+  const ya = activos.filter((p) => p.subcategory_id).length;
+  t.datos = { iconosCorregidos: corregir ? iconos.length : 0, fichas: activos.length, conSubcategoria: ya + asignadas, sinSubcategoria: activos.length - ya - asignadas, asignadas, creadas, creables: crear.map((c) => c.id), candidatas: cercanas.length, discutibles: mal, dudosas: dudosos.length };
+  t.resumen = `${ya + asignadas} de ${activos.length} fichas con subcategoría (${asignadas} asignadas hoy); ${creadas.length} subcategoría(s) creada(s), ${cercanas.length} candidata(s) sin mínimo; ${mal} asignación(es) discutible(s) para una persona.`;
   return t;
 }
 
@@ -352,6 +430,7 @@ export async function ejecutarMantenimiento(ctx: ContextoMantenimiento = {}): Pr
   try {
     const pasos: Array<[string, () => Tarea]> = [
       ['salud_catalogo', () => saludCatalogo(ahora, politica.diasPrecioCaducado)],
+      ['subcategorias', () => organizarSubcategorias(ahora, politica, corregir)],
       ['cobertura', () => cobertura()],
       ['publicados', () => revisarPublicados(ahora, politica, corregir)],
       ['portada', () => auditarPortada(ahora, corregir, publicarPortada)],

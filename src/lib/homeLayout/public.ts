@@ -18,6 +18,7 @@
  * ==============================================================================
  */
 
+import { MINIMO_SUBCATEGORIA_VISIBLE } from '../taxonomia/arbol';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_IMAGES_DIR, IMAGES_DIR } from '../paths';
@@ -213,7 +214,7 @@ function blockCore(b: Block, rb: ResolvedBlock, src: ReferenceSources, descripti
       .filter((r) => r.kind === 'category')
       .map((r) => findCategory(src, r.id))
       .filter((c): c is NonNullable<typeof c> => Boolean(c))
-      .map((c) => ({ id: c.id, name: c.name, href: categoryHref(c.slug), ...(c.icon ? { icon: c.icon } : {}), subs: [...src.categories.values()].filter((x) => x.parentId === c.id).length }));
+      .map((c) => ({ id: c.id, name: c.name, href: categoryHref(c.slug), ...(c.icon ? { icon: c.icon } : {}), subs: [...src.categories.values()].filter((x) => x.parentId === c.id && [...src.products.values()].filter((p) => p.subcategoryId === x.id || p.subcategoryId === x.slug).length >= MINIMO_SUBCATEGORIA_VISIBLE).length }));
     return cats.length ? { ...base, productIds: [], categories: cats } : null;
   }
   if (b.card !== 'producto') return null;

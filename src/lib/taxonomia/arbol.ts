@@ -428,3 +428,6 @@ export function hijosDe(id: string | null): NodoTaxonomia[] {
 export function idWebSiSeCreaPorNombre(nodo: NodoTaxonomia): string {
   return nodo.padre ? `${nodo.padre}--${slugTaxonomia(nodo.nombre)}` : slugTaxonomia(nodo.nombre);
 }
+
+/** Fichas que debe tener una subcategoría para mostrarse al público; con menos queda como candidata interna (las raíces no se ven afectadas). */
+export const MINIMO_SUBCATEGORIA_VISIBLE = 3;

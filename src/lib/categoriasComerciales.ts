@@ -24,7 +24,7 @@
  * ==============================================================================
  */
 
-import { RAICES_APROBADAS, CATEGORIAS_LEGADO, TAXONOMIA } from './taxonomia/arbol';
+import { RAICES_APROBADAS, CATEGORIAS_LEGADO, TAXONOMIA, MINIMO_SUBCATEGORIA_VISIBLE } from './taxonomia/arbol';
 import { getCategories, type Category } from './categories';
 import { getCatalogProducts } from './catalog';
 import { makeCategoryResolver } from './catalogListing';
@@ -87,6 +87,11 @@ export function resolverRaizComercial(categoriaSlugOId: string): string | null {
   const id = String(categoriaSlugOId ?? '');
   const padre = id.split('--')[0];
   return resolverRaizAprobada(id) ?? resolverRaizAprobada(padre) ?? ALIAS_DE_RAIZ.get(padre) ?? null;
+}
+
+/** Id de la categoría real que representa una raíz aprobada en categories.json (la propia raíz o su alias anterior); null si no hay ninguna. */
+export function idRealDeRaiz(raiz: string, categorias: Array<{ id: string; slug: string; parentId: string | null }> = getCategories()): string | null {
+  return (categorias.find((c) => !c.parentId && c.id === raiz) ?? categorias.find((c) => !c.parentId && resolverRaizComercial(c.id) === raiz))?.id ?? null;
 }
 
 /** Slug de la categoría real que representa una raíz aprobada en categories.json (la propia raíz o su alias anterior). */
@@ -208,18 +213,22 @@ export function raizParaUrl(slug: string): string | null {
  * Categorías que la web pública puede mostrar: sólo las que tienen fichas. Una raíz aprobada cuenta también las de sus categorías
  * históricas; una subcategoría, sólo las fichas asignadas a ella. El panel de administración sigue viendo todas.
  */
-export function categoriasVisibles(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos()): Category[] {
+export { MINIMO_SUBCATEGORIA_VISIBLE };
+
+export function categoriasVisibles(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), minimoSub = MINIMO_SUBCATEGORIA_VISIBLE): Category[] {
   const resolver = makeCategoryResolver(categorias);
   const conFichas = new Set<string>();
+  const fichasPorId = new Map<string, number>();
   for (const p of productos) {
-    for (const id of [...resolver.idsOf(p as never), String(p.category_id ?? ''), String(p.subcategory_id ?? '')]) {
-      if (!id) continue;
+    const ids = [...resolver.idsOf(p as never), String(p.category_id ?? ''), String(p.subcategory_id ?? '')].filter(Boolean);
+    for (const id of new Set(ids)) fichasPorId.set(id, (fichasPorId.get(id) ?? 0) + 1);
+    for (const id of ids) {
       conFichas.add(id);
       const raiz = resolverRaizAprobada(id);
       if (raiz) conFichas.add(raiz);
     }
   }
-  const visibles = categorias.filter((c) => conFichas.has(c.id) || conFichas.has(c.slug));
+  const visibles = categorias.filter((c) => (conFichas.has(c.id) || conFichas.has(c.slug)) && (!c.parentId || Math.max(fichasPorId.get(c.id) ?? 0, fichasPorId.get(c.slug) ?? 0) >= minimoSub));
   const padres = new Set(visibles.map((c) => c.parentId).filter(Boolean));
   return categorias.filter((c) => visibles.includes(c) || padres.has(c.id));
 }

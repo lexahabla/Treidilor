@@ -113,7 +113,8 @@ test('plan público: «Ver todo» sólo con destino válido, subtítulo, lista n
   const by = Object.fromEntries([...home.top, ...home.bottom].map((b) => [b.id, b]));
   assert.deepEqual([by.rk.format, by.rk.productIds.length, by.rk.subtitle, by.rk.seeAll], ['lista', 5, 'sub', '/catalogo?sort=precio_asc']);
   assert.equal(by.bad.seeAll, undefined, 'un destino administrativo no se enlaza');
-  assert.deepEqual(by.cat.categories, [{ id: 'sonido', name: 'Sonido', href: '/catalogo?category=sonido', icon: '🎧', subs: 1 }]);
+  // La subcategoría «auriculares» tiene menos de 3 fichas: es candidata interna y no se cuenta como subcategoría visible.
+  assert.deepEqual(by.cat.categories, [{ id: 'sonido', name: 'Sonido', href: '/catalogo?category=sonido', icon: '🎧', subs: 0 }]);
   assert.equal(by.cat.seeAll, '/categorias');
   assert.deepEqual([by.hero.editorial.variant, by.hero.editorial.eyebrow, by.hero.editorial.imageUrl2, by.hero.editorial.href], ['hero', 'E', '/images/products/p2.jpg', '/catalogo?category=sonido']);
   assert.deepEqual(by.trust.editorial.items, [{ title: 'A', text: 'a' }]);
