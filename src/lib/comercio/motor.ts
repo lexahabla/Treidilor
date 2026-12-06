@@ -70,6 +70,10 @@ export interface Registro {
   variante?: { referencia?: string; id?: string };
   decision?: string;
   puntuacion?: Puntuacion;
+  /** Puntuaciones anteriores conservadas al cambiar las reglas (nunca se reescriben). */
+  historial?: Array<{ en: string; reglas: string; total: number; confianza: string; dimensiones: Record<string, number>; decision?: string }>;
+  /** Notas añadidas después (p. ej. recálculos con reglas nuevas de productos ya publicados). */
+  anotaciones?: Array<Record<string, unknown>>;
   razones: string[];
   ficha?: FichaComercio | null;
   productId?: string;
@@ -99,6 +103,19 @@ export const leerProductosComerciales = (): Record<string, Registro> => leerJson
 export const leerEstadoMotor = (): EstadoMotor => ({ ejecuciones: [], ajustes: [], ...leerJson<Partial<EstadoMotor>>(ARCHIVO_ESTADO, {}) });
 
 function guardarProductos(items: Record<string, Registro>): void {
+  // Trazabilidad: si las reglas de puntuación cambiaron desde lo guardado, la puntuación anterior pasa al historial.
+  const previos = leerProductosComerciales();
+  for (const r of Object.values(items)) {
+    const antes = previos[r.clave];
+    if (!antes) continue;
+    let hist = r.historial ?? antes.historial ?? [];
+    const v = antes.puntuacion?.reglas ?? 'p1';
+    if (antes.puntuacion && r.puntuacion && v !== (r.puntuacion.reglas ?? 'p1') && !hist.some((h) => h.reglas === v)) {
+      hist = [...hist, { en: new Date().toISOString(), reglas: v, total: antes.puntuacion.total, confianza: antes.puntuacion.confianza, dimensiones: antes.puntuacion.dimensiones, decision: antes.decision }].slice(-12);
+    }
+    if (hist.length) r.historial = hist;
+    if (!r.anotaciones && antes.anotaciones) r.anotaciones = antes.anotaciones;
+  }
   const orden = Object.values(items).sort((a, b) => Number(Boolean(b.productId)) - Number(Boolean(a.productId)) || (b.puntuacion?.total ?? 0) - (a.puntuacion?.total ?? 0) || b.actualizadoEn.localeCompare(a.actualizadoEn)).slice(0, MAX_REGISTROS);
   escribirJson(ARCHIVO_PRODUCTOS, { actualizadoEn: new Date().toISOString(), items: Object.fromEntries(orden.map((r) => [r.clave, r])) });
 }
@@ -190,20 +207,20 @@ export function motivosDeFicha(o: Oferta, f: FichaComercio): string[] {
   if (f.disponibilidad !== 'in_stock') m.push(f.disponibilidad === 'out_of_stock' ? 'sin_existencias' : 'existencias_no_declaradas');
   if (f.enviaA.length ? !f.enviaA.includes(o.a.mercado) : !o.a.envioDeclarado) m.push('envio_al_mercado_no_declarado');
   if (!f.nombre) m.push('ficha_sin_nombre');
-  if (!descripcionEnEspanol(o, f)) m.push('descripcion_no_esta_en_espanol');
+  if (!descripcionEnEspanol(o)) m.push('descripcion_no_esta_en_espanol');
   return m;
 }
 
-/** La descripción del feed o, si no está en español, la que publica la ficha. Sólo texto del comercio: nada se traduce ni se redacta. */
-export function descripcionEnEspanol(o: Oferta, f: FichaComercio): string | null {
-  return [o.descripcion, f.descripcion ?? ''].find((d) => d.length >= 80 && estaEnEspanol(d)) ?? null;
+/** La descripción del feed del anunciante, si está en español. No se extrae texto de las páginas del comercio ni se traduce nada. */
+export function descripcionEnEspanol(o: Oferta): string | null {
+  return o.descripcion.length >= 80 && estaEnEspanol(o.descripcion) ? o.descripcion : null;
 }
 
 const fechaES = (iso: string) => new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' }).format(new Date(iso));
 
 /** Producto canónico verificado: es lo que entra en la puerta de publicación existente. Ningún texto lo redacta una IA. */
 export function productoVerificado(o: Oferta, f: FichaComercio): Record<string, unknown> {
-  const descripcion = `${descripcionEnEspanol(o, f) ?? o.descripcion} Descripción facilitada por ${o.a.nombre}. Precio y existencias comprobados en la tienda el ${fechaES(f.consultadoEn)}. ${o.a.envio}`;
+  const descripcion = `${descripcionEnEspanol(o) ?? o.descripcion} Descripción facilitada por ${o.a.nombre}. Precio y existencias comprobados en la tienda el ${fechaES(f.consultadoEn)}. ${o.a.envio}`;
   return {
     network: 'awin', externalId: o.id, affiliateUrl: o.afiliado, directUrl: f.url, title: o.titulo, description: descripcion, price: f.precio, currency: o.a.moneda,
     inStock: true, availability: 'in_stock', category: o.tipo || o.ruta, brand: o.marca, gtin: f.gtin ?? o.gtin, merchantName: o.a.nombre, merchantId: o.a.id,

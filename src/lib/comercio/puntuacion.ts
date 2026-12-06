@@ -17,8 +17,27 @@ import type { Fuente, Investigacion } from './investigacion';
 export const PESOS = { demanda: 35, tendencia: 20, competitividad: 15, rentabilidad: 20, calidad: 10 } as const;
 export type Dimension = keyof typeof PESOS;
 export type Confianza = 'alta' | 'media' | 'baja';
-export interface Senal { dimension: Dimension; puntos: number; naturaleza: 'observado' | 'estimado' | 'inferido'; texto: string; urls?: string[] }
-export interface Puntuacion { total: number; dimensiones: Record<Dimension, number>; confianza: Confianza; senales: Senal[]; sinDatos: Dimension[]; comparaciones?: Comparacion[] }
+/**
+ * Naturaleza del dato: `observado` = leído directamente en una fuente; `declarado` = condición publicada por la parte
+ * (p. ej. la comisión del programa); `estimado` = calculado con datos indirectos (extractos del buscador); `inferido` = razonamiento.
+ */
+export type Naturaleza = 'observado' | 'declarado' | 'estimado' | 'inferido';
+export interface Senal { dimension: Dimension; puntos: number; naturaleza: Naturaleza; texto: string; urls?: string[] }
+export interface Puntuacion {
+  total: number; dimensiones: Record<Dimension, number>; confianza: Confianza; senales: Senal[]; sinDatos: Dimension[]; comparaciones?: Comparacion[];
+  /** Versión de las reglas con las que se calculó (trazabilidad al cambiarlas). */
+  reglas?: string;
+  /** Puntos que descansan en datos indirectos (estimado o inferido). */
+  indirectos?: number;
+  /** De dónde salen los precios de la competencia: lecturas directas, extractos del buscador y si la cifra es una estimación. */
+  competencia?: { directas: number; extractos: number; estimada: boolean };
+}
+
+export const REGLAS = 'p2-2026-12-06';
+/** Máximo de competitividad cuando no hay dos precios leídos directamente. */
+export const MAX_COMPETITIVIDAD_ESTIMADA = 9;
+/** Con este número de puntos indirectos o más, la confianza nunca es alta. */
+export const INDIRECTOS_MATERIALES = 5;
 
 export interface ProductoPuntuable {
   titulo: string;
@@ -108,12 +127,14 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
     const orden = precios.map((x) => x.precio).sort((x, y) => x - y);
     const mediana = (orden[Math.floor((orden.length - 1) / 2)] + orden[Math.ceil((orden.length - 1) / 2)]) / 2;
     const origen = leidos.size >= 2 ? 'fichas de otras tiendas' : 'otras webs (fichas y extractos)';
-    s('competitividad', p.precio <= mediana ? 15 : p.precio <= mediana * 1.15 ? 9 : 3, leidos.size >= 2 ? 'observado' : 'estimado', `${p.precio.toFixed(2)} € frente a una mediana de ${mediana.toFixed(2)} € en ${precios.length} ${origen}`, precios.map((x) => x.url));
+    const directa = leidos.size >= 2;
+    const base = p.precio <= mediana ? 15 : p.precio <= mediana * 1.15 ? 9 : 3;
+    s('competitividad', directa ? base : Math.min(base, MAX_COMPETITIVIDAD_ESTIMADA), directa ? 'observado' : 'estimado', `${p.precio.toFixed(2)} € frente a una mediana de ${mediana.toFixed(2)} € en ${precios.length} ${origen}${directa ? '' : ` (estimación: máximo ${MAX_COMPETITIVIDAD_ESTIMADA} puntos sin dos lecturas directas)`}`, precios.map((x) => x.url));
   }
 
   /* ── Rentabilidad: comisión que recibiría TREIDILOR por una venta (máximo publicado), no el margen del comercio ── */
-  const comision = p.precio * a.comisionMaxima;
-  s('rentabilidad', comision >= 5 ? 20 : comision >= 2 ? 16 : comision >= 1 ? 11 : comision >= 0.5 ? 7 : comision >= 0.25 ? 4 : 1, 'estimado', `Comisión máxima por unidad ≈ ${comision.toFixed(2)} € (hasta ${(a.comisionMaxima * 100).toFixed(0)} %); no es un ingreso previsto`, [a.evidencias[0].url]);
+  const comision = p.precio * a.comisionEstandar;
+  s('rentabilidad', comision >= 5 ? 20 : comision >= 2 ? 16 : comision >= 1 ? 11 : comision >= 0.5 ? 7 : comision >= 0.25 ? 4 : 1, 'declarado', `Comisión estándar por unidad ≈ ${comision.toFixed(2)} € (${(a.comisionEstandar * 100).toFixed(0)} % publicado por el programa; no es un ingreso previsto)`, [a.evidencias.find((e) => /merchant-profile/.test(e.url))?.url ?? a.evidencias[0].url]);
 
   /* ── Calidad comercial ── */
   if (ficha) {
@@ -127,8 +148,13 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   const dimensiones = Object.fromEntries((Object.keys(PESOS) as Dimension[]).map((d) => [d, Math.min(PESOS[d], senales.filter((x) => x.dimension === d).reduce((n, x) => n + x.puntos, 0))])) as Record<Dimension, number>;
   const sinDatos = (Object.keys(PESOS) as Dimension[]).filter((d) => dimensiones[d] === 0);
   const sitios = new Set(senales.filter((x) => x.dimension === 'demanda' || x.dimension === 'tendencia').flatMap((x) => (x.urls ?? []).map(dominio))).size;
-  const confianza: Confianza = ficha && sitios >= 4 && sinDatos.length === 0 ? 'alta' : ficha && sitios >= 2 && dimensiones.demanda > 0 ? 'media' : 'baja';
-  return { total: Object.values(dimensiones).reduce((n, x) => n + x, 0), dimensiones, confianza, senales, sinDatos, comparaciones: precios };
+  const indirectos = senales.filter((x) => x.naturaleza === 'estimado' || x.naturaleza === 'inferido').reduce((n, x) => n + x.puntos, 0);
+  // La confianza alta exige que la puntuación no descanse materialmente en datos indirectos.
+  const confianza: Confianza = ficha && sitios >= 4 && sinDatos.length === 0 && indirectos < INDIRECTOS_MATERIALES ? 'alta' : ficha && sitios >= 2 && dimensiones.demanda > 0 ? 'media' : 'baja';
+  return {
+    total: Object.values(dimensiones).reduce((n, x) => n + x, 0), dimensiones, confianza, senales, sinDatos, comparaciones: precios, reglas: REGLAS, indirectos,
+    competencia: { directas: precios.filter((x) => x.metodo === 'directa').length, extractos: precios.filter((x) => x.metodo === 'extracto').length, estimada: precios.length >= 2 && leidos.size < 2 },
+  };
 }
 
 export type Decision = 'seleccionado' | 'observacion' | 'seguimiento' | 'sin_informacion' | 'descartado';

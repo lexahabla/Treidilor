@@ -42,6 +42,8 @@ const web = async (url) => {
   const u = String(url);
   pedidas.push(u);
   if (u.includes('trends.google')) return new Response('<rss><channel><item><title>pilas</title><ht:approx_traffic>2000+</ht:approx_traffic></item></channel></rss>', { status: 200 });
+  // Otras tiendas: sus fichas publican el precio en datos estructurados (lectura directa); sin esto la competitividad sería una estimación.
+  if (/\.example\//.test(u)) return u.endsWith('/robots.txt') ? new Response('', { status: 200 }) : new Response(`<script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Duracell Pila Plus alcalina grande', offers: { '@type': 'Offer', price: 26.5, priceCurrency: 'EUR', availability: 'https://schema.org/InStock' } })}</script>`, { status: 200 });
   const f = FILAS.find((x) => x.merchant_deep_link.startsWith(u));
   if (!f) return new Response('', { status: 404 });
   const r = new Response(pagina(f, FICHA), { status: 200 });

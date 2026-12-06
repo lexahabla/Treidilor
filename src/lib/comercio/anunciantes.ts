@@ -15,8 +15,10 @@ export interface Anunciante {
   dominio: string;
   mercado: 'ES';
   moneda: 'EUR';
-  /** Comisión MÁXIMA publicada por el programa (no garantizada). */
-  comisionMaxima: number;
+  /** Comisión ESTÁNDAR del programa (la que se aplica a cualquier venta); es la única que puntúa. */
+  comisionEstandar: number;
+  /** Techo publicado (promociones, escalones por volumen): sólo informativo, nunca puntúa. */
+  comisionMaxima?: number;
   /** Feed del anunciante en Awin. */
   feedId: string;
   /** true = la política de envíos del comercio declara el envío al mercado (para fichas sin ese dato estructurado). */
@@ -36,7 +38,7 @@ export const ANUNCIANTES: Anunciante[] = [
     dominio: 'ladrogueria.com',
     mercado: 'ES',
     moneda: 'EUR',
-    comisionMaxima: 0.05,
+    comisionEstandar: 0.05,
     feedId: '115855',
     envio: 'Envía a España peninsular y Portugal; no envía a Baleares, Canarias, Ceuta ni Melilla.',
     evidencias: [
@@ -66,7 +68,7 @@ export const ANUNCIANTES: Anunciante[] = [
     dominio: 'mibrofit.com',
     mercado: 'ES',
     moneda: 'EUR',
-    comisionMaxima: 0.12,
+    comisionEstandar: 0.12,
     feedId: '118730',
     envioDeclarado: true,
     parametrosFicha: 'country=ES',

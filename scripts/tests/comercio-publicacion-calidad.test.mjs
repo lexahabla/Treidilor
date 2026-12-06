@@ -66,15 +66,14 @@ test('puerta de publicación: una descripción verificada que no está en españ
   assert.deepEqual(P.motivosPublicacion(P.politicaPorDefecto(), v(INGLES)), ['descripcion_no_esta_en_espanol']);
 });
 
-test('ciclo: descripción en inglés → borrador sin publicar; con la de la ficha en español → publica en español', async () => {
-  const no = await ciclo(INGLES, INGLES);
-  assert.equal(no.productos.length, 0);
-  assert.equal(no.registro.estado === 'PUBLISHED', false);
+test('ciclo: descripción en inglés → borrador sin publicar; no se extrae texto de la página del comercio; con feed en español publica', async () => {
+  const no = await ciclo(INGLES, ESPANOL);
+  assert.equal(no.productos.length, 0, 'aunque la página tuviera texto en español, no se toma');
   assert.ok(no.registro.razones.includes('descripcion_no_esta_en_espanol'), JSON.stringify(no.registro.razones));
-  const si = await ciclo(INGLES, ESPANOL);
+  assert.equal(no.registro.ficha.descripcion, undefined, 'la descripción de la página no se almacena');
+  const si = await ciclo(ESPANOL, INGLES);
   assert.equal(si.productos.length, 1, si.r.mensaje);
   assert.ok(si.productos[0].description.startsWith('Reloj inteligente'));
-  assert.doesNotMatch(si.productos[0].description, /waterproof/);
 });
 
 test('comercio, red y precio comprobado en la ficha publicada', async () => {
