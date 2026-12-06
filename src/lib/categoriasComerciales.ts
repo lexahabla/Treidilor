@@ -91,15 +91,19 @@ export function resolverRaizComercial(categoriaSlugOId: string): string | null {
 
 /** Id de la categoría real que representa una raíz aprobada en categories.json (la propia raíz o su alias anterior); null si no hay ninguna. */
 export function idRealDeRaiz(raiz: string, categorias: Array<{ id: string; slug: string; parentId: string | null }> = getCategories()): string | null {
-  return (categorias.find((c) => !c.parentId && c.id === raiz) ?? categorias.find((c) => !c.parentId && resolverRaizComercial(c.id) === raiz))?.id ?? null;
+  // Sólo la propia raíz o su alias anterior: una categoría HISTÓRICA (informatica, sonido…) que mapea a la raíz no la representa.
+  return (categorias.find((c) => !c.parentId && c.id === raiz) ?? categorias.find((c) => !c.parentId && ALIAS_DE_RAIZ.get(c.id) === raiz))?.id ?? null;
+}
+
+/** Raíz aprobada a la que representa una categoría como propia (la raíz misma o su alias anterior); null para históricas y subcategorías. */
+export function raizPropiaDeCategoria(id: string): string | null {
+  return (RAICES_APROBADAS as readonly string[]).includes(id) ? id : ALIAS_DE_RAIZ.get(id) ?? null;
 }
 
 /** Slug de la categoría real que representa una raíz aprobada en categories.json (la propia raíz o su alias anterior). */
 export function slugRealDeRaiz(raiz: string, categorias: Array<{ id: string; slug: string; parentId: string | null }> = getCategories()): string {
-  const propia = categorias.find((c) => !c.parentId && c.id === raiz);
-  if (propia) return propia.slug;
-  const alias = categorias.find((c) => !c.parentId && resolverRaizComercial(c.id) === raiz);
-  return alias?.slug ?? raiz;
+  const real = idRealDeRaiz(raiz, categorias);
+  return categorias.find((c) => c.id === real)?.slug ?? raiz;
 }
 
 /** Nombre de visualización de una raíz aprobada. */

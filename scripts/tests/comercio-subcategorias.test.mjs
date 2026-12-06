@@ -107,10 +107,14 @@ test('portada del motor: la raíz de electrónica (id anterior) entra en «Compr
   const Po = await lib('comercio/portada.ts');
   const I = await lib('comercio/investigacion.ts');
   const electronica = { ...raiz('hogar-cocina'), id: 'electronica-y-tecnologia', slug: 'electronica-y-tecnologia', name: 'Electrónica y tecnología', icon: '⚡' };
-  const categorias = [...RAICES.filter((r) => r.id !== 'electronica-tecnologia'), electronica];
+  const historica = { ...raiz('hogar-cocina'), id: 'informatica', slug: 'informatica', name: 'Informática', icon: '💻' };
+  const categorias = [historica, ...RAICES.filter((r) => r.id !== 'electronica-tecnologia'), electronica];
   const prods = [1, 2, 3].map((n) => ficha(n, `Auricular ${n}`, 'electronica-y-tecnologia')).concat([4, 5].map((n) => ficha(n, `Bombilla ${n}`, 'hogar-cocina')));
   sembrar(prods, categorias);
-  assert.ok(C.idRealDeRaiz('electronica-tecnologia', categorias) === 'electronica-y-tecnologia');
+  assert.equal(C.idRealDeRaiz('electronica-tecnologia', categorias), 'electronica-y-tecnologia', 'ni la categoría histórica «informatica» ni ninguna otra representa a la raíz');
+  assert.equal(C.slugRealDeRaiz('electronica-tecnologia', categorias), 'electronica-y-tecnologia');
+  assert.equal(C.raizPropiaDeCategoria('informatica'), null);
+  assert.equal(C.raizPropiaDeCategoria('electronica-y-tecnologia'), 'electronica-tecnologia');
   assert.equal(C.idRealDeRaiz('hogar-cocina', categorias), 'hogar-cocina');
   assert.equal(C.idRealDeRaiz('electrodomesticos', categorias.filter((c) => c.id !== 'electrodomesticos')), null);
   const cats = Po.categoriasPorInteres(I.investigacionVacia(), {});
@@ -126,13 +130,14 @@ test('portada del motor: la raíz de electrónica (id anterior) entra en «Compr
 });
 
 test('iconos: las raíces con el icono genérico reciben el de la taxonomía aprobada; ids y URLs no cambian', async () => {
-  const categorias = RAICES.map((r) => ({ ...r, icon: r.id === 'hogar-cocina' || r.id === 'motor-movilidad' ? '📦' : '💄' }));
+  const categorias = [...RAICES.map((r) => ({ ...r, icon: r.id === 'hogar-cocina' || r.id === 'motor-movilidad' ? '📦' : '💄' })), { ...raiz('hogar-cocina'), id: 'accesorios-de-viaje', slug: 'accesorios-de-viaje', name: 'Accesorios de viaje', icon: '📦' }];
   sembrar([ficha(1, 'Producto', 'hogar-cocina')], categorias);
   const t = await tarea();
   assert.equal(t.datos.iconosCorregidos, 2);
   const guardadas = JSON.parse(fs.readFileSync(path.join(DATOS, 'categories.json'), 'utf8'));
   assert.equal(guardadas.find((c) => c.id === 'hogar-cocina').icon, C.iconoRaizAprobada('hogar-cocina'));
   assert.equal(guardadas.find((c) => c.id === 'motor-movilidad').icon, C.iconoRaizAprobada('motor-movilidad'));
+  assert.equal(guardadas.find((c) => c.id === 'accesorios-de-viaje').icon, '📦', 'una categoría histórica no se toca');
   assert.deepEqual(guardadas.map((c) => c.id), categorias.map((c) => c.id), 'los ids no cambian');
   assert.equal((await tarea()).datos.iconosCorregidos, 0, 'idempotente');
 });

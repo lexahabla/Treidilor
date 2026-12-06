@@ -38,7 +38,7 @@ import { dataFile } from '../paths';
 import { readProductsFromFile, writeProductsToFile } from '../productStore';
 import { readLockedFields } from '../reimportMerge';
 import { aplicarPlanTaxonomia } from '../abastecimiento/taxonomiaDinamica';
-import { iconoRaizAprobada } from '../categoriasComerciales';
+import { iconoRaizAprobada, raizPropiaDeCategoria } from '../categoriasComerciales';
 import { buildPurchaseUrl, hasAffiliateTracking } from '../purchaseUrl';
 import { clasificarProducto } from '../taxonomia/clasificar';
 import { nodoPorId, RAICES_APROBADAS } from '../taxonomia/arbol';
@@ -217,7 +217,7 @@ function organizarSubcategorias(ahora: Date, politica: Parameters<typeof reevalu
   for (const c of cercanas.slice(0, 10)) hallar(t, { tipo: 'subcategoria_candidata', clase: 'detectado', objeto: c.id, detalle: `${c.fichas} ficha(s) de ${c.vendedores} vendedor(es); mínimo ${cfg.minimoCandidatos} y ${cfg.minimoVendedores}${c.sinPadre ? '; su raíz aún no existe como categoría' : ''}.` });
   for (const d of dudosos.slice(0, 8)) hallar(t, { tipo: 'sin_subcategoria_dudosa', clase: 'investigar', detalle: d });
   // Las raíces con el icono genérico de «carpeta» comparten símbolo con otras: se les pone el de la taxonomía aprobada (sólo el icono; ids y URLs no cambian).
-  const iconos = getCategories().filter((c) => !c.parentId).map((c) => ({ c, raiz: resolverRaizComercial(c.id) })).filter((x): x is { c: (typeof categorias)[number]; raiz: string } => Boolean(x.raiz) && ['📦', '', undefined].includes(x.c.icon as string | undefined) && iconoRaizAprobada(x.raiz!) !== '📦');
+  const iconos = getCategories().filter((c) => !c.parentId).map((c) => ({ c, raiz: raizPropiaDeCategoria(c.id) })).filter((x): x is { c: (typeof categorias)[number]; raiz: string } => Boolean(x.raiz) && ['📦', '', undefined].includes(x.c.icon as string | undefined) && iconoRaizAprobada(x.raiz!) !== '📦');
   if (iconos.length) {
     if (corregir) writeCategories(getCategories().map((c) => { const i = iconos.find((x) => x.c.id === c.id); return i ? { ...c, icon: iconoRaizAprobada(i.raiz) } : c; }));
     for (const { c, raiz } of iconos) hallar(t, { tipo: 'icono_de_categoria', clase: 'correccion_segura', objeto: c.id, detalle: `Icono ${c.icon || '(vacío)'} → ${iconoRaizAprobada(raiz)} (el de la taxonomía aprobada).`, corregido: corregir });
