@@ -10,7 +10,7 @@
  * ==============================================================================
  */
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
-import { consumoApiDelDia, leerEstado, registrarConsumoApi } from '../abastecimiento/estado';
+import { hayPresupuestoPara, registrarConsumoApi } from '../abastecimiento/estado';
 import type { Politica } from '../abastecimiento/tipos';
 import { AliExpressConnector, type DetalleAliExpress } from '../networks/connectors/aliexpress';
 import { readProductsFromFile, writeProductsToFile } from '../productStore';
@@ -92,8 +92,8 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
   const items = leerVigilados();
   const lista = Object.values(items);
   if (!lista.length) return out;
-  const hayPresupuesto = () => consumoApiDelDia(leerEstado().estado, ahora.toISOString().slice(0, 10)).llamadas < ctx.politica.presupuestoApiDiario;
-  const anotar = (red: string) => registrarConsumoApi(red, 1, { global: ctx.politica.presupuestoApiDiario }, ahora);
+  const hayPresupuesto = () => hayPresupuestoPara(ctx.politica, 1, ahora);
+  const anotar = (red: string) => registrarConsumoApi(red, 1, { global: ctx.politica.presupuestoApiDiario }, ahora, 'reverificacion');
   const veredictos = new Map<string, Veredicto>();
 
   // Las más antiguas primero (las nunca leídas, al principio): con más de 50 fichas todas se revisan por turnos.

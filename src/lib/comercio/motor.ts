@@ -20,7 +20,7 @@ import { hayRelevo } from '../abastecimiento/relevo';
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
 import { construirCandidatos, registroDeImportacion, resumirCandidatos } from '../abastecimiento/candidatos';
 import { ejecutarCircuito, soltarCerrojo, tomarCerrojo } from '../abastecimiento/circuito';
-import { consumoApiDelDia, leerEstado, registrarConsumoApi } from '../abastecimiento/estado';
+import { conOrigen, hayPresupuestoPara, leerEstado, registrarConsumoApi } from '../abastecimiento/estado';
 import { calcularCandidatos, ejecutarLote, type Contexto } from '../abastecimiento/lotes';
 import { processChunk } from '../jsonImport/service';
 import type { DetalleAliExpress } from '../networks/connectors/aliexpress';
@@ -72,6 +72,11 @@ export interface Registro {
   puntuacion?: Puntuacion;
   /** Puntuaciones anteriores conservadas al cambiar las reglas (nunca se reescriben). */
   historial?: Array<{ en: string; reglas: string; total: number; confianza: string; dimensiones: Record<string, number>; decision?: string }>;
+  /**
+   * Ficha ya publicada que, con las reglas vigentes, ya no supera los criterios: NO se retira (es reversible y la decide una persona),
+   * pero no se destaca en la portada y el motor le busca datos nuevos. Se limpia sola si vuelve a superarlos.
+   */
+  revision?: { estado: 'reevaluar'; desde: string; en: string; motivo: string; total: number; confianza: string; decision: string; reglas: string };
   /** Notas añadidas después (p. ej. recálculos con reglas nuevas de productos ya publicados). */
   anotaciones?: Array<Record<string, unknown>>;
   razones: string[];
@@ -135,6 +140,8 @@ export interface ContextoMotor extends OpcionesInvestigacion {
   simular?: boolean;
   detalleAliExpress?: (ids: string[]) => Promise<Map<string, DetalleAliExpress>>;
   amazon?: typeof buscarAmazon;
+  /** Sólo manual: permite búsquedas nuevas de investigación (consumen los créditos diarios). */
+  permitirBusquedas?: boolean;
 }
 
 export function condicionesMotor(ctx: ContextoMotor = {}): { puede: boolean; motivos: string[]; modo: 'off' | 'dry' | 'auto' } {
@@ -250,6 +257,35 @@ export function fuenteDeCandidatos(productos: Array<Record<string, unknown>>, re
     r.candidatos.forEach((c: Candidato, i: number) => cache.set(c.clave, productos[i] as Record<string, any>));
     return { candidatos: r.candidatos, resumen: resumirCandidatos(r.candidatos), cache, clasificadorDisponible: true, sincronizadoEn: new Date().toISOString() };
   };
+}
+
+/**
+ * Vuelve a puntuar lo ya publicado con las reglas y la evidencia de hoy. La puntuación REGISTRADA no se toca: sólo se marca o se
+ * desmarca `revision`. Devuelve cuántas fichas cambiaron de estado.
+ */
+export function actualizarRevisiones(items: Record<string, Registro>, ofertas: Map<string, Oferta>, inv: ReturnType<typeof leerInvestigacion>, umbral: number, rendimiento: Record<string, { visitas: number; salidas: number }>, ahora: Date): number {
+  let cambios = 0;
+  for (const r of Object.values(items)) {
+    const o = ofertas.get(r.clave);
+    if (r.estado !== 'PUBLISHED' || !r.ficha || !o) continue;
+    const p = puntuar({ titulo: o.titulo, marca: o.marca, tipo: o.tipo, raiz: o.raiz ?? '', precio: r.ficha.precio ?? o.precio ?? 0, descripcion: o.descripcion, imagenes: o.imagenes.length, gtin: o.gtin }, o.a, inv, r.ficha, rendimiento[o.raiz ?? '']);
+    const decision = decidir(p, umbral);
+    if (decision === 'seleccionado') { if (r.revision) { delete r.revision; cambios++; } continue; }
+    if (!r.revision) cambios++;
+    r.revision = { estado: 'reevaluar', desde: r.revision?.desde ?? ahora.toISOString(), en: ahora.toISOString(), motivo: `Con las reglas ${p.reglas ?? ''} puntúa ${p.total}/100 con confianza ${p.confianza}: ya no supera los criterios (umbral ${umbral}, confianza alta).`, total: p.total, confianza: p.confianza, decision, reglas: p.reglas ?? '' };
+  }
+  return cambios;
+}
+
+/** Revisión de lo publicado con las ofertas indicadas (cualquier fuente, también la copia local de los feeds). Guarda sólo si algo cambió. */
+export function reevaluarPublicados(filas: Array<Record<string, string>>, ahora: Date, politica: Politica, corregir = true): { revisados: number; cambios: number; marcados: string[] } {
+  const items = leerProductosComerciales();
+  const ofertas = new Map<string, Oferta>();
+  for (const f of filas) { const o = ofertaDeFila(f); if (o) ofertas.set(`awin:${o.id}:${o.a.mercado}`, o); }
+  const revisados = Object.values(items).filter((r) => r.estado === 'PUBLISHED' && r.ficha && ofertas.has(r.clave)).length;
+  const cambios = actualizarRevisiones(items, ofertas, leerInvestigacion(), politica.comercio.umbralSeleccion, rendimientoPorRaiz(ahora), ahora);
+  if (cambios && corregir) guardarProductos(items);
+  return { revisados, cambios, marcados: Object.values(items).filter((r) => r.revision?.estado === 'reevaluar').map((r) => r.productId ?? r.clave) };
 }
 
 /* ───────────────────────── Medición y aprendizaje ───────────────────────── */
@@ -377,11 +413,13 @@ export const claveCiclo = (ahora: Date) => `com-${ahora.toISOString().slice(0, 1
 
 const metricasVacias = (): Ejecucion['metricas'] => ({ consultas: 0, filas: 0, descubiertos: 0, enriquecidos: 0, seleccionados: 0, observacion: 0, descartados: 0, borradores: 0, listos: 0, publicados: 0, publicables: 0, revalidados: 0, actualizados: 0, retirados: 0, repuestos: 0, borradoresImportados: 0, asinDetectados: 0, fuentesNuevas: 0, preciosDeCompetencia: 0 });
 
+/** ¿Queda presupuesto PARA ESTE ORIGEN? Lo manual no puede tocar la reserva de lo programado. */
 function presupuesto(politica: Politica, ahora: Date, peticiones = 1): boolean {
-  const c = consumoApiDelDia(leerEstado().estado, ahora.toISOString().slice(0, 10));
-  return c.llamadas + peticiones <= politica.presupuestoApiDiario;
+  return hayPresupuestoPara(politica, peticiones, ahora);
 }
-const anotar = (politica: Politica, ahora: Date) => registrarConsumoApi('comercio', 1, { global: politica.presupuestoApiDiario }, ahora);
+const anotar = (politica: Politica, ahora: Date, tarea?: string) => registrarConsumoApi('comercio', 1, { global: politica.presupuestoApiDiario }, ahora, tarea);
+/** Una ficha leída hace menos de esto no se vuelve a pedir: dos ciclos seguidos no pagan dos veces la misma lectura. */
+export const HORAS_REUSO_FICHA = 6;
 
 /** Reparte por raíz (la mejor de cada una por turnos) para que ninguna categoría acapare. */
 export function equilibrar<T extends { raiz: string | null; total: number }>(lista: T[], maximo: number): T[] {
@@ -392,7 +430,16 @@ export function equilibrar<T extends { raiz: string | null; total: number }>(lis
   return out;
 }
 
+/**
+ * Un ciclo lanzado por el programador (o sin actor) gasta de la reserva programada. Cualquier otro (panel, API, scripts) es MANUAL:
+ * no toca esa reserva y, salvo `permitirBusquedas`, no hace búsquedas nuevas de investigación (usa las guardadas).
+ */
 export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutado: boolean; mensaje: string; motivos: string[]; ejecucion?: Ejecucion }> {
+  const programado = !ctx.actor || ctx.actor === 'programador';
+  return conOrigen(programado ? 'programado' : 'manual', 'motor', () => ejecutarCicloInterno(programado || ctx.permitirBusquedas ? ctx : { ...ctx, sinBusquedas: true }));
+}
+
+async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: boolean; mensaje: string; motivos: string[]; ejecucion?: Ejecucion }> {
   const ahora = ctx.ahora ?? new Date();
   const cond = condicionesMotor(ctx);
   if (!cond.puede) return { ejecutado: false, mensaje: `No se ejecuta: ${cond.motivos.join(', ')}.`, motivos: cond.motivos };
@@ -436,7 +483,7 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
       if (previo?.estado === 'LIMITADA' && /AssociateNotEligible/.test(previo.incidencia ?? '') && ahora.getTime() - Date.parse(previo.en) < 7 * 86_400_000) ej.amazon = `Sin nueva consulta: ${previo.incidencia}`;
       else if (presupuesto(politica, ahora)) {
         const r = await (ctx.amazon ?? buscarAmazon)('más vendidos hogar', { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora });
-        if (r.estado !== 'sin_credenciales') anotar(politica, ahora);
+        if (r.estado !== 'sin_credenciales') anotar(politica, ahora, 'amazon');
         deAmazon = r.productos; ej.amazon = r.mensaje;
         observar('amazon', r.estado === 'ok' ? 'OPERATIVA' : r.estado === 'no_elegible' ? 'LIMITADA' : r.estado === 'sin_credenciales' ? 'PENDIENTE_DE_CONFIGURACION' : 'SIN_SERVICIO', r.mensaje, ahora);
       }
@@ -451,11 +498,11 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     try {
       if (!presupuesto(politica, ahora)) throw new Error('presupuesto_api_agotado');
       let filas: Array<Record<string, string>>;
-      if (ctx.filas) { filas = await ctx.filas(); anotar(politica, ahora); }
+      if (ctx.filas) { filas = await ctx.filas(); anotar(politica, ahora, 'feeds'); }
       else {
         const r = await filasDeAnunciantes({ ahora, fetchImpl: ctx.fetchImpl });
         filas = r.filas;
-        for (let i = 0; i < r.descargas; i++) anotar(politica, ahora);
+        for (let i = 0; i < r.descargas; i++) anotar(politica, ahora, 'feeds');
         r.avisos.forEach((x) => fallo(`feed:${x}`));
       }
       ej.metricas.filas = filas.length;
@@ -508,9 +555,15 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     const aEnriquecer = equilibrar(aptas, cfg.fichasPorCiclo);
     for (const x of aEnriquecer) {
       if (parado()) { fallo('interrumpido_por_parada'); break; }
+      const previa = items[x.clave];
+      if (previa.ficha && previa.enriquecidoEn && ahora.getTime() >= Date.parse(previa.enriquecidoEn) && ahora.getTime() - Date.parse(previa.enriquecidoEn) < HORAS_REUSO_FICHA * 3_600_000) {
+        ej.metricas.enriquecidos += 1;
+        items[x.clave] = { ...previa, puntuacion: evaluar(x.clave, x.o, previa.ficha), razones: motivosDeFicha(x.o, previa.ficha) };
+        continue; // lectura reciente: sin petición
+      }
       if (!presupuesto(politica, ahora)) { fallo('presupuesto_api_agotado'); break; }
       const r = await leerFichaComercio(x.o.urlComercio!, x.o.a, { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora, variante: { referencia: x.o.referencia, id: x.o.sku } });
-      anotar(politica, ahora);
+      anotar(politica, ahora, 'fichas');
       const reg = items[x.clave];
       if (!r.ficha) { items[x.clave] = { ...reg, estado: 'ERROR', razones: [r.error ?? 'ficha_no_leida'] }; fallo(`ficha:${x.o.id}:${r.error}`); }
       else {
@@ -532,7 +585,8 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
     }
     reevaluar();
     // Una consulta de precios sólo se gasta si, aun sumando toda la competitividad, el producto podría llegar al umbral.
-    const candidatosCompetencia = alAlcance.filter((x) => items[x.clave].puntuacion!.total - items[x.clave].puntuacion!.dimensiones.competitividad + MARGEN_COMPETENCIA >= cfg.umbralSeleccion).sort((a, b) => items[b.clave].puntuacion!.total - items[a.clave].puntuacion!.total).slice(0, cfg.consultasCompetencia);
+    const reevaluables = Object.values(items).filter((r) => r.estado === 'PUBLISHED' && r.revision?.estado === 'reevaluar' && r.ficha && ofertas.has(r.clave)).map((r) => ({ clave: r.clave, o: ofertas.get(r.clave)!, raiz: r.raiz, total: r.puntuacion?.total ?? 0 }));
+    const candidatosCompetencia = [...alAlcance.filter((x) => items[x.clave].puntuacion!.total - items[x.clave].puntuacion!.dimensiones.competitividad + MARGEN_COMPETENCIA >= cfg.umbralSeleccion).sort((a, b) => items[b.clave].puntuacion!.total - items[a.clave].puntuacion!.total), ...reevaluables].slice(0, cfg.consultasCompetencia);
     let consultasTienda = 0;
     for (const x of candidatosCompetencia) {
       const ficha = items[x.clave].ficha!;
@@ -540,7 +594,7 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
       const leerPrecios = async (clave: string) => {
         const c = inv.consultas[clave];
         if (!c || c.error || (c.preciosEn && ahora.getTime() - Date.parse(c.preciosEn) < 3 * 86_400_000)) return;
-        const r = await preciosDeCompetidores({ marca: x.o.marca, titulo: x.o.titulo, gtin: x.o.gtin, precio: ficha.precio! }, c.fuentes, x.o.a.dominio, { fetchImpl: ctx.fetchImpl, ahora, permitir: () => !parado() && presupuesto(politica, ahora), anotar: () => anotar(politica, ahora) });
+        const r = await preciosDeCompetidores({ marca: x.o.marca, titulo: x.o.titulo, gtin: x.o.gtin, precio: ficha.precio! }, c.fuentes, x.o.a.dominio, { fetchImpl: ctx.fetchImpl, ahora, permitir: () => !parado() && presupuesto(politica, ahora), anotar: () => anotar(politica, ahora, 'competencia') });
         Object.assign(c, { precios: r.precios, revisadas: r.revisadas, preciosEn: ahora.toISOString() });
         ej.metricas.preciosDeCompetencia += r.precios.length;
       };
@@ -568,6 +622,7 @@ export async function ejecutarCiclo(ctx: ContextoMotor = {}): Promise<{ ejecutad
       } catch (error) { fallo(`competencia:${(error as Error).message}`); }
     }
     reevaluar();
+    actualizarRevisiones(items, ofertas, inv, cfg.umbralSeleccion, rendimiento, ahora);
     guardarInvestigacion(inv);
     for (const x of aEnriquecer) {
       const reg = items[x.clave];
@@ -675,7 +730,7 @@ export function vistaMotor() {
   const metricas = getProductAnalytics().filter((m) => catalogo.has(m.productId));
   return {
     modo: politica.comercio.modo, errores, configuracion: politica.comercio, condiciones: condicionesMotor(), enCurso,
-    parada: motor.parada, consumo: motor.consumoApi, presupuesto: politica.presupuestoApiDiario,
+    parada: motor.parada, consumo: motor.consumoApi, presupuesto: politica.presupuestoApiDiario, reservaProgramada: politica.reservaProgramadaApi,
     ultima: estado.ejecuciones.at(-1) ?? null, ejecuciones: estado.ejecuciones.slice(-10).reverse(), proxima: proximaEjecucion(),
     investigacion: { ultima: inv.ultima, consultas: Object.keys(inv.consultas).length, tendencias: inv.tendencias.terminos.length },
     porEstado,

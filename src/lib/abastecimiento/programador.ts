@@ -21,7 +21,7 @@
  */
 import { autoimportacionGlobalActiva, cargarPolitica, limiteDeEscalon } from './politica';
 import { condicionesCircuito, ejecutarCircuito, type Condiciones, type ResultadoCircuito } from './circuito';
-import { leerEstado } from './estado';
+import { conOrigen, leerEstado } from './estado';
 import { escalonEfectivo } from './escalones';
 import { importadosEnDia } from './lotes';
 import { descubrimientoGlobalActivo, tickDescubrimiento } from './descubrimiento';
@@ -83,7 +83,7 @@ export function startAbastecimientoScheduler(): void {
   const tick = async () => {
     try {
       if (descubrimientoGlobalActivo()) {
-        const d = await tickDescubrimiento();
+        const d = await conOrigen('programado', 'descubrimiento', () => tickDescubrimiento());
         if (d.ejecutada) console.log(`[Descubrimiento] ${d.mensaje}`);
       }
     } catch (error) {
@@ -106,7 +106,7 @@ export function startAbastecimientoScheduler(): void {
       console.error('[Mantenimiento] Tick falló:', error);
     }
     try {
-      const r = await tickProgramador();
+      const r = await conOrigen('programado', 'circuito', () => tickProgramador());
       if (r.ejecutado) console.log(`[Abastecimiento] ${r.mensaje}`);
     } catch (error) {
       console.error('[Abastecimiento] Tick del programador falló:', error);

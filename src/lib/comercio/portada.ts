@@ -38,10 +38,17 @@ export const leerEstadoPortada = (): EstadoPortada => ({ ultimaVersion: null, ve
 
 type Any = Record<string, any>;
 
+/** Fichas publicadas que el motor marcó «a reevaluar»: no se destacan. */
+export function productosARevisar(): Set<string> {
+  const items = leerJson<{ items?: Record<string, { productId?: string; revision?: { estado?: string } }> }>('comercio-productos.json', {}).items ?? {};
+  return new Set(Object.values(items).filter((r) => r.productId && r.revision?.estado === 'reevaluar').map((r) => String(r.productId)));
+}
+
 export function productosElegibles(ahora = new Date()): Any[] {
+  const aRevisar = productosARevisar();
   const porId = new Map((readProductsFromFile() as Any[]).map((p) => [p.id, p]));
   return Object.values(leerVigilados())
-    .filter((v) => !v.retirado && v.verificadoEn && ahora.getTime() - Date.parse(v.verificadoEn) <= HORAS_VIGENCIA * 3_600_000)
+    .filter((v) => !v.retirado && !aRevisar.has(v.productId) && v.verificadoEn && ahora.getTime() - Date.parse(v.verificadoEn) <= HORAS_VIGENCIA * 3_600_000)
     .map((v) => porId.get(v.productId))
     .filter((p): p is Any => Boolean(p && !p.retirado && typeof p.price === 'number' && p.price > 0 && p.category_id && hasAffiliateTracking(String(p.affiliateUrl ?? '')) && isSafeImageUrl(String(p.image ?? ''))));
 }

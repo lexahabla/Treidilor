@@ -34,7 +34,7 @@ import { indiceCatalogo, registroDeImportacion } from './candidatos';
 import { iniciarTrabajo } from './actividad';
 import { hayRelevo } from './relevo';
 import { circuitoEnCurso, soltarCerrojo, tomarCerrojo } from './circuito';
-import { consumoApiDelDia, leerEstado, registrarConsumoApi } from './estado';
+import { conOrigen, consumoApiDelDia, leerEstado, registrarConsumoApi, restanteParaOrigen } from './estado';
 import { calcularCandidatos, guardarCandidatos, leerCandidatosGuardados } from './lotes';
 import { anotarHallazgos, leerRechazados } from './memoria';
 import { cargarPolitica, evaluarCandidato } from './politica';
@@ -78,6 +78,7 @@ export interface ContextoDescubrimiento {
   /** Sólo pruebas y simulaciones: política en memoria y conectores sin red. */
   politica?: Politica;
   conector?: (red: string) => unknown;
+  origen?: 'programado' | 'manual';
 }
 
 function politicaDe(ctx: ContextoDescubrimiento) {
@@ -185,7 +186,7 @@ const metricasVacias = (): Metricas => ({ consultas: 0, peticiones: 0, recibidos
 
 function restanteDe(politica: Politica, red: string, ahora: Date): { global: number; red: number; limiteRed?: number } {
   const consumo = consumoApiDelDia(leerEstado().estado, ahora.toISOString().slice(0, 10));
-  const global = Math.max(0, politica.presupuestoApiDiario - consumo.llamadas);
+  const global = restanteParaOrigen(politica, ahora);
   const limiteRed = politica.porRed[red]?.presupuestoApiDiario;
   return { global, red: Math.min(global, typeof limiteRed === 'number' ? Math.max(0, limiteRed - (consumo.porRed[red] ?? 0)) : global), limiteRed };
 }
@@ -197,7 +198,12 @@ function publicadosEnCache(): Set<string> {
   return out;
 }
 
+/** El descubrimiento es una tarea programada: gasta de la reserva salvo que se pida lo contrario (`origen: 'manual'`). */
 export async function ejecutarRonda(ctx: ContextoDescubrimiento = {}): Promise<ResultadoRonda> {
+  return conOrigen(ctx.origen ?? 'programado', 'descubrimiento', () => ejecutarRondaInterna(ctx));
+}
+
+async function ejecutarRondaInterna(ctx: ContextoDescubrimiento): Promise<ResultadoRonda> {
   const ahora = ctx.ahora ?? new Date();
   const cond = condicionesDescubrimiento(ahora, ctx);
   if (!cond.puede) return { ejecutada: false, mensaje: `No se ejecuta: ${cond.motivos.join(', ')}.`, motivos: cond.motivos };
@@ -232,7 +238,7 @@ export async function ejecutarRonda(ctx: ContextoDescubrimiento = {}): Promise<R
       const { productos, estado: resultado } = await conContador(contador, () => buscarConEstado(conector, params));
       if (contador.enviadas) {
         m.peticiones += contador.enviadas;
-        registrarConsumoApi(q.red, contador.enviadas, { global: politica.presupuestoApiDiario, porRed: { [q.red]: quedan.limiteRed } }, ahora);
+        registrarConsumoApi(q.red, contador.enviadas, { global: politica.presupuestoApiDiario, porRed: { [q.red]: quedan.limiteRed } }, ahora, 'descubrimiento');
       }
       m.consultas += 1;
       if (resultado.estado === 'ok' || resultado.estado === 'sin_resultados') {

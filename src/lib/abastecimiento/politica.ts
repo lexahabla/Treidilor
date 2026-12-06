@@ -149,6 +149,7 @@ export function politicaPorDefecto(): Politica {
     comercio: { ...COMERCIO_POR_DEFECTO },
     exigirInformacionComercial: true,
     presupuestoApiDiario: 0,
+    reservaProgramadaApi: 70,
     horaEjecucionUTC: 6,
     diasPrecioCaducado: 14,
     actualizadaEn: null,
@@ -364,6 +365,9 @@ export function validarPolitica(raw: unknown): { politica: Politica; errores: st
   if (raw.exigirInformacionComercial !== undefined && raw.exigirInformacionComercial !== true) errores.push('exigirInformacionComercial: no se puede relajar desde el archivo');
   if (raw.presupuestoApiDiario !== undefined) {
     if (entero(raw.presupuestoApiDiario, 0, 100_000)) p.presupuestoApiDiario = raw.presupuestoApiDiario; else errores.push('presupuestoApiDiario: entero ≥ 0');
+  }
+  if (raw.reservaProgramadaApi !== undefined) {
+    if (entero(raw.reservaProgramadaApi, 0, 100_000)) p.reservaProgramadaApi = raw.reservaProgramadaApi; else errores.push('reservaProgramadaApi: entero ≥ 0');
   }
   if (raw.horaEjecucionUTC !== undefined) {
     if (entero(raw.horaEjecucionUTC, 0, 23)) p.horaEjecucionUTC = raw.horaEjecucionUTC; else errores.push('horaEjecucionUTC: entero 0-23');

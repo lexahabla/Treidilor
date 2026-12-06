@@ -241,6 +241,8 @@ export interface Politica {
   ebayCampanaValidada: boolean;
   /** Llamadas externas a APIs permitidas al día (el circuito actual usa SOLO la caché: 0). */
   presupuestoApiDiario: number;
+  /** Parte del presupuesto diario reservada a lo programado (descubrimiento, ciclo comercial, mantenimiento): lo manual no puede gastarla. */
+  reservaProgramadaApi: number;
   /** Hora UTC a partir de la cual el programador ejecuta el lote del día. */
   horaEjecucionUTC: number;
   /** Supervisión: días tras los que un precio se considera caducado. */

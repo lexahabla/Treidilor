@@ -37,6 +37,11 @@ export function urlDeAnunciante(base: string, feedId: string): string | null {
   return base.replace(/\/fid\/[^/]+/, `/fid/${feedId}`).replace(/\/bid\/[^/]+/, '');
 }
 
+/** Filas de los feeds YA guardados, sin descargar nada (para revisiones sin consumo de llamadas). */
+export function filasEnCopia(anunciantes: Anunciante[] = ANUNCIANTES): Array<Record<string, string>> {
+  return anunciantes.flatMap((a) => (a.feedId ? leer(a)?.filas ?? [] : []));
+}
+
 export interface ResultadoFeeds { filas: Array<Record<string, string>>; descargas: number; avisos: string[] }
 
 export async function filasDeAnunciantes(opts: { ahora?: Date; fetchImpl?: typeof fetch; urlBase?: string; anunciantes?: Anunciante[] } = {}): Promise<ResultadoFeeds> {

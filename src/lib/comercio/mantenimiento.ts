@@ -24,7 +24,7 @@ import { hayRelevo } from '../abastecimiento/relevo';
 import { hayTrabajoVivo, iniciarTrabajo } from '../abastecimiento/actividad';
 import { cargarPolitica } from '../abastecimiento/politica';
 import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
-import { consumoApiDelDia, leerEstado } from '../abastecimiento/estado';
+import { conOrigen, consumoApiDelDia, leerEstado, restanteParaOrigen } from '../abastecimiento/estado';
 import { categoriasDeProducto, categoriasVisibles, resolverRaizComercial } from '../categoriasComerciales';
 import { getCatalogProducts } from '../catalog';
 import { getCategories } from '../categories';
@@ -40,8 +40,9 @@ import { buildPurchaseUrl, hasAffiliateTracking } from '../purchaseUrl';
 import { clasificarProducto } from '../taxonomia/clasificar';
 import { RAICES_APROBADAS } from '../taxonomia/arbol';
 import { leerInvestigacion } from './investigacion';
-import { leerEstadoMotor, leerProductosComerciales, rendimientoPorRaiz } from './motor';
-import { actualizarPortada, leerEstadoPortada } from './portada';
+import { leerEstadoMotor, leerProductosComerciales, rendimientoPorRaiz, reevaluarPublicados } from './motor';
+import { actualizarPortada, leerEstadoPortada, productosARevisar } from './portada';
+import { filasEnCopia } from './feeds';
 import { leerFuentes } from './fuentes';
 import { leerVigilados, vigilar } from './reverificacion';
 
@@ -149,6 +150,19 @@ function cobertura(): Tarea {
   return t;
 }
 
+/* ───────────── 2b · publicados que ya no cumplen los criterios ───────────── */
+
+/** Vuelve a puntuar lo publicado con las reglas de hoy y los feeds ya guardados (sin llamadas). Marca, nunca retira. */
+function revisarPublicados(ahora: Date, umbralPolitica: Parameters<typeof reevaluarPublicados>[2], corregir: boolean): Tarea {
+  const t = tarea('publicados', 'Publicados a reevaluar');
+  const r = reevaluarPublicados(filasEnCopia(), ahora, umbralPolitica, corregir);
+  const items = leerProductosComerciales();
+  for (const reg of Object.values(items).filter((x) => x.revision?.estado === 'reevaluar')) hallar(t, { tipo: 'publicado_a_reevaluar', clase: 'humano', objeto: reg.productId ?? reg.clave, detalle: `${reg.revision!.motivo} Sigue publicada; no se destaca en la portada. Desde ${reg.revision!.desde.slice(0, 10)}.`, corregido: false });
+  t.datos = { revisados: r.revisados, cambios: r.cambios, marcados: r.marcados };
+  t.resumen = `${r.revisados} ficha(s) publicadas por el motor revisadas con las reglas de hoy: ${r.marcados.length} a reevaluar (sin retirar ni destacar).`;
+  return t;
+}
+
 /* ───────────── 3 · portada ───────────── */
 
 function auditarPortada(ahora: Date, corregir: boolean, publicar: boolean): Tarea {
@@ -158,6 +172,7 @@ function auditarPortada(ahora: Date, corregir: boolean, publicar: boolean): Tare
   const vig = leerVigilados();
   let ids: string[] = [];
   try { ids = (JSON.parse(estado.firma ?? '[]')[2] as Array<[string, string[]]>).filter(([b]) => !/categorias$/.test(b)).flatMap(([, refs]) => refs); } catch { /* sin firma: no hay versión del motor que auditar */ }
+  const aRevisar = productosARevisar();
   const vistos = new Set<string>(); let invalidos = 0, repetidos = 0;
   for (const id of ids) {
     const p = P.get(id), v = vig[id];
@@ -165,6 +180,7 @@ function auditarPortada(ahora: Date, corregir: boolean, publicar: boolean): Tare
     if (!p) motivos.push('ya no existe'); else {
       if (p.retirado) motivos.push('retirado del escaparate');
       if (p.inStock === false) motivos.push('sin existencias');
+      if (aRevisar.has(id)) motivos.push('marcado a reevaluar: ya no supera los criterios');
       if (!hasAffiliateTracking(enlaceDeSalida(p))) motivos.push('enlace sin afiliación');
       if (!v?.verificadoEn || ahora.getTime() - Date.parse(v.verificadoEn) > 72 * 3_600_000) motivos.push('precio sin reverificar en 72 h');
     }
@@ -302,14 +318,14 @@ function actividadComercial(ahora: Date): Tarea {
 
 /* ───────────── 7 · consumo ───────────── */
 
-function consumo(ahora: Date, presupuesto: number): Tarea {
+function consumo(ahora: Date, presupuesto: number, reserva: number): Tarea {
   const t = tarea('consumo', 'Consumo y límites');
   const c = consumoApiDelDia(leerEstado().estado, ahora.toISOString().slice(0, 10));
   let tavily: { creditos: number; peticiones: number } | null = null;
   try { const r = JSON.parse(fs.readFileSync(dataFile('research-credits.json'), 'utf-8')); tavily = r.day === ahora.toISOString().slice(0, 10) ? { creditos: r.today?.credits ?? 0, peticiones: r.today?.requests ?? 0 } : { creditos: 0, peticiones: 0 }; } catch { /* sin archivo */ }
-  t.datos = { llamadasDelMotor: c.llamadas, presupuesto, porRed: c.porRed, tavilyHoy: tavily, mantenimiento: { llamadasExternas: 0 } };
+  t.datos = { llamadasDelMotor: c.llamadas, presupuesto, reservaProgramada: reserva, restanteManual: restanteParaOrigen({ presupuestoApiDiario: presupuesto, reservaProgramadaApi: reserva }, ahora, 'manual'), restanteProgramado: restanteParaOrigen({ presupuestoApiDiario: presupuesto, reservaProgramadaApi: reserva }, ahora, 'programado'), porOrigen: c.porOrigen, porTarea: c.porTarea, porFuente: c.porRed, tavilyHoy: tavily, mantenimiento: { llamadasExternas: 0 } };
   if (c.llamadas >= presupuesto) hallar(t, { tipo: 'presupuesto_agotado', clase: 'humano', detalle: `El presupuesto diario de ${presupuesto} llamadas está agotado: el próximo ciclo comercial no podrá leer ofertas hasta las 00:00 UTC.` });
-  t.resumen = `Llamadas del motor hoy: ${c.llamadas}/${presupuesto}${tavily ? ` · Tavily: ${tavily.creditos} crédito(s)` : ''}. El mantenimiento no hace llamadas externas.`;
+  t.resumen = `Llamadas hoy: ${c.llamadas}/${presupuesto} (programadas ${c.porOrigen.programado}, manuales ${c.porOrigen.manual}; reserva programada ${reserva}; libres para lo manual ${t.datos.restanteManual})${tavily ? ` · Tavily: ${tavily.creditos} crédito(s)` : ''}. El mantenimiento no hace llamadas externas.`;
   return t;
 }
 
@@ -337,11 +353,12 @@ export async function ejecutarMantenimiento(ctx: ContextoMantenimiento = {}): Pr
     const pasos: Array<[string, () => Tarea]> = [
       ['salud_catalogo', () => saludCatalogo(ahora, politica.diasPrecioCaducado)],
       ['cobertura', () => cobertura()],
+      ['publicados', () => revisarPublicados(ahora, politica, corregir)],
       ['portada', () => auditarPortada(ahora, corregir, publicarPortada)],
       ['historias', () => revisarHistorias(ahora, politica.diasPrecioCaducado, corregir)],
       ['precios', () => preciosYDisponibilidad(ahora, politica.diasPrecioCaducado, corregir)],
       ['actividad', () => actividadComercial(ahora)],
-      ['consumo', () => consumo(ahora, politica.presupuestoApiDiario)],
+      ['consumo', () => consumo(ahora, politica.presupuestoApiDiario, politica.reservaProgramadaApi)],
     ];
     for (const [id, paso] of pasos) {
       let t: Tarea;
@@ -376,7 +393,7 @@ export async function tickMantenimiento(ahora = new Date(), ctx: ContextoManteni
   const hoy = leerEjecucionesMantenimiento().filter((e) => e.clave === claveMantenimiento(ahora) && e.actor === (ctx.actor ?? 'programador'));
   if (hoy.some((e) => e.estado === 'completa' || e.estado === 'parcial')) return { ejecutado: false, mensaje: 'El mantenimiento de hoy ya se ejecutó.', motivo: 'ya_hecho' };
   if (hoy.filter((e) => e.estado !== 'omitida').length >= MAX_INTENTOS_DIA) return { ejecutado: false, mensaje: 'Demasiados intentos hoy: se reintenta mañana.', motivo: 'demasiados_intentos' };
-  const r = await ejecutarMantenimiento({ ...ctx, ahora });
+  const r = await conOrigen('programado', 'mantenimiento', () => ejecutarMantenimiento({ ...ctx, ahora }));
   if (r.estado === 'omitida') return { ejecutado: false, mensaje: `Mantenimiento aplazado: ${r.motivo}.`, motivo: r.motivo };
   return { ejecutado: true, mensaje: `Mantenimiento ${r.clave}: ${r.estado}; ${r.totales.correccion_segura} corrección(es) segura(s), ${r.totales.humano} incidencia(s) para una persona.` };
 }

@@ -32,7 +32,7 @@ const m = v?.ultima?.metricas;
         <li><span class="mc-etq">Emergencia</span><strong>{v.parada.activa ? '⛔ PARADO' : '✅ Sin parada'}</strong><span class="mc-ayuda">{v.parada.activa ? v.parada.motivos.map((x) => x.detalle).join(' · ') : 'La parada impide cualquier publicación.'}</span></li>
         <li><span class="mc-etq">Última ejecución</span><strong>{v.ultima ? formatoFecha(v.ultima.empezada) : 'Ninguna'}</strong><span class="mc-ayuda">{v.ultima ? `${v.ultima.modo.toUpperCase()} · ${v.ultima.terminada ? 'terminada' : 'sin terminar'}` : ''}</span></li>
         <li><span class="mc-etq">Próxima</span><strong>{v.proxima ? formatoFecha(v.proxima) : '—'}</strong><span class="mc-ayuda">Un ciclo al día desde las {v.configuracion.horaUTC}:00 UTC.</span></li>
-        <li><span class="mc-etq">Peticiones hoy</span><strong>{formatoNumero(v.consumo.llamadas)} / {formatoNumero(v.presupuesto)}</strong><span class="mc-ayuda">{Object.entries(v.consumo.porRed).map(([k, n]) => `${k}: ${n}`).join(' · ')}</span></li>
+        <li><span class="mc-etq">Peticiones hoy</span><strong>{formatoNumero(v.consumo.llamadas)} / {formatoNumero(v.presupuesto)}</strong><span class="mc-ayuda">{Object.entries(v.consumo.porRed).map(([k, n]) => `${k}: ${n}`).join(' · ')}</span><span class="mc-ayuda">Programadas {v.consumo.porOrigen?.programado ?? 0} · manuales {v.consumo.porOrigen?.manual ?? 0} · reserva programada {v.reservaProgramada}.</span></li>
         <li><span class="mc-etq">Límites</span><strong>{v.configuracion.maxPorEjecucion} por ciclo · {v.configuracion.maxDiarias} al día</strong><span class="mc-ayuda">Umbral de selección: {v.configuracion.umbralSeleccion}/100.</span></li>
       </ul>
 

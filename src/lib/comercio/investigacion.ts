@@ -41,6 +41,8 @@ export interface OpcionesInvestigacion {
   ahora?: Date;
   buscar?: (input: ResearchInput) => Promise<ResearchOutcome>;
   fetchImpl?: typeof fetch;
+  /** Sólo usa lo ya guardado: no lanza búsquedas nuevas (ejecuciones manuales). */
+  sinBusquedas?: boolean;
 }
 
 export function interpretarTendencias(xml: string): Tendencia[] {
@@ -56,6 +58,7 @@ export async function consultar(inv: Investigacion, c: Omit<Consulta, 'consultad
   const ahora = opts.ahora ?? new Date();
   const previa = inv.consultas[c.clave];
   if (previa && !previa.error && reciente(previa.consultadoEn, ahora, vigenciaDe(c.clave))) return false;
+  if (opts.sinBusquedas) return false;
   const input: ResearchInput = { query: c.consulta.slice(0, 200), country: 'ES', language: 'es', max: 6 };
   const r = await (opts.buscar ?? ((i) => runResearch(CLIENTE_INVESTIGACION, i)))(input);
   inv.consultas[c.clave] = {

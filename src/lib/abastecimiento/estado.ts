@@ -18,6 +18,7 @@
  * interruptor global y la política sigan apagados.
  * ==============================================================================
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import { dataFile } from '../paths';
 import { escribirJson } from './almacen';
@@ -84,7 +85,7 @@ export interface EstadoAutomatizacion {
   parada: { activa: boolean; motivos: MotivoParada[]; desde: string | null; reanudadaEn: string | null; reanudadaPor: string | null };
   historialParadas: Array<{ desde: string | null; hasta: string; motivos: MotivoParada[]; reanudadaPor: string; nota: string }>;
   escalon: { actual: number; desde: string | null; historial: Array<{ en: string; de: number; a: number; actor: string; motivo: string }> };
-  consumoApi: { dia: string | null; llamadas: number; porRed: Record<string, number> };
+  consumoApi: { dia: string | null; llamadas: number; porRed: Record<string, number>; porOrigen: Record<OrigenConsumo, number>; porTarea: Record<string, number> };
   ejecuciones: EjecucionCircuito[];
   integridad: RegistroIntegridad[];
   supervision: { en: string | null; revisados: number; alertas: AlertaSupervision[] };
@@ -97,7 +98,7 @@ export function estadoInicial(): EstadoAutomatizacion {
     parada: { activa: false, motivos: [], desde: null, reanudadaEn: null, reanudadaPor: null },
     historialParadas: [],
     escalon: { actual: 1, desde: null, historial: [] },
-    consumoApi: { dia: null, llamadas: 0, porRed: {} },
+    consumoApi: { dia: null, llamadas: 0, porRed: {}, porOrigen: { programado: 0, manual: 0 }, porTarea: {} },
     ejecuciones: [],
     integridad: [],
     supervision: { en: null, revisados: 0, alertas: [] },
@@ -118,7 +119,7 @@ function normalizar(raw: unknown): EstadoAutomatizacion | null {
     parada: { ...base.parada, ...raw.parada, motivos: Array.isArray(raw.parada.motivos) ? raw.parada.motivos : [] },
     historialParadas: Array.isArray(raw.historialParadas) ? raw.historialParadas : [],
     escalon: { ...base.escalon, ...(esObj(raw.escalon) ? raw.escalon : {}), actual: escalonActual, historial: Array.isArray(raw.escalon?.historial) ? raw.escalon.historial : [] },
-    consumoApi: esObj(raw.consumoApi) ? { ...base.consumoApi, ...raw.consumoApi, porRed: esObj(raw.consumoApi.porRed) ? raw.consumoApi.porRed : {} } : base.consumoApi,
+    consumoApi: esObj(raw.consumoApi) ? { ...base.consumoApi, ...raw.consumoApi, porRed: esObj(raw.consumoApi.porRed) ? raw.consumoApi.porRed : {}, porOrigen: { programado: Number(raw.consumoApi.porOrigen?.programado) || 0, manual: Number(raw.consumoApi.porOrigen?.manual) || 0 }, porTarea: esObj(raw.consumoApi.porTarea) ? raw.consumoApi.porTarea : {} } : base.consumoApi,
     ejecuciones: Array.isArray(raw.ejecuciones) ? raw.ejecuciones : [],
     integridad: Array.isArray(raw.integridad) ? raw.integridad : [],
     supervision: esObj(raw.supervision) ? { ...base.supervision, ...raw.supervision, alertas: Array.isArray(raw.supervision.alertas) ? raw.supervision.alertas : [] } : base.supervision,
@@ -195,20 +196,50 @@ export function reanudar(actor: string, nota = ''): { ok: boolean; mensaje: stri
 /* ───────────────────────── PRESUPUESTO DE API ───────────────────────── */
 
 /** Consumo del día (se reinicia al cambiar de día UTC). */
-export function consumoApiDelDia(e: EstadoAutomatizacion, dia: string): { llamadas: number; porRed: Record<string, number> } {
-  return e.consumoApi.dia === dia ? { llamadas: e.consumoApi.llamadas, porRed: e.consumoApi.porRed } : { llamadas: 0, porRed: {} };
+export function consumoApiDelDia(e: EstadoAutomatizacion, dia: string): { llamadas: number; porRed: Record<string, number>; porOrigen: Record<OrigenConsumo, number>; porTarea: Record<string, number> } {
+  return e.consumoApi.dia === dia
+    ? { llamadas: e.consumoApi.llamadas, porRed: e.consumoApi.porRed, porOrigen: e.consumoApi.porOrigen, porTarea: e.consumoApi.porTarea }
+    : { llamadas: 0, porRed: {}, porOrigen: { programado: 0, manual: 0 }, porTarea: {} };
 }
+
+/* ───────────── Reserva de llamadas para lo programado ─────────────
+ * El presupuesto diario es UNO, pero una parte (`reservaProgramadaApi`) sólo puede gastarla el descubrimiento, el ciclo
+ * comercial y el mantenimiento que lanza el programador. Una ejecución manual (panel, API, scripts) usa únicamente lo que
+ * quede libre una vez descontada la parte de la reserva que lo programado aún no ha gastado. */
+export type OrigenConsumo = 'programado' | 'manual';
+const contexto = new AsyncLocalStorage<{ origen: OrigenConsumo; tarea: string }>();
+/** Ejecuta `fn` marcando todo el consumo que haga (también el asíncrono) con este origen y tarea. */
+export const conOrigen = <T,>(origen: OrigenConsumo, tarea: string, fn: () => T): T => contexto.run({ origen, tarea }, fn);
+/** Sin marca, el consumo es MANUAL: lo programado tiene que declararse. */
+export const origenActual = (): { origen: OrigenConsumo; tarea: string } => contexto.getStore() ?? { origen: 'manual', tarea: 'manual' };
+export const RESERVA_PROGRAMADA_POR_DEFECTO = 70;
+
+export interface LimitesApi { presupuestoApiDiario: number; reservaProgramadaApi?: number }
+/** Llamadas que el origen actual todavía puede hacer hoy. */
+export function restanteParaOrigen(limites: LimitesApi, ahora = new Date(), origen: OrigenConsumo = origenActual().origen): number {
+  const c = consumoApiDelDia(leerEstado().estado, ahora.toISOString().slice(0, 10));
+  const total = Math.max(0, limites.presupuestoApiDiario);
+  const libre = Math.max(0, total - c.llamadas);
+  if (origen === 'programado') return libre;
+  const reserva = Math.min(total, Math.max(0, limites.reservaProgramadaApi ?? 0));
+  return Math.max(0, libre - Math.max(0, reserva - c.porOrigen.programado));
+}
+export const hayPresupuestoPara = (limites: LimitesApi, llamadas = 1, ahora = new Date()): boolean => restanteParaOrigen(limites, ahora) >= llamadas;
 
 /**
  * Registra llamadas EXTERNAS (descubrimiento futuro). Hoy el circuito sólo usa la caché y no llama a nada.
  * Si se supera el presupuesto diario (global o de la red), se activa la parada `presupuesto_api`.
  */
-export function registrarConsumoApi(red: string, llamadas: number, limites: { global: number; porRed?: Record<string, number | undefined> }, ahora = new Date()): { dentro: boolean } {
+export function registrarConsumoApi(red: string, llamadas: number, limites: { global: number; porRed?: Record<string, number | undefined> }, ahora = new Date(), tarea?: string): { dentro: boolean } {
+  const { origen, tarea: tareaDelContexto } = origenActual();
   const dia = ahora.toISOString().slice(0, 10);
   let dentro = true;
   const estado = actualizarEstado((e) => {
-    if (e.consumoApi.dia !== dia) e.consumoApi = { dia, llamadas: 0, porRed: {} };
+    if (e.consumoApi.dia !== dia) e.consumoApi = { dia, llamadas: 0, porRed: {}, porOrigen: { programado: 0, manual: 0 }, porTarea: {} };
     e.consumoApi.llamadas += llamadas;
+    e.consumoApi.porOrigen[origen] = (e.consumoApi.porOrigen[origen] ?? 0) + llamadas;
+    const clave = `${origen}:${tarea ?? tareaDelContexto}`;
+    e.consumoApi.porTarea[clave] = (e.consumoApi.porTarea[clave] ?? 0) + llamadas;
     e.consumoApi.porRed[red] = (e.consumoApi.porRed[red] ?? 0) + llamadas;
     const limRed = limites.porRed?.[red];
     dentro = e.consumoApi.llamadas <= limites.global && (typeof limRed !== 'number' || e.consumoApi.porRed[red] <= limRed);
