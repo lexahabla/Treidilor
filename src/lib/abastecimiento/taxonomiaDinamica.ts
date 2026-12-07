@@ -10,7 +10,7 @@
  * ==============================================================================
  */
 import { createCategory, getCategories, type Category } from '../categories';
-import { iconoRaizAprobada } from '../categoriasComerciales';
+import { iconoRaizAprobada, idEnCatalogo, idRealDeRaiz } from '../categoriasComerciales';
 import { RAICES_APROBADAS, nodoPorId } from '../taxonomia/arbol';
 import { evaluarCandidato } from './politica';
 import type { Candidato, Politica } from './tipos';
@@ -47,12 +47,13 @@ export function planTaxonomia(candidatos: Candidato[], politica: Politica, ahora
   const crear: CategoriaPropuesta[] = [];
   const cercanas: CategoriaPropuesta[] = [];
   for (const id of RAICES_APROBADAS) {
-    if (!existe.has(id)) crear.push({ id, nombre: nodoPorId(id)!.nombre, padre: null, candidatos: porRaiz.get(id) ?? 0, vendedores: 0 });
+    if (!idRealDeRaiz(id, categorias)) crear.push({ id, nombre: nodoPorId(id)!.nombre, padre: null, candidatos: porRaiz.get(id) ?? 0, vendedores: 0 });
   }
   for (const [id, g] of [...porSub].sort((a, b) => a[0].localeCompare(b[0]))) {
     const nodo = nodoPorId(id);
-    if (!nodo || nodo.nivel !== 2 || existe.has(id) || !(RAICES_APROBADAS as readonly string[]).includes(nodo.padre!)) continue;
-    const propuesta = { id, nombre: nodo.nombre, padre: nodo.padre, candidatos: g.n, vendedores: g.vendedores.size };
+    const real = idEnCatalogo(id, categorias);
+    if (!nodo || nodo.nivel !== 2 || existe.has(real) || !(RAICES_APROBADAS as readonly string[]).includes(nodo.padre!)) continue;
+    const propuesta = { id: real, nombre: nodo.nombre, padre: idEnCatalogo(nodo.padre!, categorias), candidatos: g.n, vendedores: g.vendedores.size };
     if (g.n >= politica.taxonomia.minimoCandidatos && g.vendedores.size >= politica.taxonomia.minimoVendedores) crear.push(propuesta);
     else cercanas.push(propuesta);
   }

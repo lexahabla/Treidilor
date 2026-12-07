@@ -39,8 +39,12 @@ import { calcularCandidatos, guardarCandidatos, leerCandidatosGuardados } from '
 import { anotarHallazgos, leerRechazados } from './memoria';
 import { cargarPolitica, evaluarCandidato } from './politica';
 import { aplicarPlanTaxonomia, planTaxonomia } from './taxonomiaDinamica';
+import { calcularCobertura } from './cobertura';
+import { veredictoDe } from './veredicto';
+import { idEnCatalogo } from '../categoriasComerciales';
 import type { Candidato, Politica } from './tipos';
 
+export { veredictoDe, type Veredicto } from './veredicto';
 export const ARCHIVO_DESCUBRIMIENTO = 'abastecimiento-descubrimiento.json';
 const MAX_RONDAS = 60;
 const SIN_FECHA = '9999-12-31T00:00:00.000Z';
@@ -126,24 +130,28 @@ export function consultasPosibles(politica: Politica): Consulta[] {
   return out;
 }
 
-export function planificarRonda(politica: Politica, estado: EstadoDescubrimiento, cobertura: Record<string, number>, ahora = new Date()): Consulta[] {
+export function planificarRonda(politica: Politica, estado: EstadoDescubrimiento, cobertura: Record<string, number>, ahora = new Date(), carencias: Record<string, number> = {}): Consulta[] {
+  const carencia = (c: Consulta) => carencias[c.subcategoriaId ?? ''] ?? 0;
+  const cubierta = (c: Consulta) => (carencia(c) > 0 ? 0 : 1);
   const d = politica.descubrimiento;
   const pausada = (red: string) => { const h = estado.redes[red]?.pausadaHasta; return Boolean(h && Date.parse(h) > ahora.getTime()); };
   const enfriando = (c: Consulta) => { const u = estado.consultas[c.clave]?.ultima; return Boolean(u && (ahora.getTime() - Date.parse(u)) / 86_400_000 < d.enfriamientoDias); };
   const agotada = (c: Consulta) => ((estado.consultas[c.clave]?.sinNuevosSeguidos ?? 0) >= 2 ? 1 : 0);
   const libres = consultasPosibles(politica).filter((c) => !pausada(c.red) && !enfriando(c))
-    .sort((a, b) => agotada(a) - agotada(b) || (estado.consultas[a.clave]?.ultima ?? '').localeCompare(estado.consultas[b.clave]?.ultima ?? '') || a.prioridad - b.prioridad || a.clave.localeCompare(b.clave));
+    .sort((a, b) => agotada(a) - agotada(b) || cubierta(a) - cubierta(b) || (estado.consultas[a.clave]?.ultima ?? '').localeCompare(estado.consultas[b.clave]?.ultima ?? '') || carencia(b) - carencia(a) || a.prioridad - b.prioridad || a.clave.localeCompare(b.clave));
+  const porSub: Record<string, number> = {};
   const porRed: Record<string, number> = {};
   const porRaiz: Record<string, number> = {};
   const elegidas: Consulta[] = [];
   const cabe = (c: Consulta) => (porRed[c.red] ?? 0) < (d.consultasPorRonda[c.red] ?? 0) && !elegidas.includes(c);
-  const tomar = (c: Consulta) => { elegidas.push(c); porRed[c.red] = (porRed[c.red] ?? 0) + 1; if (c.raizId) porRaiz[c.raizId] = (porRaiz[c.raizId] ?? 0) + 1; };
+  const tomar = (c: Consulta) => { elegidas.push(c); porRed[c.red] = (porRed[c.red] ?? 0) + 1; if (c.subcategoriaId) porSub[c.subcategoriaId] = (porSub[c.subcategoriaId] ?? 0) + 1; if (c.raizId) porRaiz[c.raizId] = (porRaiz[c.raizId] ?? 0) + 1; };
   libres.filter((c) => !c.raizId && cabe(c)).forEach(tomar);
   const raices = [...RAICES_APROBADAS].sort((a, b) => (cobertura[a] ?? 0) - (cobertura[b] ?? 0));
   // Cada vuelta da una búsqueda a la raíz que menos lleva (a igualdad, la que menos productos tiene): reparto parejo con ventaja a los huecos.
   for (;;) {
     const siguiente = [...raices].sort((a, b) => (porRaiz[a] ?? 0) - (porRaiz[b] ?? 0) || raices.indexOf(a) - raices.indexOf(b))
-      .map((r) => libres.find((c) => c.raizId === r && cabe(c))).find(Boolean);
+      // Dentro de la raíz, primero la subcategoría a la que menos búsquedas se han dado en esta ronda (se conserva el orden anterior entre iguales).
+      .map((r) => libres.filter((c) => c.raizId === r && cabe(c)).sort((a, b) => (porSub[a.subcategoriaId!] ?? 0) - (porSub[b.subcategoriaId!] ?? 0))[0]).find(Boolean);
     if (!siguiente) break;
     tomar(siguiente);
   }
@@ -151,20 +159,6 @@ export function planificarRonda(politica: Politica, estado: EstadoDescubrimiento
 }
 
 /* ───────────────────────── Veredictos y cobertura ───────────────────────── */
-export type Veredicto = 'admisible' | 'publicado' | 'revision' | 'caducado' | 'rechazado';
-
-export function veredictoDe(c: Candidato, politica: Politica, ahora = new Date()): { veredicto: Veredicto; motivos: string[] } {
-  if (c.estado === 'publicado') return { veredicto: 'publicado', motivos: [] };
-  const ev = evaluarCandidato(politica, c, ahora);
-  if (ev.admitido) return { veredicto: 'admisible', motivos: [] };
-  const motivos = [...new Set([...c.motivos.filter((m) => !m.startsWith('aviso:')), ...ev.motivos.filter((m) => !m.startsWith('estado_'))])];
-  const fuera = c.clasificacion?.motivo?.startsWith('fuera_de_taxonomia');
-  if (c.estado === 'descartado' || fuera || motivos.includes('precio_bajo_minimo')) return { veredicto: 'rechazado', motivos: fuera ? ['fuera_de_taxonomia', ...motivos] : motivos };
-  // Un dato caducado no pide una decisión: la próxima búsqueda lo refresca (o lo retira).
-  if (motivos.includes('sincronizacion_antigua')) return { veredicto: 'caducado', motivos };
-  return { veredicto: 'revision', motivos };
-}
-
 export function coberturaPorRaiz(candidatos: Candidato[], politica: Politica, ahora = new Date()) {
   const publicados = conteosPorRaiz();
   const out: Record<string, { nombre: string; publicados: number; admisibles: number; revision: number }> = {};
@@ -218,7 +212,8 @@ async function ejecutarRondaInterna(ctx: ContextoDescubrimiento): Promise<Result
       const previos = leerCandidatosGuardados()?.candidatos ?? [];
       const filas = coberturaPorRaiz(previos, politica, ahora);
       const cobertura = Object.fromEntries(Object.entries(filas).map(([id, f]) => [id, f.publicados + f.admisibles]));
-      estado.ronda = { clave: cond.clave, dia: cond.dia, empezada: ahora.toISOString(), terminada: null, plan: planificarRonda(politica, estado, cobertura, ahora), hechas: [], metricas: metricasVacias() };
+      const carencias = Object.fromEntries(calcularCobertura({ politica, candidatos: previos, ahora }).subcategorias.map((s) => [s.id, s.faltaBuscar]));
+      estado.ronda = { clave: cond.clave, dia: cond.dia, empezada: ahora.toISOString(), terminada: null, plan: planificarRonda(politica, estado, cobertura, ahora, carencias), hechas: [], metricas: metricasVacias() };
       guardar(estado);
     }
     const ronda = estado.ronda!;
@@ -332,6 +327,7 @@ export function vistaDescubrimiento(ahora = new Date()) {
     politica: { descubrimiento: politica.descubrimiento, taxonomia: politica.taxonomia, ebayCampanaValidada: politica.ebayCampanaValidada, presupuestoApiDiario: politica.presupuestoApiDiario, existeCategorias: getCategories().length },
     consumo: { usadas: consumo.llamadas, presupuesto: politica.presupuestoApiDiario, porRed: consumo.porRed },
     candidatosGeneradosEn: guardados?.generadoEn ?? null,
+    subcategorias: calcularCobertura({ politica, candidatos, ahora }),
     cobertura: Object.entries(coberturaPorRaiz(candidatos, politica, ahora)).map(([id, f]) => ({ id, ...f, rondasSinValidos: estado.raicesSinValidos[id] ?? 0 })),
     categoriasPorCrear: plan.crear,
     categoriasCercanas: plan.cercanas,
@@ -354,8 +350,9 @@ export async function paqueteImportacion(ahora = new Date()) {
   let sinCategoria = 0;
   for (const c of candidatos) {
     if (!evaluarCandidato(politica, c, ahora).admitido) continue;
-    const categoryId = c.clasificacion!.categoriaId!;
-    const destino = resolveImportTarget({ categoryId, subcategoryId: c.clasificacion?.subcategoriaId ?? '' }, categorias).target ?? resolveImportTarget({ categoryId }, categorias).target;
+    const categoryId = idEnCatalogo(c.clasificacion!.categoriaId!, categorias);
+    const subcategoryId = c.clasificacion?.subcategoriaId ? idEnCatalogo(c.clasificacion.subcategoriaId, categorias) : '';
+    const destino = resolveImportTarget({ categoryId, subcategoryId }, categorias).target ?? resolveImportTarget({ categoryId }, categorias).target;
     if (!destino) { sinCategoria += 1; continue; }
     const k = `${destino.categoryId}|${destino.subcategoryId ?? ''}`;
     const g = grupos.get(k) ?? { target: { categoryId: destino.categoryId, ...(destino.subcategoryId ? { subcategoryId: destino.subcategoryId } : {}) }, claves: [], records: [] };
@@ -363,5 +360,8 @@ export async function paqueteImportacion(ahora = new Date()) {
     g.records.push(registroDeImportacion(c, cache.get(c.clave) ?? {}));
     grupos.set(k, g);
   }
-  return { generadoEn: ahora.toISOString(), formato: 'json-import', grupos: [...grupos.values()], sinCategoriaDeDestino: sinCategoria };
+  // Las subcategorías con más carencia, primero.
+  const falta = new Map(calcularCobertura({ politica, candidatos, ahora }).subcategorias.map((s) => [idEnCatalogo(s.id, categorias), s.falta]));
+  const ordenados = [...grupos.values()].sort((a, b) => (falta.get(b.target.subcategoryId ?? '') ?? 0) - (falta.get(a.target.subcategoryId ?? '') ?? 0));
+  return { generadoEn: ahora.toISOString(), formato: 'json-import', grupos: ordenados, sinCategoriaDeDestino: sinCategoria };
 }

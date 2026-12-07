@@ -100,6 +100,21 @@ export function raizPropiaDeCategoria(id: string): string | null {
   return (RAICES_APROBADAS as readonly string[]).includes(id) ? id : ALIAS_DE_RAIZ.get(id) ?? null;
 }
 
+/**
+ * Traduce un id del árbol aprobado (raíz, subcategoría o familia) al que existe de verdad en categories.json: la raíz de electrónica
+ * conserva su id anterior y sus subcategorías cuelgan de él. Ningún identificador existente cambia.
+ */
+export function idEnCatalogo(idArbol: string, categorias: Array<{ id: string; slug: string; parentId: string | null }> = getCategories()): string {
+  const [raiz, ...resto] = String(idArbol ?? '').split('--');
+  return [idRealDeRaiz(raiz, categorias) ?? raiz, ...resto].join('--');
+}
+
+/** Inverso de `idEnCatalogo`: del id guardado en categories.json o en una ficha al id del árbol aprobado. */
+export function idEnArbol(idCatalogo: string): string {
+  const [raiz, ...resto] = String(idCatalogo ?? '').split('--');
+  return [raizPropiaDeCategoria(raiz) ?? raiz, ...resto].join('--');
+}
+
 /** Slug de la categoría real que representa una raíz aprobada en categories.json (la propia raíz o su alias anterior). */
 export function slugRealDeRaiz(raiz: string, categorias: Array<{ id: string; slug: string; parentId: string | null }> = getCategories()): string {
   const real = idRealDeRaiz(raiz, categorias);

@@ -15,6 +15,7 @@
  * Los borradores viven en `comercio-productos.json`: nunca en products.json.
  * ==============================================================================
  */
+import { idEnCatalogo } from '../categoriasComerciales';
 import { hayTrabajoVivo, iniciarTrabajo, recogerCortados } from '../abastecimiento/actividad';
 import { hayRelevo } from '../abastecimiento/relevo';
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
@@ -256,9 +257,9 @@ export function fuenteDeCandidatos(productos: Array<Record<string, unknown>>, re
         const p = productos.find((x) => x.title === e.titulo) as { categoriaOrigen?: string; merchantId?: string } | undefined;
         const a = anunciantePorId(String(p?.merchantId ?? ''));
         const raiz = a ? raizDeCategoria(a, String(p?.categoriaOrigen ?? '')) : null;
-        if (!raiz || !categorias.some((c) => c.id === raiz)) return { categoriaId: null, subcategoriaId: null, familiaId: null, confianza: 'sin_clasificar', motivo: 'categoria_del_comercio_sin_destino' };
+        if (!raiz || !categorias.some((c) => c.id === idEnCatalogo(raiz, categorias))) return { categoriaId: null, subcategoriaId: null, familiaId: null, confianza: 'sin_clasificar', motivo: 'categoria_del_comercio_sin_destino' };
         const propia = clasificarProducto({ titulo: e.titulo });
-        const sub = propia.categoriaId === raiz && categorias.some((c) => c.id === propia.subcategoriaId && c.parentId === raiz) ? propia.subcategoriaId : null;
+        const sub = propia.categoriaId === raiz && categorias.some((c) => c.id === idEnCatalogo(String(propia.subcategoriaId), categorias) && c.parentId === idEnCatalogo(raiz, categorias)) ? propia.subcategoriaId : null;
         return { categoriaId: raiz, subcategoriaId: sub, familiaId: null, confianza: 'segura', motivo: 'categoria_declarada_por_el_comercio' };
       },
     });

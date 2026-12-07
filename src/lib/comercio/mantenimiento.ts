@@ -28,7 +28,7 @@ import { hayTrabajoVivo, iniciarTrabajo } from '../abastecimiento/actividad';
 import { cargarPolitica } from '../abastecimiento/politica';
 import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
 import { conOrigen, consumoApiDelDia, leerEstado, restanteParaOrigen } from '../abastecimiento/estado';
-import { categoriasDeProducto, categoriasVisibles, MINIMO_SUBCATEGORIA_VISIBLE, resolverRaizComercial } from '../categoriasComerciales';
+import { categoriasDeProducto, categoriasVisibles, idEnArbol, idEnCatalogo, MINIMO_SUBCATEGORIA_VISIBLE, resolverRaizComercial } from '../categoriasComerciales';
 import { getCatalogProducts } from '../catalog';
 import { getCategories, writeCategories } from '../categories';
 import { readHomeLayout } from '../homeLayout/store';
@@ -205,15 +205,18 @@ function organizarSubcategorias(ahora: Date, politica: Parameters<typeof reevalu
       if (sufijo(actual) !== sufijo(sub) && actual !== sub) { mal++; hallar(t, { tipo: 'subcategoria_discutible', clase: 'humano', objeto: p.id, detalle: `Está en «${sufijo(actual)}» y el clasificador propone «${sufijo(sub)}» con seguridad.` }); }
       continue;
     }
-    if (existentes.has(sub)) { if (!readLockedFields(p as never).includes('subcategory_id')) asignar.push({ p, sub }); else dudosos.push(`${p.id}: subcategoría bloqueada`); continue; }
-    const g = faltantes.get(sub) ?? { n: 0, vendedores: new Set<string>(), productos: [] };
-    g.n++; g.vendedores.add(String(p.merchant ?? p.network ?? '?')); g.productos.push(p); faltantes.set(sub, g);
+    const real = idEnCatalogo(sub, categorias);
+    if (existentes.has(real)) { if (!readLockedFields(p as never).includes('subcategory_id')) asignar.push({ p, sub: real }); else dudosos.push(`${p.id}: subcategoría bloqueada`); continue; }
+    const g = faltantes.get(real) ?? { n: 0, vendedores: new Set<string>(), productos: [] };
+    g.n++; g.vendedores.add(String(p.merchant ?? p.network ?? '?')); g.productos.push(p); faltantes.set(real, g);
   }
   // Subcategorías aprobadas que faltan y cumplen el mínimo de la política (gestor existente; sin padre existente no se puede crear).
   const cfg = politica.taxonomia;
-  const crear = [...faltantes].filter(([id, g]) => cfg.crearCategorias && g.n >= cfg.minimoCandidatos && g.vendedores.size >= cfg.minimoVendedores && existentes.has(String(nodoPorId(id)?.padre)))
-    .map(([id, g]) => ({ id, nombre: nodoPorId(id)!.nombre, padre: nodoPorId(id)!.padre!, candidatos: g.n, vendedores: g.vendedores.size }));
-  const cercanas = [...faltantes].filter(([id]) => !crear.some((c) => c.id === id)).map(([id, g]) => ({ id, fichas: g.n, vendedores: g.vendedores.size, sinPadre: !existentes.has(String(nodoPorId(id)?.padre)) }));
+  const nodoDe = (id: string) => nodoPorId(idEnArbol(id));
+  const padreDe = (id: string) => idEnCatalogo(String(nodoDe(id)?.padre), categorias);
+  const crear = [...faltantes].filter(([id, g]) => cfg.crearCategorias && g.n >= cfg.minimoCandidatos && g.vendedores.size >= cfg.minimoVendedores && existentes.has(padreDe(id)))
+    .map(([id, g]) => ({ id, nombre: nodoDe(id)!.nombre, padre: padreDe(id), candidatos: g.n, vendedores: g.vendedores.size }));
+  const cercanas = [...faltantes].filter(([id]) => !crear.some((c) => c.id === id)).map(([id, g]) => ({ id, fichas: g.n, vendedores: g.vendedores.size, sinPadre: !existentes.has(padreDe(id)) }));
   let creadas: string[] = [];
   if (corregir && crear.length) {
     const r = aplicarPlanTaxonomia({ crear, cercanas: [] });

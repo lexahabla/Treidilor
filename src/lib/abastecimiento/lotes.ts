@@ -37,6 +37,7 @@ import { getCategories, type Category } from '../categories';
 import { loadDeletedSnapshot } from '../deletedIdentity';
 import { processChunk } from '../jsonImport/service';
 import { resolveImportTarget } from '../jsonImport/categoryResolver';
+import { idEnCatalogo } from '../categoriasComerciales';
 import { isPipelineJobRunning } from '../pipeline/job';
 import { isBuildCatalogJobRunning } from '../buildCatalog/job';
 import { ARCHIVO_CANDIDATOS, escribirJson, leerCandidatosGuardados } from './almacen';
@@ -133,9 +134,10 @@ export function importadosEnDia(dia: string): number {
 }
 
 function destinoDe(c: Candidato, categorias: Category[]): ImportTarget | null {
-  const cat = c.clasificacion?.categoriaId;
-  if (!cat) return null;
-  const conSub = resolveImportTarget({ categoryId: cat, subcategoryId: c.clasificacion?.subcategoriaId ?? '' }, categorias);
+  if (!c.clasificacion?.categoriaId) return null;
+  const cat = idEnCatalogo(c.clasificacion.categoriaId, categorias);
+  const sub = c.clasificacion.subcategoriaId ? idEnCatalogo(c.clasificacion.subcategoriaId, categorias) : '';
+  const conSub = resolveImportTarget({ categoryId: cat, subcategoryId: sub }, categorias);
   if (conSub.target) return conSub.target;
   return resolveImportTarget({ categoryId: cat }, categorias).target ?? null;
 }

@@ -1,0 +1,102 @@
+---
+/**
+ * TREIDILOR — Panel de abastecimiento · bloque «Cobertura por subcategoría».
+ * Pintado en el servidor. La única acción es guardar objetivos (POST /api/admin/abastecimiento/descubrimiento, accion «objetivo»).
+ * Las categorías se crean y editan donde siempre: aquí sólo se consultan.
+ */
+import BloquePlegable from '../BloquePlegable.astro';
+import type { Cobertura, FilaCobertura } from '../../../lib/abastecimiento/cobertura';
+
+export interface Props { cobertura: Cobertura | null }
+const { cobertura: c } = Astro.props;
+
+const ESTADO: Record<FilaCobertura['estado'], string> = { sin_productos: '⛔ Sin productos', insuficiente: '⚠ Insuficiente', suficiente: '✅ Suficiente' };
+const principal = (m: Record<string, number>) => {
+  const [k, n] = Object.entries(m).sort((a, b) => b[1] - a[1])[0] ?? [];
+  return k ? `${k.replace(/[_:]/g, ' ')} (${n})` : '—';
+};
+const siguiente = (f: FilaCobertura) =>
+  f.falta === 0 ? 'Nada'
+    : f.candidatos.admisibles > 0 ? `Revisar e importar (${f.candidatos.admisibles} admisibles)`
+      : f.terminosBusqueda > 0 ? 'Buscar (en cola)' : 'Sin fuente autorizada';
+---
+
+<BloquePlegable id="ab-cobertura" nivel={2} variante="principal" icono="🗂️" titulo="Cobertura por subcategoría"
+  descripcion="Productos válidos y vendedores en cada subcategoría, y qué falta. No publica nada.">
+  {!c ? (
+    <p class="ab-vacio">No se pudo calcular la cobertura.</p>
+  ) : (
+    <div class="co">
+      <form class="co-form" data-co-form>
+        <label>Subcategoría
+          <select name="subcategoria">
+            <option value="">Objetivo general</option>
+            {c.subcategorias.map((f) => <option value={f.id}>{f.nombre} ({c.raices.find((r) => r.id === f.raizId)?.nombre})</option>)}
+          </select>
+        </label>
+        <label>Productos válidos <input name="validos" type="number" min="0" max="500" value={c.objetivos.porDefecto.validos} required /></label>
+        <label>Vendedores <input name="vendedores" type="number" min="0" max="100" value={c.objetivos.porDefecto.vendedores} required /></label>
+        <button type="submit" class="btn-secondary btn-sm">Guardar objetivo</button>
+        <span role="status" data-co-aviso></span>
+      </form>
+      <p class="co-nota">«Válido» es el mismo criterio de portada. Stock confirmado, no indicado y agotado se cuentan por separado. {c.sinSubcategoria} ficha(s) sin subcategoría.</p>
+      {c.raices.map((r) => (
+        <details>
+          <summary><strong>{r.nombre}</strong>: {r.validos} válidos de {r.fichas} fichas · {r.vendedores} vendedores · {r.suficientes} suficientes, {r.insuficientes} insuficientes, {r.sinProductos} sin productos</summary>
+          <div class="co-tabla"><table>
+            <thead><tr><th>Subcategoría</th><th>Estado</th><th>Válidos</th><th>Vendedores</th><th>Stock sí / ? / no</th><th>Por verificar</th><th>Descartadas</th><th>Candidatos admisibles / revisión</th><th>Motivo principal</th><th>En la tienda</th><th>Siguiente paso</th></tr></thead>
+            <tbody>{c.subcategorias.filter((f) => f.raizId === r.id).map((f) => (
+              <tr data-co-sub={f.id}>
+                <th scope="row">{f.nombre}{f.nombrePedido && f.nombrePedido !== f.nombre && <small>{f.nombrePedido}</small>}</th>
+                <td>{ESTADO[f.estado]}</td>
+                <td>{f.validos} / {f.objetivo.validos}</td>
+                <td>{f.vendedores} / {f.objetivo.vendedores}</td>
+                <td>{f.disponibilidad.confirmada} / {f.disponibilidad.noIndicada} / {f.disponibilidad.agotada}</td>
+                <td>{f.pendientesVerificacion}</td>
+                <td title={principal(f.motivosDescarte)}>{f.descartadas}</td>
+                <td>{f.candidatos.admisibles} / {f.candidatos.revision}</td>
+                <td>{principal(f.descartadas ? f.motivosDescarte : f.candidatos.motivos)}</td>
+                <td>{f.visible ? 'Visible' : f.existe ? 'Oculta' : 'Sin crear'}</td>
+                <td>{siguiente(f)}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </details>
+      ))}
+    </div>
+  )}
+</BloquePlegable>
+
+<script>
+  const formulario = document.querySelector<HTMLFormElement>('[data-co-form]');
+  formulario?.addEventListener('submit', async (evento) => {
+    evento.preventDefault();
+    const aviso = formulario.querySelector<HTMLElement>('[data-co-aviso]');
+    const datos = Object.fromEntries(new FormData(formulario));
+    try {
+      const res = await fetch('/api/admin/abastecimiento/descubrimiento', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion: 'objetivo', ...datos }),
+      });
+      const r = await res.json().catch(() => ({}));
+      if (aviso) aviso.textContent = r.message ?? 'No se pudo completar.';
+      if (res.ok) window.setTimeout(() => window.location.reload(), 900);
+    } catch {
+      if (aviso) aviso.textContent = 'Error de red.';
+    }
+  });
+</script>
+
+<style>
+  .co { display: flex; flex-direction: column; gap: 0.6rem; }
+  .co-form { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; font-size: 0.85rem; }
+  .co-form label { display: flex; flex-direction: column; gap: 0.2rem; max-width: 100%; }
+  .co-form select { max-width: 100%; }
+  .co-form input { width: 7rem; }
+  .co-nota { margin: 0; font-size: 0.8rem; color: var(--color-text-muted); }
+  .co summary { cursor: pointer; font-size: 0.88rem; }
+  .co-tabla { overflow-x: auto; }
+  .co table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+  .co th, .co td { padding: 0.3rem 0.45rem; text-align: left; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+  .co th small { display: block; font-weight: 400; color: var(--color-text-muted); }
+</style>

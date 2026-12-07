@@ -5,6 +5,7 @@
  * GET  /api/admin/abastecimiento/descubrimiento                 → estado, cobertura, rondas, revisión y rechazados (sólo lectura)
  * GET  …?formato=importacion                                    → candidatos admisibles en el formato del importador JSON (no importa)
  * POST { "accion": "rechazar", "clave", "motivo"? } | { "accion": "restaurar", "clave" } | { "accion": "reanudar_red", "red" }
+ *      | { "accion": "objetivo", "subcategoria"?, "validos", "vendedores" }  (validos null = quitar el objetivo propio)
  * Ninguna acción lanza búsquedas: las hace el programador. Autenticación: sesión de administrador (en POST, sólo desde el propio
  * sitio) o Authorization: Bearer TRADYLOR_API_TOKEN.
  * ==============================================================================
@@ -16,6 +17,8 @@ import { sameOrigin } from '../../../../lib/alertsHttp';
 import { paqueteImportacion, reanudarRed, vistaDescubrimiento } from '../../../../lib/abastecimiento/descubrimiento';
 import { leerCandidatosGuardados } from '../../../../lib/abastecimiento/lotes';
 import { rechazar, restaurar } from '../../../../lib/abastecimiento/memoria';
+import { guardarObjetivo } from '../../../../lib/abastecimiento/cobertura';
+import { cargarPolitica } from '../../../../lib/abastecimiento/politica';
 
 export const prerender = false;
 
@@ -59,6 +62,11 @@ export const POST: APIRoute = async ({ request }) => {
     if (body?.accion === 'reanudar_red') {
       const r = reanudarRed(String(body.red ?? ''));
       return json({ success: r.ok, message: r.mensaje }, r.ok ? 200 : 404);
+    }
+    if (body?.accion === 'objetivo') {
+      const numero = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
+      const r = guardarObjetivo(cargarPolitica().politica, String(body.subcategoria ?? ''), numero(body.validos), numero(body.vendedores));
+      return json({ success: r.ok, message: r.mensaje }, r.ok ? 200 : 400);
     }
     return json({ success: false, message: 'Acción no reconocida.' }, 400);
   } catch (error) {

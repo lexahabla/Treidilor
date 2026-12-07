@@ -12,6 +12,7 @@ import PanelMantenimiento from '../../../components/admin/abastecimiento/PanelMa
 import { vistaMantenimiento } from '../../../lib/comercio/mantenimiento';
 import { vistaMotor } from '../../../lib/comercio/motor';
 import PanelDescubrimiento from '../../../components/admin/abastecimiento/PanelDescubrimiento.astro';
+import PanelCobertura from '../../../components/admin/abastecimiento/PanelCobertura.astro';
 import { vistaDescubrimiento } from '../../../lib/abastecimiento/descubrimiento';
 import Layout from '../../../layouts/Layout.astro';
 import AdminNav from '../../../components/AdminNav.astro';
@@ -69,6 +70,7 @@ try { mantenimiento = vistaMantenimiento(); } catch { mantenimiento = null; }
 
     <PanelMantenimiento vista={mantenimiento} />
 
+    <PanelCobertura cobertura={descubrimiento?.subcategorias ?? null} />
     <PanelDescubrimiento vista={descubrimiento} error={errorDescubrimiento} />
 
     <PanelAbastecimiento resumen={resumen} automatizacion={automatizacion} errorAutomatizacion={errorAutomatizacion} />

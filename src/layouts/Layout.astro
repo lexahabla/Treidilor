@@ -3352,10 +3352,10 @@ const headerCategoryPanelHtml = `
         <div class="footer-col">
           <h4 class="footer-heading">Categorías Principales</h4>
           <ul class="footer-links">
-            <li><a href="/?category=informatica-laptops#catalogo">Informática & Portátiles</a></li>
-            <li><a href="/?category=audio-sonido#catalogo">Audio & Cancelación de Ruido</a></li>
-            <li><a href="/?category=lectura-digital#catalogo">E-Readers & Lectura Digital</a></li>
-            <li><a href="/?category=hogar-inteligente#catalogo">Hogar Inteligente & Robots</a></li>
+            {headerCategories.filter((cat) => !cat.parentId && headerConFichas.has(cat.id)).map((cat) => (
+              <li><a href={`/?category=${encodeURIComponent(cat.slug)}#catalogo`}>{cat.name}</a></li>
+            ))}
+            <li><a href="/categorias">Todas las categorías</a></li>
           </ul>
         </div>
 
