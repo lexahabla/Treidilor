@@ -35,7 +35,7 @@ export const PLAN_HUECOS: ReadonlyArray<EntradaBusqueda> = Object.freeze([
   // ── Jardín, bricolaje y herramientas ──
   { sub: 'jardin-bricolaje-herramientas--herramientas-electricas', prioridad: 1, aliexpress: ['taladro atornillador', 'amoladora', 'multiherramienta'], ebay: ['taladro percutor', 'sierra circular', 'lijadora'] },
   { sub: 'jardin-bricolaje-herramientas--herramientas-manuales', prioridad: 1, aliexpress: ['juego de destornilladores', 'medidor laser', 'multimetro'], ebay: ['caja de herramientas', 'juego de llaves', 'nivel laser'] },
-  { sub: 'jardin-bricolaje-herramientas--jardineria', prioridad: 1, aliexpress: ['tijeras de podar', 'cortasetos'], ebay: ['cortacesped', 'desbrozadora', 'robot cortacesped'] },
+  { sub: 'jardin-bricolaje-herramientas--jardineria', prioridad: 1, aliexpress: ['tijeras de podar', 'macetero'], ebay: ['tijeras de podar'] },
   { sub: 'jardin-bricolaje-herramientas--riego', prioridad: 2, aliexpress: ['programador de riego', 'pistola de riego'], ebay: ['manguera', 'riego por goteo'] },
   // ── Belleza, salud y cuidado personal ──
   { sub: 'belleza-salud-cuidado-personal--afeitado-y-depilacion', prioridad: 1, aliexpress: ['recortadora de barba', 'cortapelos', 'depiladora ipl'], ebay: ['afeitadora electrica', 'recortadora de barba'] },
@@ -75,6 +75,11 @@ export const PLAN_BASE: ReadonlyArray<EntradaBusqueda> = Object.freeze([
  * higiene de consumo (producto de aplicación sobre la piel: lo decide el propietario).
  */
 export const PLAN_COBERTURA: ReadonlyArray<EntradaBusqueda> = Object.freeze([
+  // Nodos añadidos el 07/12 para la lista oficial. Sin términos para «cuidado corporal» (aplicación sobre la piel) ni para
+  // «electrodomésticos inteligentes» (es una característica, no un tipo de producto).
+  { sub: 'jardin-bricolaje-herramientas--maquinaria-de-jardin', prioridad: 1, aliexpress: ['cortasetos', 'desbrozadora electrica'], ebay: ['cortacesped', 'desbrozadora', 'robot cortacesped', 'motosierra'] },
+  { sub: 'deportes-outdoor--deportes-de-equipo', prioridad: 2, aliexpress: ['balon de futbol', 'porteria de futbol'], ebay: ['balon de futbol'] },
+  { sub: 'hogar-cocina--climatizacion-y-confort', prioridad: 2, aliexpress: ['calientacamas'], ebay: ['calientacamas'] },
   { sub: 'electronica-tecnologia--smartphones-y-telefonos', prioridad: 3, aliexpress: ['funda movil', 'soporte para movil'], ebay: [] },
   { sub: 'electronica-tecnologia--tablets', prioridad: 2, aliexpress: ['tablet', 'funda tablet'], ebay: [] },
   { sub: 'electronica-tecnologia--portatiles-y-sobremesa', prioridad: 2, aliexpress: ['mini pc', 'soporte para portatil'], ebay: [] },

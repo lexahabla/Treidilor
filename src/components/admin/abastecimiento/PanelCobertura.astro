@@ -6,9 +6,15 @@
  */
 import BloquePlegable from '../BloquePlegable.astro';
 import type { Cobertura, FilaCobertura } from '../../../lib/abastecimiento/cobertura';
+import { subcategoriasPublicas } from '../../../lib/categoriasComerciales';
+import { NOMBRES_DE_RAIZ } from '../../../lib/taxonomia/estructuraComercial';
 
 export interface Props { cobertura: Cobertura | null }
 const { cobertura: c } = Astro.props;
+// Las subcategorías de la lista oficial, tal y como las ve (o no) el público.
+const oficiales = subcategoriasPublicas();
+const motivoOculta = (s: { validos: number; vendedores: number }) =>
+  [s.validos < 3 && `faltan ${3 - s.validos} producto(s) válido(s)`, s.vendedores < 2 && `faltan ${2 - s.vendedores} vendedor(es)`].filter(Boolean).join(' y ');
 
 const ESTADO: Record<FilaCobertura['estado'], string> = { sin_productos: '⛔ Sin productos', insuficiente: '⚠ Insuficiente', suficiente: '✅ Suficiente' };
 const principal = (m: Record<string, number>) => {
@@ -27,6 +33,15 @@ const siguiente = (f: FilaCobertura) =>
     <p class="ab-vacio">No se pudo calcular la cobertura.</p>
   ) : (
     <div class="co">
+      <details data-co-oficiales>
+        <summary><strong>Subcategorías oficiales:</strong> {oficiales.filter((s) => s.visible).length} visibles de {oficiales.length}; {oficiales.filter((s) => !s.visible).length} con carencias</summary>
+        <div class="co-tabla"><table>
+          <thead><tr><th>Categoría</th><th>Subcategoría</th><th>Válidos</th><th>Vendedores</th><th>En la web</th></tr></thead>
+          <tbody>{oficiales.map((s) => (
+            <tr><td>{NOMBRES_DE_RAIZ[s.raiz]}</td><th scope="row">{s.nombre}</th><td>{s.validos} / 3</td><td>{s.vendedores} / 2</td><td>{s.visible ? 'Visible' : `Oculta: ${motivoOculta(s)}`}</td></tr>
+          ))}</tbody>
+        </table></div>
+      </details>
       <form class="co-form" data-co-form>
         <label>Subcategoría
           <select name="subcategoria">

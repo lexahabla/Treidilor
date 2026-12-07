@@ -89,14 +89,15 @@ test('una subcategoría aprobada que falta se crea con el gestor sólo con 3 fic
   assert.equal(sinPadre.datos.asignadas, 0, 'sin la raíz como categoría, las fichas ni siquiera se consideran de esa raíz');
 });
 
-test('una subcategoría sólo se muestra con 3 fichas o más; las demás quedan como candidatas internas y las raíces no se ven afectadas', () => {
+test('una subcategoría sólo se muestra con 3 productos válidos de 2 vendedores; las demás quedan como candidatas internas y las raíces no se ven afectadas', () => {
   const categorias = [...RAICES, sub('hogar-cocina--iluminacion'), sub('hogar-cocina--decoracion'), sub('hogar-cocina--muebles')];
-  const p = (n, s) => ficha(n, `Producto ${n}`, 'hogar-cocina', { subcategory_id: s });
+  const valida = { title: 'Producto de prueba', image: 'https://example.com/a.jpg', price: 20, description: 'Producto de prueba con una descripción completa en español para que cumpla el criterio comercial de la tienda.', affiliateUrl: 'https://s.click.aliexpress.com/e/_abc', lastPriceSync: new Date().toISOString() };
+  const p = (n, s) => ficha(n, `Producto ${n}`, 'hogar-cocina', { ...valida, subcategory_id: s, sourceId: `10050000000${n}000`, merchant: n % 2 ? 'A' : 'B' });
   const ids = (prods, min) => C.categoriasVisibles(categorias, prods, min).map((c) => c.id);
   const prods = [p(1, 'hogar-cocina--iluminacion'), p(2, 'hogar-cocina--iluminacion'), p(3, 'hogar-cocina--iluminacion'), p(4, 'hogar-cocina--decoracion'), p(5, 'hogar-cocina--decoracion')];
   const v = ids(prods);
-  assert.ok(v.includes('hogar-cocina--iluminacion'), '3 fichas: se muestra');
-  assert.ok(!v.includes('hogar-cocina--decoracion'), '2 fichas: candidata interna');
+  assert.ok(v.includes('hogar-cocina--iluminacion'), '3 válidos de 2 vendedores: se muestra');
+  assert.ok(!v.includes('hogar-cocina--decoracion'), '2 válidos: candidata interna');
   assert.ok(!v.includes('hogar-cocina--muebles'), 'vacía: nunca se muestra');
   assert.ok(v.includes('hogar-cocina'), 'la raíz sigue visible');
   assert.ok(ids(prods, 1).includes('hogar-cocina--decoracion'), 'el mínimo es configurable');

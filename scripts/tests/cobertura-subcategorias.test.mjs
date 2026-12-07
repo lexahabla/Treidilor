@@ -16,7 +16,7 @@ test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const lib = (p) => import(pathToFileURL(path.join(raiz, 'src/lib', p)).href);
 const { TAXONOMIA, RAICES_APROBADAS, nodoPorId } = await lib('taxonomia/arbol.ts');
-const { ESTRUCTURA_PEDIDA } = await lib('taxonomia/estructuraComercial.ts');
+const { ESTRUCTURA_PEDIDA, NODOS_SIN_NOMBRE_PUBLICO } = await lib('taxonomia/estructuraComercial.ts');
 const CC = await lib('categoriasComerciales.ts');
 const C = await lib('abastecimiento/cobertura.ts');
 const D = await lib('abastecimiento/descubrimiento.ts');
@@ -45,7 +45,7 @@ test('la estructura pedida apunta sólo a nodos existentes, sin repetir ninguno 
     if (!g.nodos.length) assert.ok(g.nota, g.nombre);
   }
   assert.deepEqual([...new Set(ESTRUCTURA_PEDIDA.map((g) => g.raiz))], [...RAICES_APROBADAS]);
-  assert.deepEqual(TAXONOMIA.filter((n) => n.nivel === 2 && !usados.includes(n.id)).map((n) => n.id), []);
+  assert.deepEqual(TAXONOMIA.filter((n) => n.nivel === 2 && !usados.includes(n.id)).map((n) => n.id).sort(), [...NODOS_SIN_NOMBRE_PUBLICO].sort(), 'sólo quedan fuera los que la lista oficial no nombra');
 });
 
 test('la raíz de electrónica conserva su id: se traduce en los dos sentidos', () => {

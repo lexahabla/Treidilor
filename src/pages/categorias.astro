@@ -33,18 +33,16 @@ import {
   resolverRaizComercial,
   slugRealDeRaiz,
   categoríasHistóricasDeRaiz,
-  raícesConProductos,
   categoriasDeProducto,
-  MINIMO_SUBCATEGORIA_VISIBLE,
+  subcategoriasPublicas,
 } from '../lib/categoriasComerciales';
+import { NOMBRES_DE_RAIZ } from '../lib/taxonomia/estructuraComercial';
 
 export const prerender = false;
 
 const categories = getCategories();
 const productos = getCatalogProducts() as Array<Record<string, any>>;
 
-// Raíces aprobadas con productos reales (para navegación comercial)
-const raicesConProductos = raícesConProductos();
 
 // Conteo de productos por raíz aprobada (sin duplicar: un producto en varias
 // raíces cuenta en cada una; si un producto no clasifica en ninguna, no cuenta)
@@ -56,18 +54,16 @@ for (const p of productos) {
   for (const raiz of raices) conteosRaiz.set(raiz, (conteosRaiz.get(raiz) ?? 0) + 1);
 }
 
-// Subcategorías reales de categories.json que pertenecen a cada raíz aprobada
-const subcategoríasPorRaiz = new Map<string, Array<{ id: string; name: string; slug: string; conteo: number }>>();
-for (const raiz of RAICES_APROBADAS) {
-  const subs: Array<{ id: string; name: string; slug: string; conteo: number }> = [];
-  for (const c of categories) {
-    if (c.parentId && resolverRaizComercial(c.id) === raiz) {
-      const n = productos.filter((p) => categoriasDeProducto(p).includes(c.id)).length;
-      if (n >= MINIMO_SUBCATEGORIA_VISIBLE) subs.push({ id: c.id, name: c.name, slug: c.slug, conteo: n });
-    }
-  }
-  if (subs.length) subcategoríasPorRaiz.set(raiz, subs);
-}
+// Las 7 categorías, siempre. La imagen es la de un producto real de la categoría (sin producto con imagen, el icono).
+const publicas = subcategoriasPublicas(categories, productos);
+const tarjetas = RAICES_APROBADAS.map((id) => ({
+  id,
+  nombre: NOMBRES_DE_RAIZ[id],
+  conteo: conteosRaiz.get(id) ?? 0,
+  enlace: `/?category=${encodeURIComponent(slugRealDeRaiz(id, categories))}#catalogo`,
+  imagen: productos.find((p) => /^(\/|https:\/\/)/.test(String(p.image ?? '')) && categoriasDeProducto(p).some((x) => resolverRaizComercial(x) === id))?.image as string | undefined,
+  subs: publicas.filter((s) => s.raiz === id && s.visible),
+}));
 
 // Categoría histórica consultada en la URL (para mantener acceso a productos antiguos)
 const url = new URL(Astro.request.url);
@@ -84,7 +80,7 @@ const description = 'Explora todas las categorías y subcategorías de Treidilor
   <main class="cats-page">
     <div class="container">
       <nav class="cats-crumbs" aria-label="Migas de pan"><a href="/">Inicio</a> <span aria-hidden="true">›</span> <span aria-current="page">Categorías</span></nav>
-      <h1 class="cats-title">Todas las categorías</h1>
+      <h1 class="cats-title" id="cats-title">Todas las categorías</h1>
       <p class="cats-lead">Elige una categoría o una subcategoría para ver sus productos.</p>
 
       {categoriaHistóricaConsultada && esCategoriaHistorica(categoriaHistóricaConsultada) ? (
@@ -106,32 +102,23 @@ const description = 'Explora todas las categorías y subcategorías de Treidilor
       ) : null}
 
       <div class="cats-grid">
-        {raicesConProductos.map((raiz) => {
-          const subs = subcategoríasPorRaiz.get(raiz.id) ?? [];
-          return (
-            <section class="cats-group" aria-labelledby={`cat-${raiz.id}`}>
-              <a class="cats-media" href={`/?category=${encodeURIComponent(slugRealDeRaiz(raiz.id, categories))}#catalogo`} tabindex="-1" aria-hidden="true">
-                <span class="cats-icon">{iconoRaizAprobada(raiz.id)}</span>
-              </a>
-              <h2 class="cats-name" id={`cat-${raiz.id}`}>
-                <a href={`/?category=${encodeURIComponent(slugRealDeRaiz(raiz.id, categories))}#catalogo`}>{raiz.nombre}<span aria-hidden="true"> ›</span></a>
-              </h2>
-              <p class="cats-count">{raiz.conteo} producto{raiz.conteo !== 1 ? 's' : ''}</p>
-              {subs.length > 0 && (
-                <ul class="cats-subs">
-                  {subs.map((s) => (
-                    <li><a href={`/?category=${encodeURIComponent(s.slug)}#catalogo`}>{s.name} ({s.conteo})</a></li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          );
-        })}
+        {tarjetas.map((t) => (
+          <section class="cats-group" aria-labelledby={`cat-${t.id}`}>
+            <a class="cats-media" href={t.conteo ? t.enlace : '#cats-title'} tabindex="-1" aria-hidden="true">
+              {t.imagen ? <img src={t.imagen} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> : <span class="cats-icon">{iconoRaizAprobada(t.id)}</span>}
+            </a>
+            <h2 class="cats-name" id={`cat-${t.id}`}>
+              {t.conteo ? <a href={t.enlace}>{t.nombre}<span aria-hidden="true"> ›</span></a> : <span>{t.nombre}</span>}
+            </h2>
+            <p class="cats-count">{t.conteo ? `${t.conteo} producto${t.conteo !== 1 ? 's' : ''}` : 'Todavía sin productos'}</p>
+            {t.subs.length > 0 && (
+              <ul class="cats-subs">
+                {t.subs.map((s) => <li><a href={s.href}>{s.nombre}</a></li>)}
+              </ul>
+            )}
+          </section>
+        ))}
       </div>
-
-      {raicesConProductos.length === 0 && (
-        <p class="cats-empty">Todavía no hay categorías con productos. <a href="/#catalogo">Ver el catálogo</a></p>
-      )}
     </div>
   </main>
 </Layout>
@@ -146,10 +133,11 @@ const description = 'Explora todas las categorías y subcategorías de Treidilor
   .cats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.25rem 1.75rem; }
   .cats-group { min-width: 0; }
   .cats-media { display: grid; place-items: center; height: 130px; margin-bottom: 0.9rem; background: #ffffff; border-radius: 14px; overflow: hidden; padding: 0.5rem; text-decoration: none; }
-  .cats-media img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .cats-media img { display: block; width: 100%; height: 114px; object-fit: contain; }
   .cats-icon { font-size: 3rem; filter: grayscale(0.1); }
   .cats-group:has(.cats-icon) .cats-media { background: rgba(17, 24, 39, 0.8); border: 1px solid rgba(148, 163, 184, 0.16); }
   .cats-name { margin: 0; font-family: var(--font-heading); font-size: 1.1rem; font-weight: 800; padding-bottom: 0.55rem; border-bottom: 1px solid rgba(148, 163, 184, 0.28); }
+  .cats-name > span { color: #ffffff; display: flex; align-items: center; min-height: 32px; }
   .cats-name a { color: #ffffff; text-decoration: none; display: flex; justify-content: space-between; align-items: center; min-height: 32px; }
   .cats-name a:hover { color: #93c5fd; }
   .cats-count { margin: 0.5rem 0 0; font-size: 0.76rem; color: #9ca3af; }

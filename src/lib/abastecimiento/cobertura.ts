@@ -15,7 +15,7 @@ import { evaluarElegibilidad } from '../comercial/elegibilidad';
 import { categoriasVisibles, idEnArbol, idEnCatalogo, resolverRaizComercial } from '../categoriasComerciales';
 import { getCategories, type Category } from '../categories';
 import { readProductsFromFile } from '../productStore';
-import { normalizeSourceId } from '../offerIdentity';
+import { anuncioDe as idAnuncio, tiendasDe, vendedorDe } from '../comercial/vendedor';
 import { RAICES_APROBADAS, TAXONOMIA, nodoPorId, rutaDe } from '../taxonomia/arbol';
 import { PLAN_BUSQUEDAS } from '../taxonomia/busquedas';
 import { nombrePedidoDe } from '../taxonomia/estructuraComercial';
@@ -75,7 +75,6 @@ export interface Cobertura { generadoEn: string; objetivos: Objetivos; raices: F
 
 const SOLO_VERIFICACION = new Set(['precio_sin_verificar', 'precio_caducado']);
 const sumar = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1; };
-const idAnuncio = (sourceId: unknown) => normalizeSourceId(String(sourceId ?? '').replace(/^AE-/i, ''));
 /** Subcategoría (nivel 2) del árbol a la que pertenece un id del árbol (subcategoría o familia). */
 const nivel2De = (id: string | null | undefined): string | null => (id ? rutaDe(id)[1]?.id ?? null : null);
 
@@ -85,10 +84,9 @@ export function calcularCobertura({ politica, candidatos, productos, categorias 
   const P = (productos ?? (readProductsFromFile() as Any[])).filter((p) => !p.retirado);
   const metas = objetivos ?? leerObjetivos(politica);
   const existentes = new Set(categorias.map((c) => c.id));
-  const visibles = new Set(categoriasVisibles(categorias, P).map((c) => c.id));
+  const visibles = new Set(categoriasVisibles(categorias, P, undefined, ahora).map((c) => c.id));
   // Tienda real de una ficha: la del candidato con el mismo anuncio; si no se conoce, la plataforma.
-  const tiendas = new Map<string, string>();
-  for (const c of candidatos) if (c.comercio || c.anunciante) tiendas.set(idAnuncio(c.sourceId), String(c.comercio || c.anunciante).trim().toLowerCase());
+  const tiendas = tiendasDe(candidatos);
 
   const nodos = TAXONOMIA.filter((n) => n.nivel === 2);
   const filas = new Map<string, FilaCobertura & { anuncios: Set<string>; tiendas: Set<string> }>(nodos.map((n) => [n.id, {
@@ -121,7 +119,7 @@ export function calcularCobertura({ politica, candidatos, productos, categorias 
       continue;
     }
     const anuncio = idAnuncio(p.sourceId) || String(p.id);
-    const tienda = tiendas.get(idAnuncio(p.sourceId)) ?? String(p.merchant ?? p.network ?? '').trim().toLowerCase();
+    const tienda = vendedorDe(p, tiendas);
     raiz?.anuncios.add(anuncio); if (tienda) raiz?.tiendas.add(tienda);
     if (!fila || fila.anuncios.has(anuncio)) continue;
     fila.anuncios.add(anuncio); if (tienda) fila.tiendas.add(tienda);

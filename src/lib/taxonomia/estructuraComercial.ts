@@ -19,16 +19,19 @@ export interface GrupoPedido {
 const g = (raiz: string, nombre: string, slugs: string[], nota?: string): GrupoPedido => ({ raiz, nombre, nodos: slugs.map((s) => `${raiz}--${s}`), ...(nota ? { nota } : {}) });
 const E = 'electronica-tecnologia', A = 'electrodomesticos', H = 'hogar-cocina', J = 'jardin-bricolaje-herramientas', D = 'deportes-outdoor', M = 'motor-movilidad', B = 'belleza-salud-cuidado-personal';
 
+/** Nombres públicos de las 7 categorías, tal y como las fijó el propietario (07/12/2026). */
+export const NOMBRES_DE_RAIZ: Readonly<Record<string, string>> = Object.freeze({
+  [E]: 'Electrónica y Tecnología', [A]: 'Electrodomésticos', [H]: 'Hogar y Cocina', [J]: 'Jardín, DIY y Herramientas',
+  [D]: 'Deportes y Outdoor', [M]: 'Motor y Movilidad', [B]: 'Belleza, Salud y Cuidado Personal',
+});
+
 export const ESTRUCTURA_PEDIDA: ReadonlyArray<GrupoPedido> = Object.freeze([
-  g(E, 'Informática y ordenadores', ['portatiles-y-sobremesa', 'componentes']),
-  g(E, 'Móviles y telefonía', ['smartphones-y-telefonos', 'tablets', 'relojes-inteligentes']),
-  g(E, 'Televisores y proyectores', ['televisores']),
-  g(E, 'Audio y sonido', ['audio-y-sonido']),
+  g(E, 'Informática', ['portatiles-y-sobremesa', 'componentes', 'monitores-y-perifericos', 'redes-y-conectividad']),
+  g(E, 'Móviles', ['smartphones-y-telefonos', 'tablets', 'relojes-inteligentes']),
+  g(E, 'Audio', ['audio-y-sonido']),
   g(E, 'Videojuegos y consolas', ['consolas-y-videojuegos', 'gaming-y-accesorios']),
-  g(E, 'Fotografía y vídeo', ['fotografia-y-video']),
-  g(E, 'Redes y conectividad', ['redes-y-conectividad']),
-  g(E, 'Periféricos y accesorios', ['monitores-y-perifericos', 'accesorios-electronicos']),
-  g(E, 'Hogar inteligente y domótica', ['domotica']),
+  g(E, 'Televisores', ['televisores']),
+  g(E, 'Accesorios', ['accesorios-electronicos']),
 
   g(A, 'Grandes electrodomésticos', ['frigorificos-y-congeladores', 'lavavajillas', 'hornos-y-microondas']),
   g(A, 'Pequeños electrodomésticos de cocina', ['freidoras-de-aire', 'robots-de-cocina', 'pequenos-electrodomesticos']),
@@ -36,21 +39,21 @@ export const ESTRUCTURA_PEDIDA: ReadonlyArray<GrupoPedido> = Object.freeze([
   g(A, 'Aspiración y limpieza', ['aspiradoras', 'robots-de-limpieza']),
   g(A, 'Climatización', ['climatizacion']),
   g(A, 'Cuidado de ropa', ['lavadoras-y-secadoras']),
-  g(A, 'Electrodomésticos inteligentes', [], 'Es una característica (conectado o no), no un tipo de producto: no se crea para no repetir fichas.'),
+  g(A, 'Electrodomésticos inteligentes', ['electrodomesticos-inteligentes']),
 
   g(H, 'Cocina y menaje', ['menaje-y-utensilios']),
   g(H, 'Organización y almacenamiento', ['organizacion-y-almacenaje']),
   g(H, 'Limpieza del hogar', ['limpieza-domestica']),
   g(H, 'Decoración e iluminación', ['decoracion', 'iluminacion']),
-  g(H, 'Muebles y accesorios', ['muebles', 'accesorios-del-hogar']),
-  g(H, 'Baño y lavandería', ['bano', 'textiles', 'dormitorio']),
-  g(H, 'Climatización y confort', [], 'Ya existe en Electrodomésticos › Climatización: no se duplica.'),
+  g(H, 'Muebles y accesorios', ['muebles', 'accesorios-del-hogar', 'dormitorio']),
+  g(H, 'Baño y lavandería', ['bano', 'textiles']),
+  g(H, 'Climatización y confort', ['climatizacion-y-confort']),
 
   g(J, 'Herramientas eléctricas', ['herramientas-electricas']),
   g(J, 'Herramientas manuales', ['herramientas-manuales']),
   g(J, 'Jardinería', ['jardineria', 'terrazas-y-exterior', 'barbacoas']),
   g(J, 'Riego y piscinas', ['riego', 'piscinas']),
-  g(J, 'Maquinaria de jardín', [], 'Cortacésped, desbrozadora y motosierra ya se clasifican en Jardinería.'),
+  g(J, 'Maquinaria de jardín', ['maquinaria-de-jardin']),
   g(J, 'Ferretería y accesorios', ['mantenimiento-y-reparaciones', 'pintura-y-construccion']),
   g(J, 'Taller y bricolaje', ['taller-y-maquinaria']),
 
@@ -60,8 +63,8 @@ export const ESTRUCTURA_PEDIDA: ReadonlyArray<GrupoPedido> = Object.freeze([
   g(D, 'Senderismo y trekking', ['senderismo', 'trekking', 'montana-y-escalada']),
   g(D, 'Camping y aventura', ['camping', 'aventura-y-supervivencia']),
   g(D, 'Deportes acuáticos', ['deportes-acuaticos']),
-  g(D, 'Deportes de equipo', ['equipamiento-deportivo']),
-  g(D, 'Accesorios deportivos', ['deportes-de-invierno'], 'Balones y material general se clasifican en Equipamiento deportivo (ver «Deportes de equipo»).'),
+  g(D, 'Deportes de equipo', ['deportes-de-equipo']),
+  g(D, 'Accesorios deportivos', ['equipamiento-deportivo']),
 
   g(M, 'Accesorios para motocicletas', ['motociclismo', 'accesorios-y-equipaje-moto', 'recambios-y-mantenimiento-moto', 'trail-adventure-y-touring']),
   g(M, 'Equipamiento para motoristas', ['cascos-y-equipamiento-motorista']),
@@ -69,10 +72,10 @@ export const ESTRUCTURA_PEDIDA: ReadonlyArray<GrupoPedido> = Object.freeze([
   g(M, 'Electrónica para vehículos', ['navegacion-y-seguridad']),
   g(M, 'Mantenimiento y herramientas', ['accesorios-y-mantenimiento']),
   g(M, 'Movilidad eléctrica', ['patinetes-electricos', 'movilidad-urbana']),
-  g(M, 'Bicicletas y accesorios', ['bicicletas-electricas'], 'La bicicleta sin motor está en Deportes › Ciclismo y BTT.'),
+  g(M, 'Bicicletas y accesorios', ['bicicletas-electricas']),
 
-  g(B, 'Cuidado facial', ['cuidado-facial-y-corporal'], 'Facial y corporal comparten nodo.'),
-  g(B, 'Cuidado corporal', [], 'Comparte nodo con «Cuidado facial».'),
+  g(B, 'Cuidado facial', ['cuidado-facial-y-corporal']),
+  g(B, 'Cuidado corporal', ['cuidado-corporal']),
   g(B, 'Cuidado capilar', ['cuidado-del-cabello', 'secadores-y-planchas']),
   g(B, 'Afeitado y depilación', ['afeitado-y-depilacion']),
   g(B, 'Higiene personal', ['higiene-personal']),
@@ -80,6 +83,9 @@ export const ESTRUCTURA_PEDIDA: ReadonlyArray<GrupoPedido> = Object.freeze([
   g(B, 'Masaje y bienestar', ['masaje-y-bienestar']),
   g(B, 'Cuidado dental', ['salud-bucodental']),
 ]);
+
+/** Nodos del árbol que la lista oficial no nombra: sus fichas se ven dentro de su categoría, sin subcategoría pública propia. */
+export const NODOS_SIN_NOMBRE_PUBLICO: ReadonlyArray<string> = Object.freeze([`${E}--fotografia-y-video`, `${E}--domotica`, `${D}--deportes-de-invierno`]);
 
 const POR_NODO = new Map(ESTRUCTURA_PEDIDA.flatMap((x) => x.nodos.map((n) => [n, x.nombre] as const)));
 /** Nombre de la lista del propietario al que pertenece un nodo (o null si el árbol lo tiene y la lista no lo nombra). */

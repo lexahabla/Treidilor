@@ -83,7 +83,7 @@ test('ciclo completo: con evidencia real suficiente el candidato se selecciona y
   for (const [precioRival, publica] of [[159, 1], [100, 0]]) {
     for (const f of fs.readdirSync(DATOS)) fs.rmSync(path.join(DATOS, f), { recursive: true, force: true });
     fs.writeFileSync(path.join(DATOS, 'products.json'), '[]');
-    fs.writeFileSync(path.join(DATOS, 'categories.json'), JSON.stringify(RAICES_APROBADAS.map((id) => ({ id, name: nodoPorId(id).nombre, slug: id, icon: '·', keywords: [], parentId: null }))));
+    fs.writeFileSync(path.join(DATOS, 'categories.json'), JSON.stringify([...RAICES_APROBADAS.map((id) => ({ id, name: nodoPorId(id).nombre, slug: id, icon: '·', keywords: [], parentId: null })), { id: 'electronica-tecnologia--relojes-inteligentes', name: 'Relojes inteligentes', slug: 'electronica-tecnologia--relojes-inteligentes', icon: '·', keywords: [], parentId: 'electronica-tecnologia' }]));
     fs.writeFileSync(path.join(DATOS, 'abastecimiento-politica.json'), JSON.stringify({ presupuestoApiDiario: 100, comercio: { modo: 'auto' } }));
     const fila = { merchant_id: '131533', aw_product_id: '46000000009', merchant_product_id: '77', mpn: 'MI-S', ean: P.gtin, brand_name: 'Mibro', product_name: P.titulo, merchant_category: 'Smart Watch', search_price: '139.99', currency: 'EUR', in_stock: '1', description: 'Reloj inteligente deportivo con GPS, pantalla AMOLED y resistencia al agua para entrenar y para el uso diario según el fabricante. '.repeat(2), merchant_deep_link: 'https://www.mibrofit.com/products/mibro-gs-explorer-s', aw_deep_link: 'https://www.awin1.com/pclick.php?p=1&a=2&m=131533', merchant_image_url: 'https://x/a.jpg', large_image: 'https://x/b.jpg', aw_image_url: 'https://x/c.jpg' };
     const ficha = `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: P.titulo, gtin13: P.gtin, sku: 'MI-S', image: ['a', 'b', 'c'], aggregateRating: { ratingValue: 4.6, reviewCount: 300 }, offers: { '@type': 'Offer', price: 139.99, priceCurrency: 'EUR', availability: 'https://schema.org/InStock' } })}</script>`;
@@ -93,5 +93,13 @@ test('ciclo completo: con evidencia real suficiente el candidato se selecciona y
     assert.equal(r.ejecucion.metricas.preciosDeCompetencia, 2, r.ejecucion.errores.join());
     assert.equal(r.ejecucion.metricas.publicados, publica, JSON.stringify([precioRival, Object.values(M.leerProductosComerciales())[0].puntuacion.dimensiones, r.ejecucion.errores]));
     assert.equal(JSON.parse(fs.readFileSync(path.join(DATOS, 'products.json'), 'utf8')).length, publica);
+    const { subcategoriasPublicas } = await import('../../src/lib/categoriasComerciales.ts');
+    const { getCategories } = await import('../../src/lib/categories.ts');
+    const publicados = JSON.parse(fs.readFileSync(path.join(DATOS, 'products.json'), 'utf8'));
+    // Si el título no permite deducir la subcategoría, la asigna después el mantenimiento diario: aquí se simula esa asignación.
+    const asignados = publicados.map((p) => ({ ...p, subcategory_id: p.subcategory_id ?? 'electronica-tecnologia--relojes-inteligentes' }));
+    const cubiertas = subcategoriasPublicas(getCategories(), asignados).filter((s) => s.validos > 0);
+    assert.equal(cubiertas.reduce((n, s) => n + s.validos, 0), publica, 'la importación válida actualiza la cobertura; la rechazada no');
+    assert.ok(cubiertas.every((s) => !s.visible), 'un solo producto no hace visible la subcategoría');
   }
 });

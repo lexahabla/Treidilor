@@ -330,8 +330,8 @@ test('migas «INICIO / CATEGORÍA» en la cabecera del listado con enlace a la p
 
 test('Layout.astro: desplegable de cabecera excluye categorías históricas como raíces', () => {
   const layout = read('src/layouts/Layout.astro');
-  assert.ok(layout.includes("const headerCategories = getCategories().filter((cat) => !esCategoriaHistorica(cat.slug));"),
-    'headerCategories debe filtrar excluyendo esCategoriaHistorica');
+  // Las raíces del desplegable salen de las 7 aprobadas: una categoría histórica no puede aparecer como raíz.
+  assert.ok(layout.includes('const headerRoots = RAICES_APROBADAS.map('), 'las raíces del desplegable son las 7 aprobadas');
   assert.ok(!layout.includes("!esCategoriaHistorica(cat.slug) || resolverRaizAprobada(cat.slug) !== null"),
     'no debe usar la condición que siempre incluía categorías históricas');
 });
