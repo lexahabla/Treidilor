@@ -87,6 +87,26 @@ test('precios: las fichas de AliExpress se dan de alta en la vigilancia en lotes
   assert.equal(Object.keys(R.leerVigilados()).length, 30);
 });
 
+test('precios: una ficha sin campo de red entra en vigilancia sólo si su enlace de afiliado es de AliExpress, sin darla por verificada ni repetirla', async () => {
+  const sinRed = (n, extra) => { const p = producto(n, { sourceId: String(1005000000000 + n), affiliateUrl: AFIL, ...extra }); delete p.network; delete p.lastPriceSync; return p; };
+  sembrar({ productos: [
+    sinRed(1),
+    sinRed(2, { affiliateUrl: 'https://www.amazon.es/dp/B0ABCDEFGH?tag=x-21', merchant: 'aliexpress' }),
+    sinRed(3, { sourceId: 'B0ABCDEFGH' }),
+    sinRed(4, { affiliateUrl: 'https://s.click.aliexpress.com.example.com/e/_x' }),
+    producto(5, { network: 'awin', sourceId: '1005000000005', affiliateUrl: AFIL }),
+  ] });
+  const antes = fs.readFileSync(path.join(DATOS, 'products.json'), 'utf8');
+  await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' });
+  assert.deepEqual(Object.keys(R.leerVigilados()), ['p-1']);
+  assert.equal(R.leerVigilados()['p-1'].verificadoEn, null);
+  const p1 = JSON.parse(fs.readFileSync(path.join(DATOS, 'products.json'), 'utf8')).find((p) => p.id === 'p-1');
+  assert.equal(p1.lastPriceSync, undefined);
+  assert.equal(p1.price, JSON.parse(antes)[0].price);
+  const otra = await Mt.ejecutarMantenimiento({ ahora: new Date(AHORA.getTime() + 86_400_000), actor: 'prueba' });
+  assert.equal(tarea(otra, 'precios').datos.altasHoy, 0);
+});
+
 test('reverificación: un alta nueva que falla no se retira de inmediato; una variación enorme de precio no se aplica; una retirada masiva se aplaza', async () => {
   const ahora = AHORA;
   const productos = Array.from({ length: 12 }, (_, i) => producto(i + 1, { price: 50 }));

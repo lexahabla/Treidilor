@@ -377,7 +377,10 @@ function preciosYDisponibilidad(ahora: Date, diasCaducado: number, corregir: boo
   }
   // AliExpress: la API oficial permite la reverificación diaria; se dan de alta en lotes pequeños (la reverificación ya existe).
   const idAliExpress = (p: Any): string | null => String(p.sourceId ?? '').match(/^(?:AE-)?(\d{10,20})$/)?.[1] ?? null;
-  const pendientes = P.filter((p) => p.network === 'aliexpress' && idAliExpress(p) && !vig[p.id]);
+  // `network` es opcional en la ficha: sin él, sólo cuenta como AliExpress si su ENLACE DE AFILIADO es de AliExpress (no basta el nombre del comercio).
+  const enlaceAliExpress = (p: Any): boolean => { try { return /(^|\.)aliexpress\.com$/i.test(new URL(String(p.affiliateUrl ?? '')).hostname); } catch { return false; } };
+  const esAliExpress = (p: Any): boolean => p.network === 'aliexpress' || (!p.network && enlaceAliExpress(p));
+  const pendientes = P.filter((p) => esAliExpress(p) && idAliExpress(p) && !vig[p.id]);
   let altas = 0;
   if (corregir) for (const p of pendientes.slice(0, ALTAS_DIARIAS_VIGILANCIA)) {
     vigilar({ productId: p.id, red: 'aliexpress', sourceId: idAliExpress(p)!, verificadoEn: null, inscritoEn: ahora.toISOString(), precio: typeof p.price === 'number' ? p.price : null } as never);
