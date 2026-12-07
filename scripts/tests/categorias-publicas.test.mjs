@@ -4,6 +4,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { setupIsolatedData } from './_helpers.mjs';
 
 setupIsolatedData('treidilor-categorias-');
@@ -62,6 +64,11 @@ test('las 7 categorías y las 50 subcategorías son exactamente las acordadas, c
   assert.equal(ESTRUCTURA_PEDIDA.length, 50);
   const nodos = ESTRUCTURA_PEDIDA.flatMap((g) => g.nodos);
   assert.equal(new Set(nodos).size, nodos.length, 'ningún nodo está en dos subcategorías');
+});
+
+test('elegir una raíz muestra su listado, no la portada', () => {
+  const index = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'src/pages/index.astro'), 'utf8');
+  assert.match(index, /const listingMode = Boolean(queryParam) || filtersActive || Boolean(categoriaUnica);/);
 });
 
 test('regla 3/2: hacen falta 3 productos VÁLIDOS de 2 vendedores, sumando los nodos de la subcategoría', () => {

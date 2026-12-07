@@ -78,7 +78,8 @@ const parentCategory = activeCategory?.parentId ? getCategoryById(activeCategory
 const queryParam = listingParams.q;
 const queryTerm = queryParam.toLowerCase();
 const filtersActive = hasActiveFilters(listingParams);
-const listingMode = Boolean(queryParam) || filtersActive;
+// Una raíz aprobada vacía el filtro más arriba, pero sigue siendo un listado: sin esto se pintaba la portada en lugar de sus productos.
+const listingMode = Boolean(queryParam) || filtersActive || Boolean(categoriaUnica);
 
 // ─── Portada editable (etapa 6) ───────────────────────────────────────────────
 // Sólo con los TRES candados abiertos (código + HOME_LAYOUT_ENABLED + activación del administrador con versión fijada). `buildPublicHome`
