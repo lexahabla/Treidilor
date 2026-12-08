@@ -18,7 +18,7 @@ import CatalogFilters from '../components/CatalogFilters.astro';
 import { buildListing, hasActiveFilters, listingHref, makeCategoryResolver, parseListingParams } from '../lib/catalogListing';
 import { applyCatalogDiversity } from '../lib/catalogDiversity';
 import { getGlobalCatalogSort, sortCatalogProducts, DIVERSITY_EXEMPT_SORTS } from '../lib/catalogSort';
-import { resolverRaizAprobada, esCategoriaHistorica, filtrarProductosPorRaiz, nombreRaizAprobada } from '../lib/categoriasComerciales';
+import { resolverRaizAprobada, esCategoriaHistorica, filtrarProductosPorRaiz, nombreRaizAprobada, subcategoriasDeAdministracion, EN_PREPARACION } from '../lib/categoriasComerciales';
 
 export const prerender = false;
 
@@ -75,6 +75,7 @@ if (categoriaUnica && resolverRaizAprobada(categoriaUnica) && !esCategoriaHistor
 const listing = buildListing(productosParaListado, listingParams, { resolver: makeCategoryResolver() });
 const activeCategory = listingParams.category.length === 1 ? getCategoryById(listingParams.category[0]) ?? null : null;
 const parentCategory = activeCategory?.parentId ? getCategoryById(activeCategory.parentId) ?? null : null;
+const enPreparacion = Boolean(activeCategory?.parentId) && subcategoriasDeAdministracion(undefined, allProducts as Array<Record<string, any>>).some((s) => s.id === activeCategory!.id && !s.disponible);
 const queryParam = listingParams.q;
 const queryTerm = queryParam.toLowerCase();
 const filtersActive = hasActiveFilters(listingParams);
@@ -270,6 +271,9 @@ const formatCurrency = (amount: number) =>
               ? `Explora nuestra selección verificada de ${activeCategory.name}, ordenada por puntuación de recomendación (${diversified.length} analizados).`
               : `Explora nuestra selección completa ordenada por puntuación de recomendación. ${diversified.length} productos analizados, con datos capturados de las tiendas.`}
           </p>
+          {enPreparacion && (
+            <p class="filter-note" data-en-preparacion><strong>{EN_PREPARACION}.</strong> Estamos completando esta subcategoría: todavía no reúne 3 productos comprobados de 2 vendedores.</p>
+          )}
           {queryTerm && (
             <p class="filter-note">
               Resultados para <strong>«{queryParam}»</strong> ({diversified.length}) ·{' '}
@@ -345,7 +349,9 @@ const formatCurrency = (amount: number) =>
             <p>
               {queryParam
                 ? <>No hay productos que coincidan con «{queryParam}»{listing.chips.length > 0 ? ' y los filtros activos' : ''}.</>
-                : filtersActive
+                : enPreparacion
+                  ? <>{EN_PREPARACION}: todavía no hay productos en esta subcategoría.</>
+                  : filtersActive
                   ? <>No hay productos que coincidan con los filtros activos.</>
                   : <>No hay productos disponibles todavía.</>}
             </p>

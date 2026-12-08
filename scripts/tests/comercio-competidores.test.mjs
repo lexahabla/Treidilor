@@ -93,13 +93,13 @@ test('ciclo completo: con evidencia real suficiente el candidato se selecciona y
     assert.equal(r.ejecucion.metricas.preciosDeCompetencia, 2, r.ejecucion.errores.join());
     assert.equal(r.ejecucion.metricas.publicados, publica, JSON.stringify([precioRival, Object.values(M.leerProductosComerciales())[0].puntuacion.dimensiones, r.ejecucion.errores]));
     assert.equal(JSON.parse(fs.readFileSync(path.join(DATOS, 'products.json'), 'utf8')).length, publica);
-    const { subcategoriasPublicas } = await import('../../src/lib/categoriasComerciales.ts');
+    const { subcategoriasDeAdministracion } = await import('../../src/lib/categoriasComerciales.ts');
     const { getCategories } = await import('../../src/lib/categories.ts');
     const publicados = JSON.parse(fs.readFileSync(path.join(DATOS, 'products.json'), 'utf8'));
     // Si el título no permite deducir la subcategoría, la asigna después el mantenimiento diario: aquí se simula esa asignación.
     const asignados = publicados.map((p) => ({ ...p, subcategory_id: p.subcategory_id ?? 'electronica-tecnologia--relojes-inteligentes' }));
-    const cubiertas = subcategoriasPublicas(getCategories(), asignados).filter((s) => s.validos > 0);
+    const cubiertas = subcategoriasDeAdministracion(getCategories(), asignados).filter((s) => s.validos > 0);
     assert.equal(cubiertas.reduce((n, s) => n + s.validos, 0), publica, 'la importación válida actualiza la cobertura; la rechazada no');
-    assert.ok(cubiertas.every((s) => !s.visible), 'un solo producto no hace visible la subcategoría');
+    assert.ok(cubiertas.every((s) => !s.disponible), 'un solo producto no la deja disponible');
   }
 });

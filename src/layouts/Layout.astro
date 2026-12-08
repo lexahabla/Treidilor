@@ -61,13 +61,13 @@ const resolvedImage = toAbsolute(image);
 // Categorías para el desplegable del buscador de cabecera (misma taxonomía que la barra de categorías).
 // Solo se muestran raíces comerciales aprobadas; las categorías históricas se ocultan como raíces
 // independientes (sus productos se agrupan bajo su raíz aprobada).
-import { iconoRaizAprobada, raícesConProductos, slugRealDeRaiz, subcategoriasPublicas } from '../lib/categoriasComerciales';
+import { EN_PREPARACION, iconoRaizAprobada, raícesConProductos, slugRealDeRaiz, subcategoriasDeAdministracion } from '../lib/categoriasComerciales';
 import { RAICES_APROBADAS } from '../lib/taxonomia/arbol';
 import { NOMBRES_DE_RAIZ } from '../lib/taxonomia/estructuraComercial';
 import { getCatalogProducts } from '../lib/catalog';
 const headerCategories = getCategories();
 const headerProductos = getCatalogProducts() as Array<Record<string, any>>;
-const headerPublicas = subcategoriasPublicas(headerCategories, headerProductos);
+const headerSubcategorias = subcategoriasDeAdministracion(headerCategories, headerProductos);
 // Las 7 categorías aprobadas se ven siempre; sólo enlazan a un listado cuando tienen fichas.
 const headerConProductos = new Set(raícesConProductos().map((r) => r.id));
 const headerRoots = RAICES_APROBADAS.map((raiz) => ({
@@ -76,7 +76,7 @@ const headerRoots = RAICES_APROBADAS.map((raiz) => ({
   icon: iconoRaizAprobada(raiz),
   slug: slugRealDeRaiz(raiz, headerCategories),
   conProductos: headerConProductos.has(raiz),
-  subs: headerPublicas.filter((s) => s.raiz === raiz && s.visible),
+  subs: headerSubcategorias.filter((s) => s.raiz === raiz),
 }));
 const headerHueOf = (index: number) => (index * 43) % 360;
 
@@ -105,7 +105,7 @@ const headerCategoryPanelHtml = `
           </button>
           <div class="cm2-sub" id="${sid}" role="region" aria-label="Subcategorías de ${escHtml(root.name)}">
             <p class="cm2-sub-title">${escHtml(root.name)}</p>
-            ${subs.length ? `<ul class="cm2-sub-list">${subs.map((sub) => `<li><a href="${escHtml(sub.href)}" class="cm2-sub-link">${escHtml(sub.nombre)}</a></li>`).join('')}</ul>` : ''}
+            ${subs.length ? `<ul class="cm2-sub-list">${subs.map((sub) => `<li><a href="${escHtml(sub.href)}" class="cm2-sub-link">${escHtml(sub.nombre)}${sub.disponible ? '' : `<small class="cm2-sub-estado">${EN_PREPARACION}</small>`}</a></li>`).join('')}</ul>` : ''}
             ${root.conProductos ? `<a href="/?category=${escHtml(root.slug)}#catalogo" class="cm2-sub-all">Ver toda la categoría ›</a>` : '<p class="cm2-sub-empty">Todavía sin productos</p>'}
           </div>
         </div>
@@ -2875,6 +2875,7 @@ const headerCategoryPanelHtml = `
       .cm2-panel .cm2-root-caret { width: 0; height: 0; border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; opacity: 0.6; }
       .cm2-panel .cm2-sub { display: none; grid-column: 2; grid-row: 1 / span 40; padding: 1.4rem 1.75rem; align-content: start; }
       .cm2-panel .cm2-item.is-open .cm2-sub { display: grid; gap: 0.9rem; }
+      .cm2-panel .cm2-sub-estado { display: block; color: #9ca3af; font-size: 0.72rem; font-weight: 400; }
       .cm2-panel .cm2-sub-empty { margin: 0; padding: 0.4rem 0; color: #9ca3af; font-size: 0.9rem; }
       .cm2-panel .cm2-sub-title { margin: 0; font-family: var(--font-heading); font-size: 1.35rem; font-weight: 800; color: #ffffff; }
       .cm2-panel .cm2-sub-list { list-style: none; margin: 0; padding: 0; columns: 3 12rem; column-gap: 1.75rem; }

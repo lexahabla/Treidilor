@@ -30,7 +30,6 @@ import { getCatalogProducts } from './catalog';
 import { makeCategoryResolver } from './catalogListing';
 import { evaluarElegibilidad } from './comercial/elegibilidad';
 import { anuncioDe, tiendasConocidas, vendedorDe } from './comercial/vendedor';
-import { ESTRUCTURA_PEDIDA } from './taxonomia/estructuraComercial';
 
 /**
  * Mapeo explícito de categoría histórica (slug) → raíz aprobada (id).
@@ -258,43 +257,36 @@ export function validosPorCategoria(categorias: Category[] = getCategories(), pr
   return new Map([...acumulado].map(([id, a]) => [id, { validos: a.anuncios.size, vendedores: a.tiendas.size }]));
 }
 
-export interface SubcategoriaPublica {
-  raiz: string; nombre: string; validos: number; vendedores: number; visible: boolean;
-  /** Listado filtrado por los nodos reales que la componen. */
-  href: string;
+export interface SubcategoriaDeAdministracion {
+  /** Raíz aprobada bajo la que se muestra. */
+  raiz: string;
+  id: string; slug: string; nombre: string; href: string;
+  validos: number; vendedores: number;
+  /** 3 productos comercialmente válidos de 2 vendedores. Si no, la web la muestra «En preparación». */
+  disponible: boolean;
 }
 
+export const EN_PREPARACION = 'En preparación';
+
 /**
- * Las subcategorías de la lista oficial con su cobertura real. Sólo es `visible` con 3 productos comercialmente válidos de 2
- * vendedores distintos, contando juntos los nodos del árbol que la componen (un anuncio cuenta una vez).
+ * Las MISMAS subcategorías que hay en administración (`categories.json`), en su mismo orden y con su mismo nombre. Se muestran todas;
+ * la regla 3/2 sólo decide su estado comercial.
  */
-export function subcategoriasPublicas(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), ahora = new Date()): SubcategoriaPublica[] {
-  const resolver = makeCategoryResolver(categorias);
-  const tiendas = tiendasConocidas();
-  const fichas = productos.map((p) => ({
-    p,
-    ids: new Set([...resolver.idsOf(p as never), String(p.category_id ?? ''), String(p.subcategory_id ?? '')].filter(Boolean)),
-    valida: evaluarElegibilidad(p, ahora).elegible,
-  }));
-  return ESTRUCTURA_PEDIDA.map((grupo) => {
-    const nodos = grupo.nodos.map((n) => idEnCatalogo(n, categorias));
-    const claves = new Set(categorias.filter((c) => nodos.includes(c.id)).flatMap((c) => [c.id, c.slug]));
-    nodos.forEach((n) => claves.add(n));
-    const dentro = fichas.filter((f) => [...f.ids].some((id) => claves.has(id)));
-    const anuncios = new Set<string>(); const vendedores = new Set<string>();
-    for (const f of dentro.filter((x) => x.valida)) {
-      anuncios.add(anuncioDe(f.p.sourceId) || String(f.p.id));
-      const v = vendedorDe(f.p, tiendas);
-      if (v) vendedores.add(v);
-    }
-    const slugs = categorias.filter((c) => nodos.includes(c.id) && dentro.some((f) => f.ids.has(c.id) || f.ids.has(c.slug))).map((c) => c.slug);
-    const consulta = (slugs.length ? slugs : nodos).map((s) => `category=${encodeURIComponent(s)}`).join('&');
-    return {
-      raiz: grupo.raiz, nombre: grupo.nombre, validos: anuncios.size, vendedores: vendedores.size,
-      visible: anuncios.size >= MINIMO_SUBCATEGORIA_VISIBLE && vendedores.size >= MINIMO_VENDEDORES_VISIBLE,
-      href: `/?${consulta}#catalogo`,
-    };
-  });
+export function subcategoriasDeAdministracion(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), ahora = new Date()): SubcategoriaDeAdministracion[] {
+  const conteos = validosPorCategoria(categorias, productos, ahora);
+  const out: SubcategoriaDeAdministracion[] = [];
+  for (const cat of categorias) {
+    if (!cat.parentId) continue;
+    const raiz = resolverRaizComercial(cat.parentId);
+    if (!raiz) continue;
+    const n = conteos.get(cat.id) ?? conteos.get(cat.slug) ?? { validos: 0, vendedores: 0 };
+    out.push({
+      raiz, id: cat.id, slug: cat.slug, nombre: cat.name, href: `/?category=${encodeURIComponent(cat.slug)}#catalogo`,
+      validos: n.validos, vendedores: n.vendedores,
+      disponible: n.validos >= MINIMO_SUBCATEGORIA_VISIBLE && n.vendedores >= MINIMO_VENDEDORES_VISIBLE,
+    });
+  }
+  return out;
 }
 
 export function categoriasVisibles(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), minimoSub = MINIMO_SUBCATEGORIA_VISIBLE, ahora = new Date()): Category[] {

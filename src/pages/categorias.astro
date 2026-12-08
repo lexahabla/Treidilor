@@ -34,7 +34,8 @@ import {
   slugRealDeRaiz,
   categoríasHistóricasDeRaiz,
   categoriasDeProducto,
-  subcategoriasPublicas,
+  subcategoriasDeAdministracion,
+  EN_PREPARACION,
 } from '../lib/categoriasComerciales';
 import { NOMBRES_DE_RAIZ } from '../lib/taxonomia/estructuraComercial';
 
@@ -55,14 +56,14 @@ for (const p of productos) {
 }
 
 // Las 7 categorías, siempre. La imagen es la de un producto real de la categoría (sin producto con imagen, el icono).
-const publicas = subcategoriasPublicas(categories, productos);
+const subcategorias = subcategoriasDeAdministracion(categories, productos);
 const tarjetas = RAICES_APROBADAS.map((id) => ({
   id,
   nombre: NOMBRES_DE_RAIZ[id],
   conteo: conteosRaiz.get(id) ?? 0,
   enlace: `/?category=${encodeURIComponent(slugRealDeRaiz(id, categories))}#catalogo`,
   imagen: productos.find((p) => /^(\/|https:\/\/)/.test(String(p.image ?? '')) && categoriasDeProducto(p).some((x) => resolverRaizComercial(x) === id))?.image as string | undefined,
-  subs: publicas.filter((s) => s.raiz === id && s.visible),
+  subs: subcategorias.filter((s) => s.raiz === id),
 }));
 
 // Categoría histórica consultada en la URL (para mantener acceso a productos antiguos)
@@ -113,7 +114,7 @@ const description = 'Explora todas las categorías y subcategorías de Treidilor
             <p class="cats-count">{t.conteo ? `${t.conteo} producto${t.conteo !== 1 ? 's' : ''}` : 'Todavía sin productos'}</p>
             {t.subs.length > 0 && (
               <ul class="cats-subs">
-                {t.subs.map((s) => <li><a href={s.href}>{s.nombre}</a></li>)}
+                {t.subs.map((s) => <li><a href={s.href}>{s.nombre}{!s.disponible && <small class="cats-estado">{EN_PREPARACION}</small>}</a></li>)}
               </ul>
             )}
           </section>
@@ -143,6 +144,7 @@ const description = 'Explora todas las categorías y subcategorías de Treidilor
   .cats-count { margin: 0.5rem 0 0; font-size: 0.76rem; color: #9ca3af; }
   .cats-subs { list-style: none; margin: 0.35rem 0 0; padding: 0; display: grid; }
   .cats-subs a { display: block; padding: 0.4rem 0; color: #cbd5e1; font-size: 0.9rem; text-decoration: none; }
+  .cats-estado { display: block; color: #9ca3af; font-size: 0.72rem; }
   .cats-subs a:hover { color: #ffffff; text-decoration: underline; }
   .cats-page a:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
 

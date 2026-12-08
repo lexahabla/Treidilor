@@ -49,7 +49,6 @@ const ficha = (sub, tienda, over = {}) => {
     category_id: sub.split('--')[0], subcategory_id: sub, lastPriceSync: '2026-12-07T04:00:00.000Z', specs: {}, ...over,
   };
 };
-const publica = (productos, nombre) => CC.subcategoriasPublicas(CATEGORIAS, productos, AHORA).find((s) => s.nombre === nombre);
 
 test('las 7 categorías y las 50 subcategorías son exactamente las acordadas, cada una sobre nodos reales', () => {
   assert.deepEqual(RAICES_APROBADAS.map((r) => NOMBRES_DE_RAIZ[r]), Object.keys(OFICIAL));
@@ -71,25 +70,30 @@ test('elegir una raíz muestra su listado, no la portada', () => {
   assert.match(index, /const listingMode = Boolean(queryParam) || filtersActive || Boolean(categoriaUnica);/);
 });
 
-test('regla 3/2: hacen falta 3 productos VÁLIDOS de 2 vendedores, sumando los nodos de la subcategoría', () => {
-  const A = 'electronica-y-tecnologia--portatiles-y-sobremesa';
-  const B = 'electronica-y-tecnologia--componentes';
-  assert.equal(publica([], 'Informática').visible, false);
-  assert.equal(publica([ficha(A, 'uno'), ficha(B, 'dos')], 'Informática').visible, false, 'dos productos');
-  assert.equal(publica([ficha(A, 'uno'), ficha(A, 'uno'), ficha(B, 'uno')], 'Informática').visible, false, 'un solo vendedor');
-  const sinVerificar = ficha(B, 'dos', { lastPriceSync: undefined });
-  assert.equal(publica([ficha(A, 'uno'), ficha(A, 'uno'), sinVerificar], 'Informática').visible, false, 'tres fichas cualesquiera no bastan');
-  const ok = publica([ficha(A, 'uno'), ficha(A, 'uno'), ficha(B, 'dos')], 'Informática');
-  assert.deepEqual([ok.visible, ok.validos, ok.vendedores], [true, 3, 2]);
+const A = 'electronica-y-tecnologia--portatiles-y-sobremesa';
+const registro = (productos, id) => CC.subcategoriasDeAdministracion(CATEGORIAS, productos, AHORA).find((s) => s.id === id);
+
+test('la navegación muestra EXACTAMENTE las subcategorías de administración, con su nombre y en su orden', () => {
+  const publicas = CC.subcategoriasDeAdministracion(CATEGORIAS, [], AHORA);
+  const enAdmin = CATEGORIAS.filter((c) => c.parentId);
+  assert.deepEqual(publicas.map((s) => [s.id, s.nombre]), enAdmin.map((c) => [c.id, c.name]));
+  assert.ok(publicas.every((s) => !s.disponible), 'sin productos: todas en preparación, ninguna ausente');
+  assert.equal(CC.subcategoriasDeAdministracion(CATEGORIAS.slice(0, 7), [], AHORA).length, 0, 'no inventa subcategorías que no existan');
 });
 
-test('el enlace de una subcategoría filtra el listado por sus nodos reales', () => {
-  const A = 'electronica-y-tecnologia--portatiles-y-sobremesa';
-  const B = 'electronica-y-tecnologia--componentes';
-  const productos = [ficha(A, 'uno'), ficha(B, 'dos'), ficha(A, 'dos'), ficha('electronica-y-tecnologia--audio-y-sonido', 'uno')];
-  const { href } = publica(productos, 'Informática');
+test('regla 3/2: sólo decide el estado; hacen falta 3 productos VÁLIDOS de 2 vendedores', () => {
+  assert.equal(registro([ficha(A, 'uno'), ficha(A, 'dos')], A).disponible, false, 'dos productos');
+  assert.equal(registro([ficha(A, 'uno'), ficha(A, 'uno'), ficha(A, 'uno')], A).disponible, false, 'un solo vendedor');
+  assert.equal(registro([ficha(A, 'uno'), ficha(A, 'uno'), ficha(A, 'dos', { lastPriceSync: undefined })], A).disponible, false, 'tres fichas cualesquiera no bastan');
+  const ok = registro([ficha(A, 'uno'), ficha(A, 'uno'), ficha(A, 'dos')], A);
+  assert.deepEqual([ok.disponible, ok.validos, ok.vendedores], [true, 3, 2]);
+});
+
+test('el enlace de una subcategoría muestra sus productos reales, también los que aún no son válidos', () => {
+  const productos = [ficha(A, 'uno', { lastPriceSync: undefined }), ficha(A, 'dos'), ficha('electronica-y-tecnologia--componentes', 'uno')];
+  const { href } = registro(productos, A);
   const listado = L.buildListing(productos, L.parseListingParams(new URL(href, 'https://x/').searchParams), { resolver: L.makeCategoryResolver(CATEGORIAS), now: AHORA });
-  assert.deepEqual(listado.filtered.map((p) => p.id).sort(), productos.slice(0, 3).map((p) => p.id).sort());
+  assert.deepEqual(listado.filtered.map((p) => p.id).sort(), productos.slice(0, 2).map((p) => p.id).sort());
 });
 
 const cobertura = (productos) => C.calcularCobertura({ politica: politicaPorDefecto(), candidatos: [], productos, categorias: CATEGORIAS, ahora: AHORA });
@@ -128,10 +132,10 @@ test('abastecimiento: el candidato se clasifica en su subcategoría, no se dupli
   assert.notEqual(candidatos.find((x) => String(x.sourceId).includes('222')).estado, 'publicado');
 });
 
-test('cobertura: un producto válido nuevo sube el contador y la subcategoría se hace visible al llegar a 3/2', () => {
+test('cobertura: un producto válido nuevo sube el contador y la subcategoría pasa a disponible al llegar a 3/2', () => {
   const SUB = 'jardin-bricolaje-herramientas--maquinaria-de-jardin';
   const productos = [ficha(SUB, 'uno'), ficha(SUB, 'uno')];
-  assert.deepEqual([publica(productos, 'Maquinaria de jardín').validos, publica(productos, 'Maquinaria de jardín').visible], [2, false]);
+  assert.deepEqual([registro(productos, SUB).validos, registro(productos, SUB).disponible], [2, false]);
   productos.push(ficha(SUB, 'dos'));
-  assert.deepEqual([publica(productos, 'Maquinaria de jardín').validos, publica(productos, 'Maquinaria de jardín').visible], [3, true]);
+  assert.deepEqual([registro(productos, SUB).validos, registro(productos, SUB).disponible], [3, true]);
 });

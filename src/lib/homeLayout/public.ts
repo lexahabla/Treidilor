@@ -18,7 +18,7 @@
  * ==============================================================================
  */
 
-import { categoriasVisibles, raizPropiaDeCategoria, subcategoriasPublicas } from '../categoriasComerciales';
+import { categoriasVisibles, raizPropiaDeCategoria, subcategoriasDeAdministracion } from '../categoriasComerciales';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLIENT_IMAGES_DIR, IMAGES_DIR } from '../paths';
@@ -215,13 +215,13 @@ function blockCore(b: Block, rb: ResolvedBlock, src: ReferenceSources, descripti
   // manual
   if (b.card === 'categoria') {
     const visibles = new Set(categoriasVisibles().map((x) => x.id));
-    const publicas = subcategoriasPublicas().filter((x) => x.visible);
+    const existentes = subcategoriasDeAdministracion();
     const cats = b.refs
       .filter((r) => r.kind === 'category')
       .map((r) => findCategory(src, r.id))
       // Una subcategoría sin cobertura suficiente no se anuncia en portada.
       .filter((c): c is NonNullable<typeof c> => Boolean(c) && (!c!.parentId || visibles.has(c!.id)))
-      .map((c) => ({ id: c.id, name: c.name, href: categoryHref(c.slug), ...(c.icon ? { icon: c.icon } : {}), subs: publicas.filter((x) => x.raiz === raizPropiaDeCategoria(c.id)).length }));
+      .map((c) => ({ id: c.id, name: c.name, href: categoryHref(c.slug), ...(c.icon ? { icon: c.icon } : {}), subs: existentes.filter((x) => x.raiz === raizPropiaDeCategoria(c.id)).length }));
     return cats.length ? { ...base, productIds: [], categories: cats } : null;
   }
   if (b.card !== 'producto') return null;

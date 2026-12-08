@@ -131,7 +131,7 @@ test('activación: una segunda imagen o un «Ver todo» no admisibles BLOQUEAN; 
 
 test('estático: panel de categorías (escritorio dos columnas, móvil acordeón), página /categorias con datos reales y componentes seguros', () => {
   const l = read('src/layouts/Layout.astro');
-  for (const t of ['cm2-panel', 'data-cm-item', 'data-cm-close', "e.key === 'Escape'", 'aria-controls="${sid}"', 'href="/categorias"', 'cm2-sub-all', 'Ver toda la categoría', 'Ver todas las categorías', 'subcategoriasPublicas']) assert.ok(l.includes(t), t);
+  for (const t of ['cm2-panel', 'data-cm-item', 'data-cm-close', "e.key === 'Escape'", 'aria-controls="${sid}"', 'href="/categorias"', 'cm2-sub-all', 'Ver toda la categoría', 'Ver todas las categorías', 'subcategoriasDeAdministracion']) assert.ok(l.includes(t), t);
   assert.match(l, /<button type="button" class="category-menu-btn"/, 'el botón «Categorías» existente se conserva');
   assert.doesNotMatch(l, /<nav[^>]*categor[^>]*>[\s\S]{0,200}cm2/i, 'no hay una segunda barra de categorías');
   const page = code('src/pages/categorias.astro');
