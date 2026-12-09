@@ -5,7 +5,8 @@
  * Comprueba precio, variante, disponibilidad, enlace y afiliación de las fichas
  * vigiladas. Lo que deja de cumplir se RETIRA DEL ESCAPARATE (`retirado` en la
  * ficha: la web no la sirve) sin borrar nada; si vuelve a cumplir, se repone.
- * Un fallo temporal de la fuente conserva el último dato hasta `DIAS_MAXIMOS`.
+ * Si la fuente no responde se reintenta y, si sigue sin responder, no se retira nada: el último dato se conserva con su fecha (la portada
+ * deja de destacarlo al caducar). En Awin, una ficha ilegible conserva el dato hasta `DIAS_MAXIMOS`.
  * AliExpress: la API da precio y SKU, no existencias → disponibilidad «unknown».
  * ==============================================================================
  */
@@ -21,6 +22,9 @@ import { leerFichaComercio } from './fichaComercio';
 export const ARCHIVO_VIGILADOS = 'comercio-vigilados.json';
 export const DIAS_MAXIMOS = 3;
 const FALLOS_PARA_RETIRAR = 2;
+/** AliExpress: anuncios por consulta (un rechazo sólo afecta a su grupo) y esperas antes de cada reintento. */
+const LOTE_ALIEXPRESS = 20;
+const ESPERAS_REINTENTO_MS = [2000, 5000];
 /** Un cambio de precio mayor se considera un dato dudoso: no se aplica ni se retira, queda para una persona. */
 export const VARIACION_SOSPECHOSA = 0.5;
 /** Si una pasada retiraría más que esto, no se retira nada: lo más probable es un fallo de la fuente. */
@@ -99,15 +103,29 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
   // Las más antiguas primero (las nunca leídas, al principio): con más de 50 fichas todas se revisan por turnos.
   const ali = lista.filter((v) => v.red === 'aliexpress').sort((a, b) => (Date.parse(a.verificadoEn ?? '') || 0) - (Date.parse(b.verificadoEn ?? '') || 0)).slice(0, 50);
   if (ali.length && hayPresupuesto()) {
-    let detalles: Map<string, DetalleAliExpress> | null = null;
-    try {
-      detalles = await (ctx.detalleAliExpress ?? ((ids) => new AliExpressConnector().getProductDetails(ids)))(ali.map((v) => v.sourceId));
-      anotar('aliexpress');
-      if (!detalles.size) detalles = null; // respuesta vacía para todo el lote: es un fallo de la fuente, no diez anuncios retirados
-    } catch (error) { out.errores.push(`aliexpress:${(error as Error).message}`.slice(0, 160)); }
-    for (const v of ali) {
-      const d = detalles?.get(v.sourceId);
-      if (!detalles) veredictos.set(v.productId, { tipo: 'fallo', motivo: 'fuente_no_disponible' });
+    const consultar = ctx.detalleAliExpress ?? ((ids: string[]) => new AliExpressConnector().getProductDetails(ids));
+    const detalles = new Map<string, DetalleAliExpress>();
+    const consultados: Vigilado[] = [], sinRespuesta = new Set<string>();
+    for (let i = 0; i < ali.length && hayPresupuesto(); i += LOTE_ALIEXPRESS) {
+      if (i) await dormir(ctx.pausaMs ?? 1500);
+      const grupo = ali.slice(i, i + LOTE_ALIEXPRESS);
+      let recibido = false, error = '';
+      for (let intento = 0; !recibido && intento <= ESPERAS_REINTENTO_MS.length && hayPresupuesto(); intento++) {
+        if (intento) await dormir(ctx.pausaMs ?? ESPERAS_REINTENTO_MS[intento - 1]);
+        anotar('aliexpress'); // un intento rechazado también cuenta en el presupuesto diario
+        try {
+          const r = await consultar(grupo.map((v) => v.sourceId));
+          for (const [id, d] of r) detalles.set(id, d);
+          recibido = r.size > 0;
+        } catch (e) { error = (e as Error).message; }
+      }
+      consultados.push(...grupo);
+      if (error && !recibido) { out.errores.push(`aliexpress:${error}`.slice(0, 160)); for (const v of grupo) sinRespuesta.add(v.sourceId); }
+    }
+    for (const v of consultados) {
+      const d = detalles.get(v.sourceId);
+      // Una respuesta vacía para TODO es un fallo de la fuente, no que se hayan retirado todos los anuncios.
+      if (sinRespuesta.has(v.sourceId) || !detalles.size) veredictos.set(v.productId, { tipo: 'fallo', motivo: 'fuente_no_disponible' });
       else if (!d) veredictos.set(v.productId, { tipo: 'fallo', motivo: 'la_api_no_devuelve_el_anuncio', definitivoTras: FALLOS_PARA_RETIRAR });
       else if (d.currency !== 'EUR' || !(d.price > 0)) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'precio_no_verificable' });
       else if (v.sku && d.skuId && v.sku !== d.skuId) veredictos.set(v.productId, { tipo: 'retirar', motivo: 'la_api_cotiza_otra_variante' });
@@ -133,11 +151,16 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
     await dormir(ctx.pausaMs ?? 1500);
   }
 
+  const antiguedadDias = (v: Vigilado | undefined): number => {
+    const ref = v?.verificadoEn ?? v?.inscritoEn;
+    return ref ? (ahora.getTime() - Date.parse(ref)) / 86_400_000 : Infinity;
+  };
+
   // Protección contra una fuente que falla a medias: si se fuera a retirar una parte grande, no se retira nada y se avisa.
   const aRetirar = [...veredictos.entries()].filter(([id, v]) => {
     if (v.tipo === 'retirar') return true;
-    // Sólo cuenta lo que la fuente SÍ respondió pero omitiendo anuncios (respuesta parcial). Una caída total de la fuente sigue la regla de los 3 días.
-    return v.tipo === 'fallo' && Boolean(v.definitivoTras) && (items[id]?.fallos ?? 0) + 1 >= v.definitivoTras!;
+    // Cuenta también lo que la fuente SÍ respondió pero omitiendo anuncios (respuesta parcial). Una caída de la fuente no retira.
+    return v.tipo === 'fallo' && Boolean(v.definitivoTras) && ((items[id]?.fallos ?? 0) + 1 >= v.definitivoTras! || antiguedadDias(items[id]) > DIAS_MAXIMOS);
   });
   if (veredictos.size >= 8 && aRetirar.length > MAX_RETIRADAS_POR_PASADA(veredictos.size)) {
     for (const [id] of aRetirar) veredictos.set(id, { tipo: 'fallo', motivo: 'retirada_masiva_aplazada' });
@@ -178,11 +201,9 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
     else {
       if (veredicto.definitivoTras) v.fallos += 1; // un corte de la fuente no cuenta contra el anuncio
       out.errores.push(`${id}:${veredicto.motivo}`.slice(0, 160));
-      const ref = v.verificadoEn ?? v.inscritoEn;
-      const antiguedad = ref ? (ahora.getTime() - Date.parse(ref)) / 86_400_000 : Infinity;
-      if (veredicto.motivo === 'retirada_masiva_aplazada' || veredicto.motivo.startsWith('variacion_de_precio_sospechosa')) { /* dato dudoso: se conserva y se informa */ }
+      if (veredicto.motivo === 'fuente_no_disponible' || veredicto.motivo === 'retirada_masiva_aplazada' || veredicto.motivo.startsWith('variacion_de_precio_sospechosa')) { /* dato dudoso: se conserva y se informa */ }
       else if (veredicto.definitivoTras && v.fallos >= veredicto.definitivoTras) retirar = veredicto.motivo;
-      else if (antiguedad > DIAS_MAXIMOS) retirar = 'sin_verificacion_reciente';
+      else if (antiguedadDias(v) > DIAS_MAXIMOS) retirar = 'sin_verificacion_reciente';
     }
     if (retirar && !p.retirado) {
       p.retirado = { motivo: retirar, en: ahora.toISOString() }; v.retirado = p.retirado; cambiado = true; out.retiradas += 1; anota(`retirada del escaparate: ${retirar}`);

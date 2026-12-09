@@ -65,17 +65,57 @@ test('otra variante → retirada reversible: no se sirve en la web, no se borra 
   assert.ok(getCatalogProducts().some((p) => p.id === 'p2'));
 });
 
-test('fuente caída: se conserva; un anuncio ausente sólo se retira a la segunda; pasados 3 días sin verificar, también', async () => {
+const dias = (n) => new Date(AHORA.getTime() + n * 86_400_000);
+const caida = async () => { throw new Error('Api access frequency exceeds the limit. this ban will last 1 seconds'); };
+
+test('fuente caída: no se retira nada aunque pasen muchos días, y se reintenta tres veces', async () => {
   reset();
   await rever({});
-  let r = await R.reverificar({ ahora: AHORA, politica, detalleAliExpress: async () => { throw new Error('caída'); }, pausaMs: 0 });
+  const antes = productos().map((p) => [p.price, p.lastPriceSync]);
+  let llamadas = 0;
+  for (const n of [0, 1, 4, 10, 30]) {
+    const r = await R.reverificar({ ahora: dias(n), politica, pausaMs: 0, detalleAliExpress: async () => { llamadas++; return caida(); } });
+    assert.equal(r.retiradas, 0);
+    assert.ok(r.errores.some((e) => e.startsWith('aliexpress:')));
+  }
+  const vacia = await R.reverificar({ ahora: dias(31), politica, pausaMs: 0, detalleAliExpress: async () => new Map() });
+  assert.equal(vacia.retiradas, 0, 'una respuesta vacía para todo es un fallo de la fuente');
+  assert.equal(llamadas, 15, '3 intentos por pasada');
+  assert.deepEqual(productos().map((p) => [p.price, p.lastPriceSync]), antes, 'no se inventa ni se refresca ninguna fecha');
+});
+
+test('fichas nunca verificadas: una caída tampoco las retira', async () => {
+  reset();
+  const r = await R.reverificar({ ahora: dias(10), politica, pausaMs: 0, detalleAliExpress: caida });
   assert.equal(r.retiradas, 0);
-  r = await rever({ p3: { price: null } });
+  assert.equal(productos().filter((p) => p.retirado).length, 0);
+});
+
+test('un rechazo puntual se recupera con el reintento', async () => {
+  reset();
+  let llamadas = 0;
+  const r = await R.reverificar({ ahora: AHORA, politica, pausaMs: 0, detalleAliExpress: async (ids) => (++llamadas === 1 ? caida() : detalles({})(ids)) });
+  assert.equal(llamadas, 2);
+  assert.deepEqual(r.errores, []);
+  assert.ok(productos().every((p) => p.lastPriceSync));
+});
+
+test('un anuncio ausente sólo se retira a la segunda respuesta de la fuente', async () => {
+  reset();
+  await rever({});
+  let r = await rever({ p3: { price: null } });
   assert.equal(r.retiradas, 0);
   r = await rever({ p3: { price: null } });
   assert.equal(r.retiradas, 1);
-  r = await R.reverificar({ ahora: new Date(AHORA.getTime() + 4 * 86_400_000), politica, detalleAliExpress: async () => new Map(), pausaMs: 0 });
-  assert.equal(r.retiradas, 7);
+});
+
+test('respuesta parcial con muchas ausencias antiguas: la retirada masiva se aplaza', async () => {
+  reset();
+  await rever({});
+  const solo = async (ids) => new Map([...(await detalles({})(ids))].slice(0, 1));
+  const r = await R.reverificar({ ahora: dias(4), politica, pausaMs: 0, detalleAliExpress: solo });
+  assert.equal(r.retiradas, 0);
+  assert.ok(r.errores.some((e) => e.startsWith('retirada_masiva_aplazada')));
 });
 
 test('la sincronización no borra una comprobación mientras el precio no cambie', () => {
