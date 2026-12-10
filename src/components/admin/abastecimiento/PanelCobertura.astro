@@ -23,7 +23,8 @@ const principal = (m: Record<string, number>) => {
 };
 const siguiente = (f: FilaCobertura) =>
   f.falta === 0 ? 'Nada'
-    : f.candidatos.admisibles > 0 ? `Revisar e importar (${f.candidatos.admisibles} admisibles)`
+    : f.candidatos.publicables > 0 ? `Revisar e importar (${f.candidatos.publicables} publicables)`
+      : f.candidatos.admisibles > 0 ? `Falta verificación comercial (${f.candidatos.admisibles} admisibles)`
       : f.terminosBusqueda > 0 ? 'Buscar (en cola)' : 'Sin fuente autorizada';
 ---
 

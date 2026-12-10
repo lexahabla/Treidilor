@@ -291,5 +291,47 @@ export function clasificarProducto(p: EntradaClasificacion): ResultadoClasificac
   else confianza = 'probable';
 
   const motivo = `${confianza === 'dudosa' ? 'solo_categoria_actual_generica' : `señales ${[...tipos].sort().join('+')}`}: ${resumen(raizTop, evTop)}${segunda ? `; alternativa ${segunda[0] === FUERA ? 'fuera_de_taxonomia' : segunda[0]} (${segunda[1].puntos} de ${evTop.puntos})` : ''}`;
+  const aviso = avisoDeCalidad(p.titulo ?? '', sub, evTop);
+  if (aviso && confianza !== 'dudosa') return { categoriaId: raizTop, subcategoriaId: sub, familiaId: familia, confianza: 'dudosa', motivo: `revision_calidad:${aviso}; ${motivo}` };
   return { categoriaId: raizTop, subcategoriaId: sub, familiaId: familia, confianza, motivo };
+}
+
+/* ───────────────────────────── avisos de calidad (10/12/2026) ─────────────────────────────
+ * Casos reales del 10/12 que el clasificador daba por «seguros»: rejillas y termostatos en Freidoras de aire, placas base y baterías
+ * en Robots de limpieza, amasadoras de 20-130 L en Robots de cocina, desbrozadoras con el título en cirílico. No cambian la
+ * subcategoría (el resto de usos sigue igual): sólo bajan la confianza a `dudosa` para que una persona lo revise antes de publicar. */
+
+/** Subcategorías cuyo producto es el APARATO: ahí un recambio o accesorio no debe contar como el aparato. */
+const SUBCATEGORIAS_DE_APARATO = (id: string) => id.startsWith('electrodomesticos--') || [
+  'belleza-salud-cuidado-personal--afeitado-y-depilacion', 'belleza-salud-cuidado-personal--secadores-y-planchas',
+  'belleza-salud-cuidado-personal--salud-bucodental', 'belleza-salud-cuidado-personal--masaje-y-bienestar',
+].includes(id);
+/** Sustantivos que, como palabra principal del título, indican una pieza o un accesorio. */
+const PIEZAS = new Set(['rejilla', 'cesta', 'bandeja', 'termostato', 'sensor', 'sonda', 'cuchilla', 'filtro', 'placa', 'tablero', 'bateria', 'rollo', 'tubo', 'punta', 'boquilla', 'junta', 'capsula', 'bolsa', 'almohadilla', 'pano', 'mopa', 'rodillo', 'rueda', 'adaptador', 'soporte', 'tapa', 'jarra', 'accesorio', 'pieza', 'recambio', 'repuesto', 'motor', 'engranaje', 'correa', 'manguera', 'mango', 'cargador', 'cable', 'adecuado', 'compatible', 'apto', 'para']);
+/** Palabras que no cuentan al buscar la palabra principal («20 unidades de tubos…», «Nueva rejilla…»). */
+const RELLENO = new Set(['de', 'uds', 'ud', 'unidad', 'unidades', 'pcs', 'pc', 'x', 'set', 'juego', 'lote', 'pack', 'nuevo', 'nueva', 'original', 'originales', 'el', 'la', 'los', 'las', 'un', 'una']);
+const SUBCATEGORIAS_DE_COCINA_DOMESTICA = new Set(['electrodomesticos--robots-de-cocina', 'electrodomesticos--pequenos-electrodomesticos']);
+const OTRO_ALFABETO = /[Ͱ-ϿЀ-ӿ֐-׿؀-ۿ฀-๿぀-ヿ㐀-鿿가-힯]/;
+
+/** Singular simple de una palabra normalizada («cuchillas» → «cuchilla», «filtros» → «filtro»). */
+const singular = (t: string) => (PIEZAS.has(t) ? t : t.endsWith('es') && PIEZAS.has(t.slice(0, -2)) ? t.slice(0, -2) : t.endsWith('s') ? t.slice(0, -1) : t);
+
+/** Motivo por el que este título debe revisarlo una persona aunque las señales coincidan, o null. */
+export function avisoDeCalidad(titulo: string, sub: string | null, ev?: { nodos: Array<{ nodo: NodoTaxonomia; fuente: string }> }): string | null {
+  if (OTRO_ALFABETO.test(titulo)) return 'titulo_en_otro_alfabeto';
+  if (!sub) return null;
+  if (SUBCATEGORIAS_DE_APARATO(sub)) {
+    const principal = tokenizar(titulo).find((t) => !RELLENO.has(t) && !/^\d/.test(t));
+    if (principal && PIEZAS.has(singular(principal))) return `recambio_o_accesorio(${principal})`;
+    // El aparato sólo aparece DESPUÉS de «para/compatible»: es el destino de la pieza, no el producto.
+    const deSub = ev?.nodos.filter((n) => n.nodo.nivel >= 2 && (n.nodo.id === sub || n.nodo.padre === sub)) ?? [];
+    if (deSub.length && deSub.every((n) => n.fuente === 'D')) return 'recambio_o_accesorio(destino_tras_para)';
+  }
+  if (SUBCATEGORIAS_DE_COCINA_DOMESTICA.has(sub)) {
+    const t = normalizarTexto(titulo);
+    if (/\b(industrial|industriales|comercial|comerciales|hosteleria)\b/.test(t)) return 'uso_industrial';
+    const capacidades = [...String(titulo).toLowerCase().matchAll(/(\d+(?:[.,]\d+)?)\s*(l|litros?|kg)\b/g)].map((m) => ({ n: Number(m[1].replace(',', '.')), u: m[2] }));
+    if (capacidades.some((c) => (c.u === 'kg' ? c.n >= 3 : c.n >= 8))) return 'capacidad_industrial';
+  }
+  return null;
 }

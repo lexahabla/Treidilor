@@ -66,7 +66,7 @@ export interface FilaCobertura {
   pendientesVerificacion: number; descartadas: number; motivosDescarte: Record<string, number>;
   candidatos: { admisibles: number; publicables: number; revision: number; rechazados: number; motivos: Record<string, number> };
   objetivo: Objetivo; estado: EstadoCobertura;
-  /** Productos válidos que faltan para el objetivo, y los que ni siquiera tienen candidato admisible esperando. */
+  /** Productos válidos que faltan para el objetivo, y los que ni siquiera tienen candidato PUBLICABLE esperando. */
   falta: number; faltaBuscar: number;
   terminosBusqueda: number;
 }
@@ -143,7 +143,9 @@ export function calcularCobertura({ politica, candidatos, productos, categorias 
     f.estado = f.validos === 0 ? 'sin_productos' : cumple ? 'suficiente' : 'insuficiente';
     // Con productos de sobra pero de un solo vendedor sigue faltando uno de otra tienda.
     f.falta = Math.max(0, f.objetivo.validos - f.validos, f.objetivo.vendedores - f.vendedores);
-    f.faltaBuscar = Math.max(0, f.falta - f.candidatos.admisibles);
+    // Sólo cuenta como cubierto lo que podría publicarse: un admisible sin verificación comercial no llena la subcategoría
+    // (10/12/2026: 877 admisibles y 0 publicables hacían que el descubrimiento diera por cubiertas las subcategorías vacías).
+    f.faltaBuscar = Math.max(0, f.falta - f.candidatos.publicables);
     return f;
   });
   const raices = RAICES_APROBADAS.map((id) => {

@@ -70,7 +70,10 @@ export const PLAN_BASE: ReadonlyArray<EntradaBusqueda> = Object.freeze([
 ]);
 
 /**
- * Subcategorías que no tenían ningún término y por eso nunca se abastecían (07/12/2026). Sólo AliExpress: eBay sigue sin consultarse.
+ * Subcategorías que no tenían ningún término y por eso nunca se abastecían (07/12/2026).
+ * 10/12/2026: términos de eBay para las que no tenían (no se usan hasta que la política active eBay) y ajustes de AliExpress con la
+ * última consulta: fuera «horno electrico» (0 resultados), «amasadora» (traía amasadoras industriales) y «esterilla yoga» (4 resultados).
+ * Cada término está comprobado con el clasificador (prueba `descubrimiento-busquedas`).
  * Fuera a propósito: frigoríficos, lavadoras y lavavajillas (AliExpress devuelve recambios, no el aparato) y cosmética, cremas e
  * higiene de consumo (producto de aplicación sobre la piel: lo decide el propietario).
  */
@@ -80,37 +83,41 @@ export const PLAN_COBERTURA: ReadonlyArray<EntradaBusqueda> = Object.freeze([
   { sub: 'jardin-bricolaje-herramientas--maquinaria-de-jardin', prioridad: 1, aliexpress: ['cortasetos', 'desbrozadora electrica'], ebay: ['cortacesped', 'desbrozadora', 'robot cortacesped', 'motosierra'] },
   { sub: 'deportes-outdoor--deportes-de-equipo', prioridad: 2, aliexpress: ['balon de futbol', 'porteria de futbol'], ebay: ['balon de futbol'] },
   { sub: 'hogar-cocina--climatizacion-y-confort', prioridad: 2, aliexpress: ['calientacamas'], ebay: ['calientacamas'] },
-  { sub: 'electronica-tecnologia--smartphones-y-telefonos', prioridad: 3, aliexpress: ['funda movil', 'soporte para movil'], ebay: [] },
+  { sub: 'electronica-tecnologia--smartphones-y-telefonos', prioridad: 3, aliexpress: ['funda movil', 'soporte para movil'], ebay: ['smartphone libre'] },
   { sub: 'electronica-tecnologia--tablets', prioridad: 2, aliexpress: ['tablet', 'funda tablet'], ebay: [] },
   { sub: 'electronica-tecnologia--portatiles-y-sobremesa', prioridad: 2, aliexpress: ['mini pc', 'soporte para portatil'], ebay: [] },
   { sub: 'electronica-tecnologia--componentes', prioridad: 2, aliexpress: ['disco ssd', 'tarjeta microsd'], ebay: [] },
-  { sub: 'electronica-tecnologia--televisores', prioridad: 2, aliexpress: ['proyector', 'tv box'], ebay: [] },
-  { sub: 'electronica-tecnologia--fotografia-y-video', prioridad: 2, aliexpress: ['tripode', 'camara de accion'], ebay: [] },
-  { sub: 'electronica-tecnologia--redes-y-conectividad', prioridad: 2, aliexpress: ['repetidor wifi', 'router wifi'], ebay: [] },
-  { sub: 'electrodomesticos--robots-de-cocina', prioridad: 3, aliexpress: ['amasadora', 'procesador de alimentos'], ebay: [] },
-  { sub: 'electrodomesticos--hornos-y-microondas', prioridad: 3, aliexpress: ['horno electrico'], ebay: [] },
-  { sub: 'hogar-cocina--decoracion', prioridad: 3, aliexpress: ['espejo decorativo', 'reloj de pared'], ebay: [] },
-  { sub: 'hogar-cocina--textiles', prioridad: 3, aliexpress: ['funda nordica', 'cortinas'], ebay: [] },
-  { sub: 'hogar-cocina--dormitorio', prioridad: 3, aliexpress: ['almohada'], ebay: [] },
-  { sub: 'hogar-cocina--muebles', prioridad: 3, aliexpress: ['silla de oficina'], ebay: [] },
+  { sub: 'electronica-tecnologia--televisores', prioridad: 2, aliexpress: ['proyector', 'tv box', 'soporte de pared tv'], ebay: ['smart tv', 'televisor 4k'] },
+  { sub: 'electronica-tecnologia--fotografia-y-video', prioridad: 2, aliexpress: ['tripode', 'camara de accion', 'estabilizador gimbal'], ebay: ['camara de accion', 'objetivo camara'] },
+  { sub: 'electronica-tecnologia--redes-y-conectividad', prioridad: 2, aliexpress: ['repetidor wifi', 'router wifi'], ebay: ['router wifi 6', 'sistema wifi mesh'] },
+  { sub: 'electrodomesticos--robots-de-cocina', prioridad: 3, aliexpress: ['procesador de alimentos', 'robot de cocina multifuncion'], ebay: ['robot de cocina'] },
+  { sub: 'electrodomesticos--hornos-y-microondas', prioridad: 3, aliexpress: [], ebay: ['microondas', 'horno de sobremesa'] },
+  { sub: 'hogar-cocina--decoracion', prioridad: 3, aliexpress: ['espejo decorativo', 'reloj de pared', 'cuadro decorativo', 'jarron decorativo'], ebay: ['reloj de pared'] },
+  { sub: 'hogar-cocina--textiles', prioridad: 3, aliexpress: ['funda nordica', 'cortinas'], ebay: ['funda nordica', 'juego de sabanas'] },
+  { sub: 'hogar-cocina--dormitorio', prioridad: 3, aliexpress: ['almohada', 'almohada viscoelastica', 'protector de colchon'], ebay: ['protector colchon', 'almohada viscoelastica'] },
+  { sub: 'hogar-cocina--muebles', prioridad: 3, aliexpress: ['silla de oficina'], ebay: ['silla de oficina ergonomica'] },
   { sub: 'hogar-cocina--accesorios-del-hogar', prioridad: 3, aliexpress: ['tendedero', 'burletes'], ebay: [] },
-  { sub: 'jardin-bricolaje-herramientas--taller-y-maquinaria', prioridad: 2, aliexpress: ['compresor de aire', 'soldador'], ebay: [] },
-  { sub: 'jardin-bricolaje-herramientas--mantenimiento-y-reparaciones', prioridad: 3, aliexpress: ['cinta aislante', 'pegamento'], ebay: [] },
+  { sub: 'jardin-bricolaje-herramientas--taller-y-maquinaria', prioridad: 2, aliexpress: ['compresor de aire', 'soldador'], ebay: ['compresor de aire', 'soldadora inverter'] },
+  { sub: 'jardin-bricolaje-herramientas--mantenimiento-y-reparaciones', prioridad: 3, aliexpress: ['cinta aislante', 'pegamento', 'pistola de silicona', 'masilla reparadora', 'cinta americana'], ebay: ['pistola de silicona', 'cinta americana'] },
   { sub: 'jardin-bricolaje-herramientas--pintura-y-construccion', prioridad: 3, aliexpress: ['pistola de pintura', 'rodillo de pintura'], ebay: [] },
   { sub: 'jardin-bricolaje-herramientas--barbacoas', prioridad: 3, aliexpress: ['barbacoa'], ebay: [] },
   { sub: 'jardin-bricolaje-herramientas--piscinas', prioridad: 3, aliexpress: ['limpiafondos'], ebay: [] },
   { sub: 'jardin-bricolaje-herramientas--terrazas-y-exterior', prioridad: 3, aliexpress: ['luz solar', 'tumbona'], ebay: [] },
-  { sub: 'deportes-outdoor--fitness-y-gimnasio', prioridad: 1, aliexpress: ['bandas de resistencia', 'mancuernas', 'esterilla yoga'], ebay: [] },
-  { sub: 'deportes-outdoor--running', prioridad: 2, aliexpress: ['zapatillas running', 'chaleco running'], ebay: [] },
-  { sub: 'deportes-outdoor--deportes-acuaticos', prioridad: 2, aliexpress: ['gafas de natacion', 'bolsa estanca'], ebay: [] },
-  { sub: 'deportes-outdoor--equipamiento-deportivo', prioridad: 2, aliexpress: ['pala de padel', 'guantes de boxeo'], ebay: [] },
-  { sub: 'deportes-outdoor--aventura-y-supervivencia', prioridad: 3, aliexpress: ['prismaticos', 'brujula'], ebay: [] },
-  { sub: 'deportes-outdoor--deportes-de-invierno', prioridad: 3, aliexpress: ['gafas de esqui'], ebay: [] },
+  { sub: 'deportes-outdoor--fitness-y-gimnasio', prioridad: 1, aliexpress: ['bandas de resistencia', 'mancuernas', 'esterilla de yoga'], ebay: ['mancuernas ajustables', 'banco de pesas'] },
+  { sub: 'deportes-outdoor--running', prioridad: 2, aliexpress: ['zapatillas running', 'chaleco running', 'cinturon running'], ebay: ['cinturon running'] },
+  { sub: 'deportes-outdoor--deportes-acuaticos', prioridad: 2, aliexpress: ['gafas de natacion', 'bolsa estanca', 'tabla de paddle surf'], ebay: ['gafas natacion', 'traje de neopreno'] },
+  { sub: 'deportes-outdoor--equipamiento-deportivo', prioridad: 2, aliexpress: ['pala de padel', 'guantes de boxeo'], ebay: ['pala de padel'] },
+  { sub: 'deportes-outdoor--aventura-y-supervivencia', prioridad: 3, aliexpress: ['prismaticos', 'brujula'], ebay: ['prismaticos 10x42'] },
+  { sub: 'deportes-outdoor--deportes-de-invierno', prioridad: 3, aliexpress: ['gafas de esqui', 'casco de esqui'], ebay: ['casco esqui', 'gafas de esqui'] },
   { sub: 'motor-movilidad--automovil-y-accesorios', prioridad: 1, aliexpress: ['aspirador coche', 'soporte movil coche', 'arrancador de baterias'], ebay: [] },
   { sub: 'motor-movilidad--accesorios-y-mantenimiento', prioridad: 2, aliexpress: ['kit reparacion pinchazos', 'compresor portatil'], ebay: [] },
   { sub: 'motor-movilidad--movilidad-urbana', prioridad: 3, aliexpress: ['hoverboard'], ebay: [] },
   { sub: 'belleza-salud-cuidado-personal--aparatos-de-cuidado-personal', prioridad: 2, aliexpress: ['tensiometro', 'bascula de bano'], ebay: [] },
-  { sub: 'belleza-salud-cuidado-personal--accesorios-de-belleza', prioridad: 3, aliexpress: ['brochas de maquillaje', 'set de manicura'], ebay: [] },
+  // 10/12: las dos subcategorías de administración que seguían sin términos. Motociclismo sólo con productos que el clasificador
+  // coloca en ella (fundas, monos y botas van a las otras subcategorías de moto); Cuidado del cabello sin productos de aplicación.
+  { sub: 'motor-movilidad--motociclismo', prioridad: 2, aliexpress: ['alarma moto', 'antirrobo moto', 'chaleco airbag moto'], ebay: ['candado disco moto', 'alarma moto'] },
+  { sub: 'belleza-salud-cuidado-personal--cuidado-del-cabello', prioridad: 3, aliexpress: ['cepillo para el pelo', 'peine para el pelo', 'pinzas para el pelo'], ebay: ['cepillo para el pelo'] },
+  { sub: 'belleza-salud-cuidado-personal--accesorios-de-belleza', prioridad: 3, aliexpress: ['brochas de maquillaje', 'set de manicura'], ebay: ['brochas de maquillaje', 'neceser de maquillaje'] },
 ]);
 
 export const PLAN_BUSQUEDAS: ReadonlyArray<EntradaBusqueda> = Object.freeze([...PLAN_HUECOS, ...PLAN_BASE, ...PLAN_COBERTURA]);
