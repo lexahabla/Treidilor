@@ -10,6 +10,7 @@ import path from 'node:path';
 import { dataFile } from './paths';
 import { normalizeCatalogProducts } from './networks/connectors/base';
 import { stampFirstSeen } from './aliCatalogMerge';
+import { normalizeSourceId } from './offerIdentity';
 
 const CATALOG_FILE = dataFile('affiliate-catalog.json');
 
@@ -89,6 +90,35 @@ export function fusionarEnCatalogoAfiliados(productos: any[], opciones: Opciones
   }
   cache = null;
   return { guardado: true, total: lista.length, nuevos, actualizados, retirados: antes - lista.length };
+}
+
+/**
+ * Guarda (o quita, con `null`) la verificación comercial de UN anuncio de la caché. Relee en el momento de escribir y escribe de forma
+ * atómica con copia `.bak`, como `fusionarEnCatalogoAfiliados`, que la conserva mientras el precio y la moneda no cambien.
+ */
+export function anotarVerificacionEnCatalogo(network: string, externalId: string, verificacion: Record<string, unknown> | null): { ok: boolean; mensaje: string } {
+  const previo = readAffiliateCatalog();
+  if (!previo) return { ok: false, mensaje: 'No se puede leer la caché de afiliados.' };
+  const objetivo = normalizeSourceId(externalId);
+  let encontrados = 0;
+  const lista = previo.products.map((p: any) => {
+    if (String(p.network) !== network || !objetivo || normalizeSourceId(String(p.externalId ?? '')) !== objetivo) return p;
+    encontrados += 1;
+    if (verificacion) return { ...p, verificacion };
+    const { verificacion: _quitada, ...resto } = p;
+    return resto;
+  });
+  if (!encontrados) return { ok: false, mensaje: 'El anuncio ya no está en la caché de afiliados (la próxima ronda puede haberlo retirado).' };
+  try {
+    const tmp = `${CATALOG_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ syncedAt: previo.syncedAt, products: lista }), 'utf-8');
+    fs.copyFileSync(CATALOG_FILE, `${CATALOG_FILE}.bak`);
+    fs.renameSync(tmp, CATALOG_FILE);
+  } catch (error) {
+    return { ok: false, mensaje: `No se pudo escribir la caché: ${(error as Error).message}` };
+  }
+  cache = null;
+  return { ok: true, mensaje: 'Guardado en la caché de afiliados.' };
 }
 
 // Caché en memoria del mapa externalId → description (el catálogo no cambia

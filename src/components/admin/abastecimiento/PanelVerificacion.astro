@@ -1,0 +1,133 @@
+---
+/**
+ * TREIDILOR — Panel de abastecimiento · «Verificación comercial asistida» (B2).
+ * Candidatos admisibles que sólo esperan la verificación comercial, por subcategoría (primero las que menos productos válidos
+ * tienen en la web). Una persona abre el anuncio, confirma variante, precio y existencias y escribe la descripción.
+ * POST /api/admin/abastecimiento/verificar-candidato. No importa ni publica: eso lo hace el lote diario.
+ */
+import BloquePlegable from '../BloquePlegable.astro';
+import type { vistaVerificacion } from '../../../lib/abastecimiento/verificacion';
+
+export interface Props { vista: ReturnType<typeof vistaVerificacion> | null; error?: string }
+const { vista, error } = Astro.props;
+const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+const precio = (n: number | null, m: string | null) => (typeof n === 'number' ? `${n.toFixed(2).replace('.', ',')} ${m === 'EUR' ? '€' : (m ?? '')}` : 'sin precio');
+const pendientes = vista?.grupos.reduce((s, g) => s + g.pendientes.length, 0) ?? 0;
+const verificados = vista?.grupos.reduce((s, g) => s + g.verificados.filter((f) => f.publicable).length, 0) ?? 0;
+---
+
+<BloquePlegable id="ab-verificacion" nivel={2} variante="principal" icono="🔎" titulo="Verificación comercial asistida"
+  descripcion="Lo que la API de AliExpress no da: variante, existencias y descripción. Lo confirma una persona; no publica nada.">
+  {!vista ? (
+    <p class="ab-vacio">No se pudo leer la lista de verificación{error ? `: ${error}` : ''}.</p>
+  ) : (
+    <div class="vf">
+      <p class="vf-nota">
+        <strong>{vista.total}</strong> candidato(s) admisibles · <strong>{verificados}</strong> publicables ahora · la verificación vale
+        <strong>{vista.diasValidez} días</strong> y se pierde si cambia el precio. Abre el anuncio, elige la variante cuyo precio coincide con el
+        indicado, comprueba que tiene existencias y escribe una descripción tuya en español (mín. 80 caracteres), sin superlativos, ventas,
+        ofertas, envío, garantías ni homologaciones. Los verificados entran en el <em>lote diario</em> sólo si está activado.
+      </p>
+      {vista.grupos.length === 0 && <p class="ab-vacio">No hay candidatos admisibles por verificar.</p>}
+      {vista.grupos.map((g, i) => (
+        <details open={i < 2}>
+          <summary><strong>{g.nombre}</strong> <span class="vf-raiz">{g.raiz}</span> · {g.validosEnWeb} válidos en la web · {g.pendientes.length} por verificar · {g.verificados.length} verificados</summary>
+          {g.verificados.length > 0 && (
+            <ul class="vf-hechos">{g.verificados.map((f) => (
+              <li>
+                {f.publicable ? '✅' : '⚠'} {f.titulo.slice(0, 90)} · {precio(f.precio, f.moneda)} · {f.comercio} · verificado {fecha(f.verificadoEn)}, caduca {fecha(f.caducaEn)}
+                {!f.publicable && <small> (falta: {f.faltan.join(', ')})</small>}
+                <button type="button" class="btn-secondary btn-sm" data-vf-anular={f.clave}>Quitar</button>
+              </li>
+            ))}</ul>
+          )}
+          {g.pendientes.map((f) => (
+            <form class="vf-form" data-vf-form>
+              <input type="hidden" name="clave" value={f.clave} />
+              <div class="vf-cab">
+                {f.imagen && <img src={f.imagen} alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" />}
+                <div>
+                  <strong>{f.titulo}</strong>
+                  <div class="vf-meta">Precio de la API: <strong>{precio(f.precio, f.moneda)}</strong> · {f.comercio}
+                    {f.enlace ? <> · <a href={f.enlace} target="_blank" rel="noopener noreferrer nofollow">Abrir el anuncio ↗</a></> : ' · sin enlace directo'}</div>
+                </div>
+              </div>
+              <div class="vf-campos">
+                <label>Variante que has visto <input name="varianteNombre" required maxlength="200" placeholder="p. ej. Negro · 128 GB, o Única" /></label>
+                <label>SKU (opcional) <input name="sku" maxlength="80" pattern="[\w.:/-]*" /></label>
+                <label>Precio en la página <input name="precio" required inputmode="decimal" placeholder={typeof f.precio === 'number' ? f.precio.toFixed(2).replace('.', ',') : ''} /></label>
+                <fieldset><legend>Existencias</legend>
+                  <label><input type="radio" name="disponibilidad" value="in_stock" required /> Hay existencias</label>
+                  <label><input type="radio" name="disponibilidad" value="out_of_stock" /> Agotado</label>
+                </fieldset>
+              </div>
+              <label class="vf-desc">Descripción (tuya, en español) <span data-vf-cuenta>0</span>/2000
+                <textarea name="descripcion" required minlength="80" maxlength="2000" rows="4"></textarea>
+              </label>
+              <label class="vf-conf"><input type="checkbox" name="confirmo" required /> He abierto el anuncio y lo anterior es lo que he visto.</label>
+              <button type="submit" class="btn-primary btn-sm">Guardar verificación</button>
+              <span role="status" class="vf-aviso" data-vf-aviso></span>
+            </form>
+          ))}
+        </details>
+      ))}
+      {vista.historial.length > 0 && (
+        <details>
+          <summary>Últimas verificaciones ({vista.historial.length})</summary>
+          <ul class="vf-hist">{vista.historial.map((h) => <li>{fecha(h.en)} · {h.actor} · {h.accion} · {h.resultado}{h.motivos[0] ? ` · ${h.motivos[0]}` : ''} · <code>{h.clave}</code></li>)}</ul>
+        </details>
+      )}
+    </div>
+  )}
+</BloquePlegable>
+
+<script>
+  const enviar = async (cuerpo: Record<string, unknown>, aviso: HTMLElement | null) => {
+    try {
+      const res = await fetch('/api/admin/abastecimiento/verificar-candidato', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+      const r = await res.json().catch(() => ({}));
+      if (aviso) aviso.textContent = [r.message, ...(r.motivos ?? []).slice(1)].filter(Boolean).join(' ') || 'No se pudo completar.';
+      if (res.ok) window.setTimeout(() => window.location.reload(), 1500);
+    } catch {
+      if (aviso) aviso.textContent = 'Error de red.';
+    }
+  };
+  document.querySelectorAll<HTMLFormElement>('[data-vf-form]').forEach((form) => {
+    const texto = form.querySelector<HTMLTextAreaElement>('textarea[name="descripcion"]');
+    const cuenta = form.querySelector<HTMLElement>('[data-vf-cuenta]');
+    texto?.addEventListener('input', () => { if (cuenta) cuenta.textContent = String(texto.value.trim().length); });
+    form.addEventListener('submit', (evento) => {
+      evento.preventDefault();
+      const d = new FormData(form);
+      enviar({
+        accion: 'verificar', clave: d.get('clave'), varianteNombre: d.get('varianteNombre'), sku: d.get('sku'),
+        precio: Number(String(d.get('precio') ?? '').replace(',', '.')), disponibilidad: d.get('disponibilidad'),
+        descripcion: d.get('descripcion'), confirmo: d.get('confirmo') === 'on',
+      }, form.querySelector<HTMLElement>('[data-vf-aviso]'));
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-vf-anular]').forEach((b) => b.addEventListener('click', () => {
+    if (window.confirm('¿Quitar esta verificación? El candidato dejará de ser publicable.')) enviar({ accion: 'anular', clave: b.dataset.vfAnular }, b.parentElement);
+  }));
+</script>
+
+<style>
+  .vf { display: flex; flex-direction: column; gap: 0.6rem; }
+  .vf-nota { margin: 0; font-size: 0.82rem; color: var(--color-text-muted); }
+  .vf summary { cursor: pointer; font-size: 0.88rem; }
+  .vf-raiz { color: var(--color-text-muted); font-size: 0.8rem; }
+  .vf-form { border: 1px solid var(--color-border); border-radius: 8px; padding: 0.6rem; margin: 0.5rem 0; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.84rem; }
+  .vf-cab { display: flex; gap: 0.6rem; align-items: flex-start; }
+  .vf-cab img { object-fit: cover; border-radius: 6px; flex-shrink: 0; }
+  .vf-meta { font-size: 0.8rem; color: var(--color-text-muted); }
+  .vf-campos { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; }
+  .vf-campos label, .vf-desc { display: flex; flex-direction: column; gap: 0.2rem; }
+  .vf-campos fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 0.6rem; }
+  .vf-campos fieldset label { flex-direction: row; align-items: center; gap: 0.3rem; }
+  .vf-desc textarea { width: 100%; }
+  .vf-conf { display: flex; gap: 0.4rem; align-items: center; }
+  .vf-aviso { font-size: 0.8rem; }
+  .vf-hechos, .vf-hist { margin: 0.4rem 0; padding-left: 1.1rem; font-size: 0.8rem; }
+  .vf-hechos li { margin-bottom: 0.3rem; }
+  .vf-hechos button { margin-left: 0.4rem; }
+</style>
