@@ -104,6 +104,22 @@ test('AUTO con evidencia abundante: publica UNA vez por el circuito, con ficha v
   assert.equal(productos().length, 1, 'idempotente');
 });
 
+test('la reverificación va lo primero y queda guardada aunque el ciclo se interrumpa después', async () => {
+  reset();
+  const R = await lib('comercio/reverificacion.ts');
+  fs.writeFileSync(path.join(DATOS, 'products.json'), JSON.stringify([{ id: 'ae-1', title: 'Cable', price: 3, currency: 'EUR', network: 'aliexpress', sourceId: 'AE-1005000000000001', affiliateUrl: 'https://s.click.aliexpress.com/e/_x', image: 'https://ae01.alicdn.com/a.jpg' }]));
+  R.vigilar({ productId: 'ae-1', red: 'aliexpress', sourceId: '1005000000000001', verificadoEn: null, precio: 3 });
+  let guardadoAntes = null;
+  await assert.rejects(M.ejecutarCiclo({ ahora: AHORA, filas: async () => FILAS, fetchImpl: web, pausaMs: 0,
+    detalleAliExpress: async (ids) => new Map(ids.map((id) => [id, { price: 3.2, currency: 'EUR', skuId: '', hostAfiliado: 's.click.aliexpress.com' }])),
+    // Primera fase posterior: comprueba lo ya guardado y simula que el proceso muere aquí.
+    buscar: async () => { guardadoAntes = JSON.parse(fs.readFileSync(path.join(DATOS, 'comercio-estado.json'), 'utf8')).ejecuciones.at(-1); throw new Error('proceso detenido'); },
+  }).then((r) => { if (r.ejecucion?.errores.some((e) => e.includes('proceso detenido'))) throw new Error('interrumpido'); }));
+  assert.equal(guardadoAntes.metricas.revalidados, 1);
+  assert.deepEqual(guardadoAntes.reverificacion.grupos, [{ anuncios: 1, intentos: 1, respondio: true, devueltos: 1, ausentes: 0 }]);
+  assert.equal(productos()[0].price, 3.2);
+});
+
 test('DRY-RUN: muestra lo que publicaría y no escribe en el catálogo', async () => {
   reset('dry');
   const r = await ciclo();

@@ -28,7 +28,7 @@ import type { DetalleAliExpress } from '../networks/connectors/aliexpress';
 import { asinsDeInvestigacion, buscarAmazon, registroDeAsin } from './amazon';
 import { descubrirFuentes, leerFuentes, listaDeFuentes, observar } from './fuentes';
 import { actualizarPortada, leerEstadoPortada } from './portada';
-import { leerVigilados, marcarPrecioComprobado, reverificar, vigilar } from './reverificacion';
+import { leerVigilados, marcarPrecioComprobado, reverificar, vigilar, type GrupoConsultado } from './reverificacion';
 import { cargarPolitica, evaluarCandidato, interruptorComercialActivo, motivosPublicacion, titulosCasiIdenticos } from '../abastecimiento/politica';
 import type { Candidato, Politica } from '../abastecimiento/tipos';
 import { getAnalyticsEvents, getProductAnalytics } from '../analytics';
@@ -100,6 +100,8 @@ export interface Ejecucion {
   metricas: { consultas: number; filas: number; descubiertos: number; enriquecidos: number; seleccionados: number; observacion: number; descartados: number; borradores: number; listos: number; publicados: number; publicables: number; revalidados: number; actualizados: number; retirados: number; repuestos: number; borradoresImportados: number; asinDetectados: number; fuentesNuevas: number; preciosDeCompetencia: number };
   portada?: string;
   amazon?: string;
+  /** Consultas de la reverificación de este ciclo (una entrada por grupo de AliExpress). */
+  reverificacion?: { revisadas: number; actualizadas: number; retiradas: number; grupos: GrupoConsultado[] };
   publicacion: { mensaje: string; seleccion: string[]; excluidos: Record<string, number>; productos: string[] } | null;
   errores: string[];
 }
@@ -468,6 +470,18 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
     recuperarInterrupciones(ahora);
     guardarEjecucion(ej);
     const items = leerProductosComerciales();
+
+    /* 0 · Reverificación de lo publicado: precio, variante, disponibilidad y afiliación; retirada reversible.
+       Va lo primero: no depende de las demás fases y así se hace aunque el ciclo se interrumpa después. Se guarda al terminar. */
+    for (const reg of Object.values(items).filter((r) => r.estado === 'PUBLISHED' && r.productId && !leerVigilados()[r.productId!])) vigilar({ productId: reg.productId!, red: 'awin', sourceId: reg.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, variante: reg.variante, verificadoEn: reg.publicadoEn ?? null, precio: reg.precio });
+    try {
+      const r = await reverificar({ ahora, politica, fetchImpl: ctx.fetchImpl, detalleAliExpress: ctx.detalleAliExpress, pausaMs: ctx.pausaMs });
+      Object.assign(ej.metricas, { revalidados: r.revisadas, actualizados: r.actualizadas, retirados: r.retiradas, repuestos: r.repuestas });
+      ej.reverificacion = { revisadas: r.revisadas, actualizadas: r.actualizadas, retiradas: r.retiradas, grupos: r.grupos };
+      r.errores.forEach((e) => fallo(`reverificacion:${e}`));
+    } catch (error) { fallo(`reverificacion:${(error as Error).message}`); }
+    guardarEjecucion(ej);
+
     const catalogo = readProductsFromFile();
     const publicadoYa = (o: Oferta) => catalogo.some((p) => {
       const x = p as unknown as Record<string, unknown>;
@@ -654,13 +668,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
     });
     guardarProductos(items);
 
-    /* 5b · Reverificación de lo publicado: precio, variante, disponibilidad y afiliación; retirada reversible */
-    for (const reg of Object.values(items).filter((r) => r.estado === 'PUBLISHED' && r.productId && !leerVigilados()[r.productId!])) vigilar({ productId: reg.productId!, red: 'awin', sourceId: reg.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, variante: reg.variante, verificadoEn: reg.publicadoEn ?? null, precio: reg.precio });
-    try {
-      const r = await reverificar({ ahora, politica, fetchImpl: ctx.fetchImpl, detalleAliExpress: ctx.detalleAliExpress, pausaMs: ctx.pausaMs });
-      Object.assign(ej.metricas, { revalidados: r.revisadas, actualizados: r.actualizadas, retirados: r.retiradas, repuestos: r.repuestas });
-      r.errores.forEach((e) => fallo(`reverificacion:${e}`));
-    } catch (error) { fallo(`reverificacion:${(error as Error).message}`); }
+    /* 5b · La reverificación se hace al principio del ciclo (ver «0 · Reverificación»). */
 
     /* 6 · Publicación por el circuito EXISTENTE (la puerta no se toca) */
     soltarCerrojo(); conCerrojo = false;

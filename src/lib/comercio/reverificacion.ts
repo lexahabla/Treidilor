@@ -81,7 +81,9 @@ export interface ContextoReverificacion {
   detalleAliExpress?: (ids: string[]) => Promise<Map<string, DetalleAliExpress>>;
   pausaMs?: number;
 }
-export interface ResultadoReverificacion { revisadas: number; actualizadas: number; retiradas: number; repuestas: number; errores: string[] }
+/** Registro de cada consulta a AliExpress: permite demostrar después qué respondió la fuente y cuántas veces se intentó. */
+export interface GrupoConsultado { anuncios: number; intentos: number; respondio: boolean; devueltos: number; ausentes: number; error?: string }
+export interface ResultadoReverificacion { revisadas: number; actualizadas: number; retiradas: number; repuestas: number; errores: string[]; grupos: GrupoConsultado[] }
 
 type Veredicto =
   | { tipo: 'ok'; precio: number; disponibilidad: 'in_stock' | 'unknown'; sku?: string; ficha?: string }
@@ -92,7 +94,7 @@ const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function reverificar(ctx: ContextoReverificacion): Promise<ResultadoReverificacion> {
   const ahora = ctx.ahora ?? new Date();
-  const out: ResultadoReverificacion = { revisadas: 0, actualizadas: 0, retiradas: 0, repuestas: 0, errores: [] };
+  const out: ResultadoReverificacion = { revisadas: 0, actualizadas: 0, retiradas: 0, repuestas: 0, errores: [], grupos: [] };
   const items = leerVigilados();
   const lista = Object.values(items);
   if (!lista.length) return out;
@@ -109,16 +111,20 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
     for (let i = 0; i < ali.length && hayPresupuesto(); i += LOTE_ALIEXPRESS) {
       if (i) await dormir(ctx.pausaMs ?? 1500);
       const grupo = ali.slice(i, i + LOTE_ALIEXPRESS);
-      let recibido = false, error = '';
+      let recibido = false, error = '', intentos = 0, devueltos = 0;
       for (let intento = 0; !recibido && intento <= ESPERAS_REINTENTO_MS.length && hayPresupuesto(); intento++) {
         if (intento) await dormir(ctx.pausaMs ?? ESPERAS_REINTENTO_MS[intento - 1]);
         anotar('aliexpress'); // un intento rechazado también cuenta en el presupuesto diario
+        intentos += 1;
         try {
           const r = await consultar(grupo.map((v) => v.sourceId));
           for (const [id, d] of r) detalles.set(id, d);
           recibido = r.size > 0;
+          devueltos = grupo.filter((v) => r.has(v.sourceId)).length;
+          if (!recibido) error = 'respuesta_vacia';
         } catch (e) { error = (e as Error).message; }
       }
+      out.grupos.push({ anuncios: grupo.length, intentos, respondio: recibido, devueltos, ausentes: recibido ? grupo.length - devueltos : 0, ...(recibido ? {} : { error: error.slice(0, 160) }) });
       consultados.push(...grupo);
       if (error && !recibido) { out.errores.push(`aliexpress:${error}`.slice(0, 160)); for (const v of grupo) sinRespuesta.add(v.sourceId); }
     }

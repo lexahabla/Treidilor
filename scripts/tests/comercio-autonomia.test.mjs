@@ -100,6 +100,21 @@ test('un rechazo puntual se recupera con el reintento', async () => {
   assert.ok(productos().every((p) => p.lastPriceSync));
 });
 
+test('registro por grupo: intentos, respuesta y ausencias de cada consulta', async () => {
+  reset();
+  let llamadas = 0;
+  let r = await R.reverificar({ ahora: AHORA, politica, pausaMs: 0, detalleAliExpress: async (ids) => (++llamadas === 1 ? caida() : new Map([...(await detalles({})(ids))].slice(1))) });
+  assert.equal(r.grupos.length, 1);
+  assert.deepEqual(r.grupos[0], { anuncios: 8, intentos: 2, respondio: true, devueltos: 7, ausentes: 1 });
+  r = await R.reverificar({ ahora: AHORA, politica, pausaMs: 0, detalleAliExpress: caida });
+  assert.equal(r.grupos[0].intentos, 3);
+  assert.equal(r.grupos[0].respondio, false);
+  assert.equal(r.grupos[0].ausentes, 0, 'sin respuesta no se cuenta ninguna ausencia');
+  assert.match(r.grupos[0].error, /frequency exceeds the limit/);
+  r = await R.reverificar({ ahora: AHORA, politica, pausaMs: 0, detalleAliExpress: async () => new Map() });
+  assert.equal(r.grupos[0].error, 'respuesta_vacia');
+});
+
 test('un anuncio ausente sólo se retira a la segunda respuesta de la fuente', async () => {
   reset();
   await rever({});
