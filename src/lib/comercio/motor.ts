@@ -15,6 +15,7 @@
  * Los borradores viven en `comercio-productos.json`: nunca en products.json.
  * ==============================================================================
  */
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { idEnCatalogo } from '../categoriasComerciales';
 import { hayTrabajoVivo, iniciarTrabajo, recogerCortados } from '../abastecimiento/actividad';
 import { hayRelevo } from '../abastecimiento/relevo';
@@ -104,7 +105,15 @@ export interface Ejecucion {
   reverificacion?: { revisadas: number; actualizadas: number; retiradas: number; grupos: GrupoConsultado[] };
   publicacion: { mensaje: string; seleccion: string[]; excluidos: Record<string, number>; productos: string[] } | null;
   errores: string[];
+  /** Fases en orden, con su inicio y duración; la última sin `ms` es la que estaba en curso si el ciclo se cortó. */
+  fases?: Array<{ fase: string; inicio: string; ms?: number }>;
+  /** Mayor tiempo seguido (ms) que el proceso estuvo sin poder atender otras tareas durante el ciclo. */
+  bloqueoMaximoMs?: number;
 }
+
+/** Cede el hilo para que la web siga atendiendo peticiones entre tramos de cálculo. */
+const ceder = () => new Promise<void>((r) => setImmediate(r));
+const CEDER_CADA = 100;
 
 export interface EstadoMotor { ejecuciones: Ejecucion[]; ajustes: Array<{ en: string; detalle: string }> }
 
@@ -350,8 +359,10 @@ export async function importarBorradores(politica: Politica, inv: ReturnType<typ
   const items = leerBorradores();
   const poner = (b: Omit<Borrador, 'descubiertoEn' | 'actualizadoEn'>) => { items[b.clave] = { ...b, descubiertoEn: items[b.clave]?.descubiertoEn ?? ahora.toISOString(), actualizadoEn: ahora.toISOString() }; };
   const { candidatos } = await calcularCandidatos({ ahora });
-  let n = 0;
+  await ceder();
+  let n = 0, vistos = 0;
   for (const c of candidatos) {
+    if (++vistos % CEDER_CADA === 0) await ceder();
     if (c.estado === 'publicado') { delete items[c.clave]; continue; }
     if (!evaluarCandidato(politica, c, ahora).admitido) continue;
     const origen = { fuente: `${c.red} (${c.origen.archivo})`, fecha: c.origen.sincronizadoEn };
@@ -360,6 +371,7 @@ export async function importarBorradores(politica: Politica, inv: ReturnType<typ
     n += 1;
   }
   // Un ASIN aislado no es una ficha: queda como candidato de INVESTIGACIÓN, fuera de los borradores comerciales.
+  await ceder();
   const asins = asinsDeInvestigacion(inv);
   const previos = leerJson<{ items?: Record<string, unknown> }>(ARCHIVO_ASIN, {}).items ?? {};
   for (const a of asins) previos[a.asin] ??= { ...a, registro: registroDeAsin(a), faltan: ['precio', 'disponibilidad', 'enlace_de_afiliado_verificado'], descubiertoEn: ahora.toISOString() };
@@ -367,6 +379,7 @@ export async function importarBorradores(politica: Politica, inv: ReturnType<typ
   for (const [k, b] of Object.entries(items)) if (b.red === 'amazon' && b.faltan.includes('sin_precio')) delete items[k];
   const registros = [...extra.map((p) => ({ a: null, r: registroDeImportacion({ red: 'amazon', sourceId: String(p.externalId), titulo: String(p.title), precio: Number(p.price) || null, moneda: String(p.currency), comercio: String(p.merchantName), imagen: String(p.mainImage), enlaceAfiliado: String(p.affiliateUrl), disponible: p.availability === 'in_stock' ? true : null, origen: { archivo: 'creators-api', sincronizadoEn: String(p.syncedAt) } } as never, p as never), fuente: 'Amazon Creators API', fecha: String(p.syncedAt) }))];
   if (registros.length) {
+    await ceder();
     const sim = processChunk({ batchId: `amazon-${ahora.toISOString().slice(0, 10)}-borradores`, records: registros.slice(0, 40).map((x) => x.r), defaults: {}, dryRun: true, indexOffset: 0, onlyNew: true });
     registros.slice(0, 40).forEach((x, i) => {
       const id = String(x.r.externalId);
@@ -466,11 +479,21 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
   const trabajo = iniciarTrabajo('motor', ej.clave);
   if (!trabajo) { soltarCerrojo(); enCurso = false; return { ejecutado: false, mensaje: 'Hay un despliegue en curso: el ciclo no empieza.', motivos: ['despliegue_en_curso'] }; }
   const fallo = (m: string) => { if (ej.errores.length < 40) ej.errores.push(m.slice(0, 200)); };
+  const retardo = monitorEventLoopDelay({ resolution: 20 }); retardo.enable();
+  let faseDesde = 0;
+  const fase = (nombre: string) => {
+    const ahoraMs = performance.now(), previa = ej.fases?.at(-1);
+    if (previa && previa.ms === undefined) previa.ms = Math.round(ahoraMs - faseDesde);
+    ej.bloqueoMaximoMs = Math.round(retardo.max / 1e6);
+    if (nombre) { (ej.fases ??= []).push({ fase: nombre, inicio: new Date().toISOString() }); faseDesde = ahoraMs; }
+    guardarEjecucion(ej);
+  };
   try {
     recuperarInterrupciones(ahora);
     guardarEjecucion(ej);
     const items = leerProductosComerciales();
 
+    fase('reverificacion');
     /* 0 · Reverificación de lo publicado: precio, variante, disponibilidad y afiliación; retirada reversible.
        Va lo primero: no depende de las demás fases y así se hace aunque el ciclo se interrumpa después. Se guarda al terminar. */
     for (const reg of Object.values(items).filter((r) => r.estado === 'PUBLISHED' && r.productId && !leerVigilados()[r.productId!])) vigilar({ productId: reg.productId!, red: 'awin', sourceId: reg.clave.split(':')[1], gtin: reg.gtin, urlComercio: reg.urlComercio ?? undefined, anuncianteId: reg.anuncianteId, variante: reg.variante, verificadoEn: reg.publicadoEn ?? null, precio: reg.precio });
@@ -483,11 +506,13 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
     guardarEjecucion(ej);
 
     const catalogo = readProductsFromFile();
-    const publicadoYa = (o: Oferta) => catalogo.some((p) => {
-      const x = p as unknown as Record<string, unknown>;
-      return String(x.gtin ?? x.ean ?? '') === o.gtin || titulosCasiIdenticos(String(x.title ?? ''), o.titulo) || String(x.sourceId ?? '') === o.id;
-    });
+    // Índices del catálogo calculados una vez (antes se recalculaban por cada oferta del feed); la regla es la misma.
+    const gtinsCatalogo = new Set(catalogo.map((p) => String((p as unknown as Record<string, unknown>).gtin ?? (p as unknown as Record<string, unknown>).ean ?? '')));
+    const idsCatalogo = new Set(catalogo.map((p) => String((p as unknown as Record<string, unknown>).sourceId ?? '')));
+    const titulosCatalogo = catalogo.map((p) => String((p as unknown as Record<string, unknown>).title ?? ''));
+    const publicadoYa = (o: Oferta) => gtinsCatalogo.has(o.gtin) || idsCatalogo.has(o.id) || titulosCatalogo.some((tt) => titulosCasiIdenticos(tt, o.titulo));
 
+    fase('investigacion');
     /* 1 · Investigación de Internet */
     const inv = leerInvestigacion();
     try {
@@ -499,6 +524,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
     observar('tavily', ej.errores.some((e) => /presupuesto|agotad|limite/.test(e)) ? 'LIMITADA' : ej.errores.some((e) => e.startsWith('investigacion:')) ? 'DEGRADADA' : 'OPERATIVA', ej.errores.filter((e) => e.startsWith('investigacion:'))[0] ?? '', ahora);
     observar('google_trends', inv.tendencias.error ? 'DEGRADADA' : 'OPERATIVA', inv.tendencias.error ?? '', ahora);
 
+    fase('amazon_y_borradores');
     /* 1b · Amazon por su vía oficial (una búsqueda por ciclo) y borradores de todas las fuentes */
     let deAmazon: Array<Record<string, unknown>> = [];
     try {
@@ -517,6 +543,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
       ej.metricas.borradoresImportados = b.borradores; ej.metricas.asinDetectados = b.asin;
     } catch (error) { fallo(`borradores:${(error as Error).message}`); }
 
+    fase('feeds');
     /* 2 · Ofertas (feed). Un fallo del proveedor no detiene el resto del ciclo. */
     const ofertas = new Map<string, Oferta>();
     try {
@@ -541,9 +568,12 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
       o.a, inv, ficha, rendimiento[o.raiz ?? ''],
     );
 
+    fase('puntuacion');
     /* 3 · Descubrir, descartar lo incompleto y puntuar de forma preliminar */
     const aptas: Array<{ clave: string; o: Oferta; raiz: string | null; total: number }> = [];
+    let vueltas = 0;
     for (const [clave, o] of ofertas) {
+      if (++vueltas % CEDER_CADA === 0) await ceder();
       const previo = items[clave];
       if (previo?.estado === 'PUBLISHED') continue;
       const base: Registro = { clave, estado: 'DISCOVERED', titulo: o.titulo, marca: o.marca, gtin: o.gtin, sku: o.sku, tipo: o.tipo, raiz: o.raiz, precio: o.precio, anuncianteId: o.a.id, comercio: o.a.nombre, urlComercio: o.urlComercio, variante: { referencia: o.referencia, id: o.sku }, razones: [], descubiertoEn: previo?.descubiertoEn ?? ahora.toISOString(), actualizadoEn: ahora.toISOString(), ficha: previo?.ficha, enriquecidoEn: previo?.enriquecidoEn };
@@ -561,6 +591,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
     }
     guardarProductos(items);
 
+    fase('demanda_por_tipo');
     /* 3b · Demanda de los TIPOS concretos que se están evaluando (las consultas generales por categoría no los nombran) */
     // Orden por potencial (la mejor puntuación preliminar de cada tipo). Las consultas con resultado reciente no se repiten ni gastan cupo.
     const potencial = new Map<string, number>();
@@ -573,8 +604,14 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
       } catch (error) { fallo(`demanda_tipo:${(error as Error).message}`); }
     }
     guardarInvestigacion(inv);
-    for (const x of aptas) { x.total = evaluar(x.clave, x.o, null).total; items[x.clave].puntuacion = evaluar(x.clave, x.o, null); }
+    fase('puntuacion_aptas');
+    for (let i = 0; i < aptas.length; i++) {
+      if (i && i % CEDER_CADA === 0) await ceder();
+      const x = aptas[i], p = evaluar(x.clave, x.o, null);
+      x.total = p.total; items[x.clave].puntuacion = p;
+    }
 
+    fase('enriquecimiento');
     /* 4 · Enriquecimiento: ficha pública del comercio, equilibrada por categoría */
     const verificados = new Map<string, Record<string, unknown>>();
     const aEnriquecer = equilibrar(aptas, cfg.fichasPorCiclo);
@@ -598,6 +635,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
       await dormir(ctx.pausaMs ?? 1500);
     }
 
+    fase('competencia_y_decision');
     /* 5 · Los que están al alcance del umbral: tendencia de su tipo, precios de otras tiendas y puntuación final */
     const verificada = (clave: string) => Boolean(items[clave].ficha) && !items[clave].razones.length;
     const reevaluar = () => { for (const x of aEnriquecer) if (verificada(x.clave)) items[x.clave].puntuacion = evaluar(x.clave, x.o, items[x.clave].ficha!); };
@@ -670,6 +708,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
 
     /* 5b · La reverificación se hace al principio del ciclo (ver «0 · Reverificación»). */
 
+    fase('publicacion');
     /* 6 · Publicación por el circuito EXISTENTE (la puerta no se toca) */
     soltarCerrojo(); conCerrojo = false;
     const publicadosHoy = Object.values(items).filter((r) => r.publicadoEn?.slice(0, 10) === ahora.toISOString().slice(0, 10)).length;
@@ -701,6 +740,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
       guardarProductos(items);
     }
 
+    fase('portada');
     /* 8 · Portada: sólo productos reverificados; publica únicamente en AUTO y con \`comercio.portada\` */
     try { ej.portada = actualizarPortada(inv, rendimiento, { publicar: modo === 'auto' && cfg.portada && !parado(), ahora }).mensaje; } catch (error) { fallo(`portada:${(error as Error).message}`); }
 
@@ -710,8 +750,9 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
     fallo(`ciclo:${(error as Error).message}`);
     return { ejecutado: false, motivos: ['error'], mensaje: `Ciclo fallido: ${(error as Error).message}`, ejecucion: ej };
   } finally {
+    retardo.disable();
     ej.terminada = new Date().toISOString();
-    guardarEjecucion(ej);
+    fase('');
     if (conCerrojo) soltarCerrojo();
     trabajo.terminar();
     enCurso = false;

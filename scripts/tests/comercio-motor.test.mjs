@@ -113,11 +113,40 @@ test('la reverificación va lo primero y queda guardada aunque el ciclo se inter
   await assert.rejects(M.ejecutarCiclo({ ahora: AHORA, filas: async () => FILAS, fetchImpl: web, pausaMs: 0,
     detalleAliExpress: async (ids) => new Map(ids.map((id) => [id, { price: 3.2, currency: 'EUR', skuId: '', hostAfiliado: 's.click.aliexpress.com' }])),
     // Primera fase posterior: comprueba lo ya guardado y simula que el proceso muere aquí.
-    buscar: async () => { guardadoAntes = JSON.parse(fs.readFileSync(path.join(DATOS, 'comercio-estado.json'), 'utf8')).ejecuciones.at(-1); throw new Error('proceso detenido'); },
+    buscar: async () => { guardadoAntes ??= JSON.parse(fs.readFileSync(path.join(DATOS, 'comercio-estado.json'), 'utf8')).ejecuciones.at(-1); throw new Error('proceso detenido'); },
   }).then((r) => { if (r.ejecucion?.errores.some((e) => e.includes('proceso detenido'))) throw new Error('interrumpido'); }));
   assert.equal(guardadoAntes.metricas.revalidados, 1);
+  // Registro de fases: la reverificación cerrada con su duración y la fase en curso (investigación) abierta.
+  assert.deepEqual(guardadoAntes.fases.map((x) => x.fase), ['reverificacion', 'investigacion']);
+  assert.equal(typeof guardadoAntes.fases[0].ms, 'number');
+  assert.equal(guardadoAntes.fases[1].ms, undefined);
   assert.deepEqual(guardadoAntes.reverificacion.grupos, [{ anuncios: 1, intentos: 1, respondio: true, devueltos: 1, ausentes: 0 }]);
   assert.equal(productos()[0].price, 3.2);
+});
+
+test('un ciclo completo registra todas sus fases con duración y el mayor bloqueo del proceso', async () => {
+  reset('dry');
+  const r = await ciclo({ simular: true });
+  const fases = r.ejecucion.fases.map((x) => x.fase);
+  assert.deepEqual(fases, ['reverificacion', 'investigacion', 'amazon_y_borradores', 'feeds', 'puntuacion', 'demanda_por_tipo', 'puntuacion_aptas', 'enriquecimiento', 'competencia_y_decision', 'publicacion', 'portada']);
+  assert.ok(r.ejecucion.fases.every((x) => typeof x.ms === 'number' && x.ms >= 0));
+  assert.equal(typeof r.ejecucion.bloqueoMaximoMs, 'number');
+  const guardada = JSON.parse(fs.readFileSync(path.join(DATOS, 'comercio-estado.json'), 'utf8')).ejecuciones.at(-1);
+  assert.deepEqual(guardada.fases, r.ejecucion.fases);
+});
+
+test('puntuación: recordar los textos ya normalizados no cambia ningún resultado', () => {
+  const inv = I.leerInvestigacion();
+  const fuente = (titulo, extracto) => ({ titulo, url: `https://sitio${titulo.length}.example/x`, extracto, fecha: null });
+  inv.consultas['demanda|x'] = { clave: 'demanda|x', tipo: 'demanda', ambito: 'x', consulta: 'x', mercado: 'ES', consultadoEn: new Date().toISOString(),
+    fuentes: [fuente('Las pilas más vendidas', 'Duracell y otras pilas alcalinas, las más vendidas del año'), fuente('Tendencia: pilas recargables', 'Crece la demanda de pilas recargables Duracell'), fuente('Ofertas', 'Cintas y siliconas en auge')] };
+  const p = { titulo: 'Duracell Pila Plus alcalina grande', marca: 'Duracell', tipo: 'Pilas', raiz: RAICES_APROBADAS[0], precio: 24.9, descripcion: DESCRIPCION, imagenes: 2, gtin: '5000394141007' };
+  const primera = S.puntuar(p, A, inv, null);
+  const segunda = S.puntuar(p, A, inv, null);
+  const copia = S.puntuar(p, A, JSON.parse(JSON.stringify(inv)), null); // fuentes nuevas: sin nada recordado
+  assert.deepEqual(segunda, primera);
+  assert.deepEqual(copia, primera);
+  assert.ok(primera.senales.some((s) => s.dimension === 'demanda' && /sitio\(s\) tratan/.test(s.texto)), 'las fuentes cuentan');
 });
 
 test('DRY-RUN: muestra lo que publicaría y no escribe en el catálogo', async () => {

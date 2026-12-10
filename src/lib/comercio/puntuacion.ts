@@ -50,14 +50,39 @@ export interface ProductoPuntuable {
   gtin: string;
 }
 
-const normal = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const normalizar = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/**
+ * La puntuación de un ciclo compara miles de ofertas con los MISMOS textos de la investigación. Normalizarlos en cada comparación
+ * bloqueaba el proceso decenas de segundos (informe del 10/12/2026). Se recuerda el resultado (función pura: mismo texto, mismo valor);
+ * la memoria se vacía al llegar al tope para no crecer sin límite.
+ */
+const MAX_MEMORIA = 50_000;
+const memoriaNormal = new Map<string, string>();
+const normal = (s: string): string => {
+  const k = String(s ?? '');
+  let v = memoriaNormal.get(k);
+  if (v === undefined) { if (memoriaNormal.size >= MAX_MEMORIA) memoriaNormal.clear(); v = normalizar(k); memoriaNormal.set(k, v); }
+  return v;
+};
 // Palabras genéricas: «mujer» o «cuidado» casan con cualquier lista y no prueban demanda del tipo de producto.
 const VACIAS = new Set(['otros', 'otras', 'anexos', 'para', 'con', 'las', 'los', 'del', 'mujer', 'mujeres', 'hombre', 'hombres', 'unisex', 'cuidado', 'lavado', 'accesorios', 'accesorio', 'productos', 'producto', 'maquina', 'liquido', 'general', 'varios']);
 /** Palabras del tipo de producto (hoja de la categoría del comercio), en singular aproximado. */
 export function terminosDeTipo(tipo: string): string[] {
   return normal(tipo).split(' ').filter((t) => t.length >= 4 && !VACIAS.has(t)).map((t) => t.replace(/(es|s)$/, '')).filter((t) => t.length >= 3);
 }
-const menciona = (texto: string, termino: string) => new RegExp(`(^| )${termino}(es|s)?( |$)`).test(texto);
+/** Texto normalizado de cada fuente de la investigación, guardado junto al propio objeto (se libera con él). */
+const memoriaFuente = new WeakMap<Fuente, string>();
+const textoDe = (f: Fuente): string => {
+  let v = memoriaFuente.get(f);
+  if (v === undefined) { v = normalizar(`${f.titulo} ${f.extracto}`); memoriaFuente.set(f, v); }
+  return v;
+};
+const memoriaTermino = new Map<string, RegExp>();
+const menciona = (texto: string, termino: string) => {
+  let re = memoriaTermino.get(termino);
+  if (!re) { if (memoriaTermino.size >= MAX_MEMORIA) memoriaTermino.clear(); re = new RegExp(`(^| )${termino}(es|s)?( |$)`); memoriaTermino.set(termino, re); }
+  return re.test(texto);
+};
 const DEMANDA = /mas vendid|mas comprad|superventas|best seller|mejores|popular|demanda|top ventas|lideres? de venta/;
 const CRECIMIENTO = /tendencia|crece|crecimiento|auge|en alza|novedad|cada vez mas/;
 const dominio = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -89,9 +114,9 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   const tipos = terminosDeTipo(p.tipo);
   const marca = normal(p.marca);
   const generales = fuentes(inv, (k) => k.startsWith('demanda|') || k.startsWith('tendencia|') || k === `competencia|${p.gtin}`);
-  const sobreTipo = (f: Fuente) => { const t = normal(`${f.titulo} ${f.extracto}`); return tipos.some((x) => menciona(t, x)); };
-  const sobreMarca = (f: Fuente) => marca.length >= 3 && menciona(normal(`${f.titulo} ${f.extracto}`), marca);
-  const conDemanda = generales.filter((f) => DEMANDA.test(normal(`${f.titulo} ${f.extracto}`)));
+  const sobreTipo = (f: Fuente) => { const t = textoDe(f); return tipos.some((x) => menciona(t, x)); };
+  const sobreMarca = (f: Fuente) => marca.length >= 3 && menciona(textoDe(f), marca);
+  const conDemanda = generales.filter((f) => DEMANDA.test(textoDe(f)));
 
   /* ── Demanda ── */
   const opiniones = ficha?.opiniones ?? 0;
@@ -105,7 +130,7 @@ export function puntuar(p: ProductoPuntuable, a: Anunciante, inv: Investigacion,
   /* ── Tendencia ── */
   const enGoogle = inv.tendencias.terminos.filter((t) => { const n = normal(t.termino); return tipos.some((x) => menciona(n, x)) || (marca.length >= 4 && menciona(n, marca)); });
   s('tendencia', enGoogle.length ? 12 : 0, 'observado', `En las búsquedas en tendencia de Google (España): ${enGoogle.map((t) => t.termino).slice(0, 3).join(', ')}`, ['https://trends.google.com/trending/rss?geo=ES']);
-  const creciendo = generales.filter((f) => CRECIMIENTO.test(normal(`${f.titulo} ${f.extracto}`)) && (sobreTipo(f) || sobreMarca(f)));
+  const creciendo = generales.filter((f) => CRECIMIENTO.test(textoDe(f)) && (sobreTipo(f) || sobreMarca(f)));
   const nCre = new Set(creciendo.map((f) => dominio(f.url))).size;
   // El RSS diario de Google casi nunca nombra un producto: una corroboración amplia (5 o más sitios) pesa más que antes.
   s('tendencia', nCre >= 5 ? 14 : nCre === 4 ? 11 : nCre === 3 ? 8 : nCre === 2 ? 6 : nCre === 1 ? 3 : 0, 'observado', `${nCre} sitio(s) hablan de tendencia o novedad`, creciendo.map((f) => f.url));
