@@ -1,4 +1,6 @@
 import type { APIRoute } from 'astro';
+import { precioOculto } from '../../../lib/amazonCumplimiento';
+import { recortarClausulas } from '../../../lib/amazonVistaPublica';
 import { findCatalogProduct, productKey } from '../../../lib/catalog';
 import { buildProductPageUrl } from '../../../utils/share';
 
@@ -26,7 +28,8 @@ export const GET: APIRoute = ({ request }) => {
   if (!product) return json({ ok: false, error: 'product_not_found' }, 404);
 
   const key = productKey(product);
-  const image = /^https?:\/\//i.test(product.image)
+  const deAmazon = precioOculto(product); // la tarjeta se pega FUERA de la web: de Amazon, sólo título, categoría y enlace a la ficha
+  const image = deAmazon ? '' : /^https?:\/\//i.test(product.image)
     ? product.image
     : new URL(product.image, 'https://treidilor.com').href;
 
@@ -34,11 +37,11 @@ export const GET: APIRoute = ({ request }) => {
     {
       ok: true,
       productId: key,
-      title: product.title,
+      title: deAmazon ? recortarClausulas(product.title) || 'Una ficha de Treidilor' : product.title,
       category: product.category,
       image,
       url: buildProductPageUrl(key),
-      pros: (Array.isArray(product.pros) ? product.pros : [])
+      pros: (!deAmazon && Array.isArray(product.pros) ? product.pros : [])
         .filter((pros) => typeof pros === 'string' && pros.trim())
         .slice(0, 3),
     },

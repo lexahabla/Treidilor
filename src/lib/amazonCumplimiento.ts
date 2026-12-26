@@ -25,6 +25,21 @@ export const esUrlAmazon = (v: unknown): boolean => HOST_AMAZON.test(String(v ??
 /** Clave de red de Amazon («amazon», «amazon_es», «Amazon.es»). */
 export const esRedAmazon = (v: unknown): boolean => /^amazon(?:$|[^a-z])/i.test(String(v ?? '').trim());
 
+const HOST_IMAGEN = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:media-amazon|ssl-images-amazon|images-amazon)\.com(?:[/?#:]|$)/i;
+/** ¿La imagen está alojada en los servidores de Amazon? */
+export const esImagenDeAmazon = (v: unknown): boolean => HOST_IMAGEN.test(String(v ?? '').trim());
+
+const ILUSTRACIONES: Array<[RegExp, string]> = [[/foto|v[ií]deo|c[aá]mara/i, 'foto'], [/sonido|audio|auricular|altavo/i, 'sonido'], [/gaming|juego|consola/i, 'gaming'], [/inform|port[aá]til|ordenador|tablet/i, 'informatica']];
+/** Ilustración propia (public/ilustraciones) que sustituye a una imagen que no se puede publicar. */
+export const ilustracionDeCategoria = (categoria?: unknown): string => `/ilustraciones/producto-${ILUSTRACIONES.find(([re]) => re.test(String(categoria ?? '')))?.[1] ?? 'general'}.svg`;
+export const esIlustracion = (v: unknown): boolean => String(v ?? '').startsWith('/ilustraciones/producto-');
+
+/** NAVEGADOR: imagen guardada por un visitante. `Layout.astro` marca `<html data-imagenes-amazon="ocultas">` cuando no se publican. */
+export function imagenGuardada(url: unknown): string {
+  const ocultas = typeof document !== 'undefined' && document.documentElement.dataset.imagenesAmazon === 'ocultas';
+  return ocultas && esImagenDeAmazon(url) ? ilustracionDeCategoria() : String(url ?? '');
+}
+
 /** ¿Es una ficha de Amazon? Red Amazon o enlace de compra a un dominio de Amazon. */
 export function esAmazonRestringido(product: unknown): boolean {
   const p = (product ?? {}) as Any;

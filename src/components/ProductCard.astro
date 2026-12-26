@@ -8,7 +8,7 @@ import { activeSignal, freshnessOf, DEFAULT_MAX_AGE_HOURS, type PriceSignal } fr
 import { ratingSupport, shownDiscount, verifiedAtOf } from '../lib/commercialClaims';
 import { satisfactionPercent, SATISFACTION_NOTE } from '../lib/satisfaction';
 import { publicText } from '../lib/publicClaims';
-import { precioOculto, textoPrecio } from '../lib/amazonCumplimiento';
+import { esIlustracion, precioOculto, textoPrecio } from '../lib/amazonCumplimiento';
 import {
   extractAsinFromUrl,
   getAmazonAddToCartUrl,
@@ -318,7 +318,7 @@ const radarPayload = {
     >
       <img
         src={product.image}
-        alt={`Fotografía y análisis técnico de ${product.title}`}
+        alt={esIlustracion(product.image) ? `Ilustración: ${product.title}` : `Fotografía y análisis técnico de ${product.title}`}
         loading="lazy"
         class="product-image"
         width="400"

@@ -28,6 +28,8 @@
 export const prerender = false;
 
 import Layout from '../../layouts/Layout.astro';
+import { precioOculto } from '../../lib/amazonCumplimiento';
+import { recortarClausulas } from '../../lib/amazonVistaPublica';
 import { findCatalogProduct, productKey } from '../../lib/catalog';
 import { getRadarSessionUser } from '../../lib/radarAuth';
 import {
@@ -47,6 +49,7 @@ Astro.response.headers.set('Cache-Control', 'no-store');
 const user = getRadarSessionUser(Astro.request);
 
 const key = productKey(product);
+const deAmazon = precioOculto(product); // mismo criterio que /api/share/email: lo que se ve es lo que llega
 
 // Idioma desde query param (lo pasa el panel de compartir al abrir la página).
 // Se valida contra SHARE_LANG_CODES (lista fija).
@@ -57,17 +60,17 @@ const lang: ShareLangCode = SHARE_LANG_CODES.includes(langParam) ? langParam : '
 const productUrl = buildProductPageUrl(key);
 const rawMessage = buildShareText(
   'email',
-  { productId: key, title: product.title, category: product.category },
+  { productId: key, title: product.title, category: product.category, amazon: deAmazon },
   productUrl,
   lang,
 );
 // El enlace va en el botón "Ver la ficha del producto", no repetido dentro del mensaje.
 const message = rawMessage.replace(productUrl, '').replace(/\s+/g, ' ').trim();
-const absoluteImage = /^https?:\/\//i.test(product.image)
+const absoluteImage = deAmazon ? undefined : /^https?:\/\//i.test(product.image)
   ? product.image
   : new URL(product.image, Astro.site ?? 'https://treidilor.com').href;
 
-const cleanTitle = cleanShareTitle(product.title);
+const cleanTitle = deAmazon ? recortarClausulas(cleanShareTitle(product.title)) || 'Una ficha de Treidilor' : cleanShareTitle(product.title);
 
 // Tarjeta del correo: se pinta tal cual en la vista previa y es la que recibe el usuario.
 const emailHtml = buildShareEmailHtml({

@@ -25,13 +25,15 @@ const ficha = () => readCatalog(dir)[0];
 const noSleep = async () => {};
 
 /** Ficha de Amazon (oferta principal) + oferta adicional de otro comercio. */
-function seedAmazon() {
+function seedAmazon(principal = { platform: 'amazon', externalId: 'B0INTEG001', url: 'https://www.amazon.es/dp/B0INTEG001' }) {
   writeCatalog(dir, []);
-  sync([jsonRecord(1, { gtin: GTIN, platform: 'amazon', externalId: 'B0INTEG001', url: 'https://www.amazon.es/dp/B0INTEG001', brand: 'Zeta', price: 50 })]);
+  sync([jsonRecord(1, { gtin: GTIN, ...principal, brand: 'Zeta', price: 50 })]);
   sync([jsonRecord(1, { gtin: GTIN, platform: 'otra', externalId: 'OTRA-1', url: 'https://otra.invalid/p/o1', sellerName: 'OtraShop', price: 45, capturedAt: '2026-10-06T10:00:00Z' })]);
   assert.equal(ficha().extra.offers.length, 1);
   return ficha();
 }
+/** Lo mismo con otra tienda: el historial por visitas ya no anota fichas de Amazon (Amazon Compliance 02). */
+const seedPrincipal = () => seedAmazon({ platform: 'primera', externalId: 'PRI-1', url: 'https://primera.invalid/p/1' });
 
 const fakeAdapter = (readings, calls = { n: 0 }) => ({
   calls,
@@ -223,7 +225,7 @@ test('LIMITACIÓN · ningún módulo lee extra.offers fuera del importador: no h
 });
 
 test('LIMITACIÓN · el histórico de precio (priceHistory) y las alertas usan sólo el precio de la oferta principal', async () => {
-  const f = seedAmazon();
+  const f = seedPrincipal();
   const { mergePoint } = history;
   assert.equal(typeof mergePoint, 'function');
   // recordPricePoint registra el precio plano de la ficha (no el de extra.offers)
@@ -253,11 +255,11 @@ test('REGRESIÓN · flushPriceHistory con escritores simultáneos: products.json
 });
 
 test('REGRESIÓN · flushPriceHistory sólo toca priceHistory: precio, ofertas y ediciones cambiados mientras el punto esperaba en la cola se conservan', async () => {
-  seedAmazon();
+  seedPrincipal();
   const f = ficha();
   history.recordPricePoint(f.id, f.price); // el visitante vio este precio
   // mientras el punto está en cola: una importación cambia el precio y vincula otra oferta, y alguien edita el título
-  sync([jsonRecord(1, { gtin: GTIN, platform: 'amazon', externalId: 'B0INTEG001', url: 'https://www.amazon.es/dp/B0INTEG001', price: 9, capturedAt: '2026-10-20T10:00:00Z' })]);
+  sync([jsonRecord(1, { gtin: GTIN, platform: 'primera', externalId: 'PRI-1', url: 'https://primera.invalid/p/1', price: 9, capturedAt: '2026-10-20T10:00:00Z' })]);
   sync([jsonRecord(1, { gtin: GTIN, platform: 'cuarta', externalId: 'CUA-1', url: 'https://cuarta.invalid/p/c1' })]);
   writeCatalog(dir, readCatalog(dir).map((p) => (p.id === f.id ? { ...p, title: 'Título editado a mano' } : p)));
   await history.flushPriceHistory();

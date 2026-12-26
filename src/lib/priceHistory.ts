@@ -12,11 +12,13 @@
  *   procesos hayan escrito mientras tanto se conservan. (Antes escribía con
  *   `await` una copia leída antes: pisaba escrituras concurrentes, resucitaba
  *   fichas eliminadas y compartía el fichero temporal del catálogo con el resto de escritores.)
+ * - Las fichas de Amazon no se anotan (Amazon Compliance 02): su historial guardado se conserva sin cambios.
  * - Sólo se tocan productos que ya existen en products.json (los curados
  *   estáticos no tienen entrada en el fichero y no se crean aquí).
  * ==============================================================================
  */
 
+import { esAmazonRestringido } from './amazonCumplimiento';
 import { readProductsFromFile, updateCatalog } from './productStore';
 
 export interface PricePoint {
@@ -65,6 +67,8 @@ export function recordPricePoint(productId: string, price: number): boolean {
   if (!productId || !Number.isFinite(price) || price <= 0) return false;
   const target = readProductsFromFile().find((p) => p.id === productId);
   if (!target) return false;
+  // Amazon: sin seguimiento de precios (Requisitos §6(y)). El importe guardado es antiguo y no se vuelve a anotar; lo ya guardado no se borra.
+  if (esAmazonRestringido(target)) return false;
   // Si la oferta se verifica con su fuente (servicio de actualización), el
   // histórico lo alimentan SÓLO esas lecturas confirmadas: el precio guardado
   // que ve un visitante no es una observación.

@@ -171,7 +171,7 @@ if (!sessionUser) {
         </label>
         <label class="radar-modal-field">
           <span>Nota (opcional)</span>
-          <input type="text" name="note" maxlength="120" placeholder="Ej: espero a la Prime Day" autocomplete="off" />
+          <input type="text" name="note" maxlength="120" placeholder="Ej: cuando termine la mudanza" autocomplete="off" />
         </label>
         <p class="radar-modal-error" data-reminder-error hidden></p>
         <div class="radar-modal-actions">
@@ -1454,7 +1454,7 @@ if (!sessionUser) {
   } from '../utils/buyerProfileStore';
   import { openSharePanel } from '../utils/shareUi';
   import { RETURN_FLOW_MIN_AGE_MS } from '../types/radar';
-  import { esGuardadoDeAmazon, TEXTO_PRECIO_AMAZON } from '../lib/amazonCumplimiento';
+  import { esGuardadoDeAmazon, imagenGuardada, TEXTO_PRECIO_AMAZON } from '../lib/amazonCumplimiento';
   import { buyerProfileColor, hslString } from '../types/buyerProfile';
   import type { ProjectFolder, SavedProduct } from '../types/radar';
 
@@ -1631,7 +1631,7 @@ if (!sessionUser) {
         <article class="radar-card" data-product-id="${escapeHtml(product.id)}">
           <div class="radar-card-media">
             <a class="radar-card-image-link" draggable="false" href="/producto/${encodeURIComponent(product.id)}" title="Ver ficha de ${escapeHtml(product.title)}" aria-label="Ver ficha de ${escapeHtml(product.title)}">
-              <img src="${escapeHtml(product.image)}" alt="${escapeHtml(product.title)}" loading="lazy" draggable="false" />
+              <img src="${escapeHtml(imagenGuardada(product.image))}" alt="${escapeHtml(product.title)}" loading="lazy" draggable="false" />
             </a>
             <span class="radar-card-store${product.store === 'aliexpress' ? ' is-aliexpress' : ''}">${escapeHtml(product.store)}</span>
             <button type="button" class="radar-card-remove" data-remove-id="${escapeHtml(product.id)}" aria-label="Quitar de Mi Radar" title="Quitar de Mi Radar">×</button>
@@ -1727,6 +1727,9 @@ if (!sessionUser) {
     const profilesHost = $('[data-radar-tool-profiles]');
     const comparisonsHost = $('[data-radar-tool-comparisons]');
     const aiChatsHost = $('[data-radar-tool-aichats]');
+    const profilesCountEl = $('[data-radar-tool-profiles-count]');
+    const comparisonsCountEl = $('[data-radar-tool-comparisons-count]');
+    const aichatsCountEl = $('[data-radar-tool-aichats-count]');
 
     if (profilesHost) {
       const profiles = getBuyerProfiles();
@@ -2254,7 +2257,7 @@ if (!sessionUser) {
     ghost.className = 'radar-drag-ghost';
     ghost.setAttribute('aria-hidden', 'true');
     const image = document.createElement('img');
-    image.src = drag.image;
+    image.src = imagenGuardada(drag.image);
     image.alt = '';
     image.draggable = false;
     const label = document.createElement('span');

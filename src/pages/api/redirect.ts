@@ -26,6 +26,7 @@ export const prerender = false;
 
 import type { APIRoute } from 'astro';
 import { findCatalogProductInterno, getCatalogProductsInterno, productKey } from '../../lib/catalog';
+import { precioOculto } from '../../lib/amazonCumplimiento';
 import { resolveOfferDestination } from '../../lib/offerRedirect';
 import { trackEvent } from '../../lib/analytics';
 import { buildPurchaseUrl } from '../../lib/purchaseUrl';
@@ -51,10 +52,11 @@ function buildClickPayload(
   source: string,
   purchaseUrl: string,
 ) {
+  const base = { event: 'delegated_checkout_exit', id: product.id, slug: productKey(product), source: source || 'direct', clickedAt: new Date().toISOString() };
+  // De Amazon sólo sale el clic: ni importe, ni textos, ni enlace de afiliado viajan a un servicio externo.
+  if (precioOculto(product)) return base;
   return {
-    event: 'delegated_checkout_exit',
-    id: product.id,
-    slug: productKey(product),
+    ...base,
     title: product.title,
     category: product.category,
     referencePrice: product.price,
@@ -65,8 +67,6 @@ function buildClickPayload(
     fulfillmentProvider: product.fulfillmentProvider ?? product.merchant,
     affiliateDeepLink: product.affiliateUrl,
     purchaseUrl,
-    source: source || 'direct',
-    clickedAt: new Date().toISOString(),
   };
 }
 

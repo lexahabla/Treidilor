@@ -25,10 +25,11 @@ import '../styles/tailwind.css';
 import { resolveTopSelectionsNav } from '../lib/topSelections';
 import { cargarDatosLegales } from '../lib/datosLegales';
 
+const IMAGEN_SOCIAL = "https://images.unsplash.com/photo-1460925895917-afdab827c52f?q=80&w=1200&auto=format&fit=crop";
 const {
   title = "Treidilor | Portal de Curación, Recomendaciones y Comparativas de Productos",
   description = "Filtramos el ruido del mercado. Descubre análisis rigurosos, comparativas honestas y las mejores ofertas verificadas para tomar decisiones de compra inteligentes.",
-  image = "https://images.unsplash.com/photo-1460925895917-afdab827c52f?q=80&w=1200&auto=format&fit=crop",
+  image = IMAGEN_SOCIAL,
   imageAlt,
   canonicalUrl,
   type = "website",
@@ -56,7 +57,8 @@ const toAbsolute = (value: string): string =>
 const resolvedCanonical = canonicalUrl
   ? toAbsolute(canonicalUrl)
   : new URL(Astro.url.pathname + Astro.url.search, siteOrigin).href;
-const resolvedImage = toAbsolute(image);
+// Las redes sociales no admiten SVG: si la ficha lleva la ilustración, se usa la imagen general.
+const resolvedImage = toAbsolute(esIlustracion(image) ? IMAGEN_SOCIAL : image);
 
 // Categorías para el desplegable del buscador de cabecera (misma taxonomía que la barra de categorías).
 // Solo se muestran raíces comerciales aprobadas; las categorías históricas se ocultan como raíces
@@ -65,6 +67,8 @@ import { EN_PREPARACION, iconoRaizAprobada, raícesConProductos, slugRealDeRaiz,
 import { RAICES_APROBADAS } from '../lib/taxonomia/arbol';
 import { NOMBRES_DE_RAIZ } from '../lib/taxonomia/estructuraComercial';
 import { getCatalogProducts } from '../lib/catalog';
+import { esIlustracion } from '../lib/amazonCumplimiento';
+import { imagenesAmazonOcultas } from '../lib/imagenesAmazon';
 const headerCategories = getCategories();
 const headerProductos = getCatalogProducts() as Array<Record<string, any>>;
 const headerSubcategorias = subcategoriasDeAdministracion(headerCategories, headerProductos);
@@ -117,7 +121,7 @@ const headerCategoryPanelHtml = `
 ---
 
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-imagenes-amazon={imagenesAmazonOcultas() ? 'ocultas' : undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -4017,7 +4021,7 @@ const headerCategoryPanelHtml = `
           type BuyerProfile,
         } from '../types/buyerProfile';
         import { openSharePanel } from '../utils/shareUi';
-        import { esGuardadoDeAmazon, TEXTO_PRECIO_AMAZON } from '../lib/amazonCumplimiento';
+        import { esGuardadoDeAmazon, imagenGuardada, TEXTO_PRECIO_AMAZON } from '../lib/amazonCumplimiento';
 
         // ---------------------------------------------------------- helpers UI
         const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel);
@@ -4367,7 +4371,7 @@ const headerCategoryPanelHtml = `
             return `
               <article class="radar-drawer-item">
                 <a href="${productUrl}" class="radar-drawer-thumb" title="${safeTitle}">
-                  ${p.image ? `<img src="${esc(p.image)}" alt="${safeTitle}" loading="lazy" />` : `
+                  ${p.image ? `<img src="${esc(imagenGuardada(p.image))}" alt="${safeTitle}" loading="lazy" />` : `
                     <div class="radar-drawer-no-img">
                       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                     </div>

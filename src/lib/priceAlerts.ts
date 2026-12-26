@@ -223,6 +223,8 @@ export async function runPriceAlertCheck(): Promise<number> {
         const priceDrop =
           preciosActivos &&
           product.notifyPriceDrop !== false &&
+          // Un solo aviso por objetivo: con el aviso de stock activo el producto sigue en la lista y se repetía cada 6 h. Cambiar el objetivo lo rearma.
+          product.priceAlert?.status !== 'triggered' &&
           typeof target === 'number' &&
           current.price <= target;
         const backInStock =

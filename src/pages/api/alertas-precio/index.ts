@@ -5,6 +5,7 @@ import { forbiddenOrigin, json, readJson, requireUser, sameOrigin } from '../../
 import { AlertError, alertValue, createAlert, dropVisitsEnabled, priceStatusOf, UNAVAILABLE_TEXT, evaluateAlerts, getPrefs, listAlerts, listNotifications, unreadCount, esDeAmazon } from '../../../lib/priceAlertCenter';
 import { alertasPrecioActivas } from '../../../lib/alertasPrecio';
 import { productKey } from '../../../lib/catalog';
+import { imagenPublicable } from '../../../lib/imagenesAmazon';
 
 /** GET: alertas, notificaciones y preferencias del PROPIO usuario. POST: crea (o actualiza) una alerta por precio objetivo. */
 export const GET: APIRoute = ({ request }) => {
@@ -15,6 +16,7 @@ export const GET: APIRoute = ({ request }) => {
     return {
       unavailableReason: reason ? UNAVAILABLE_TEXT[reason] : null,
       ...a,
+      productImage: imagenPublicable(a.productImage),
       // De Amazon se conserva el registro, pero no se muestra el importe que tuvo.
       ...(esDeAmazon(a.productId) ? { metPrice: null, restricted: true } : {}),
       href: cur ? `/producto/${encodeURIComponent(productKey(cur.product))}` : `/producto/${encodeURIComponent(a.productId)}`,
@@ -23,6 +25,7 @@ export const GET: APIRoute = ({ request }) => {
   });
   const notifications = listNotifications(auth.userId).slice(0, 100).map((n) => ({
     ...n,
+    image: imagenPublicable(n.image),
     ...(esDeAmazon(n.productId) ? { newPrice: null, oldPrice: null, pct: null, restricted: true } : {}),
     href: `/producto/${encodeURIComponent(n.productId)}`,
   }));

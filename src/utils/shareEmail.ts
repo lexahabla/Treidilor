@@ -43,8 +43,8 @@ export interface ShareEmailInput {
   message: string;
   title: string;
   category?: string;
-  /** URL absoluta de la imagen del producto. */
-  imageUrl: string;
+  /** URL absoluta de la imagen del producto. Sin ella, la tarjeta va sin columna de imagen (fichas de Amazon). */
+  imageUrl?: string;
   /** URL absoluta a la que lleva el botón. */
   ctaUrl: string;
   lang: ShareLangCode;
@@ -68,7 +68,7 @@ export function buildShareEmailHtml(input: ShareEmailInput): string {
   const message = escapeHtml(input.message);
   const title = escapeHtml(input.title);
   const category = input.category ? escapeHtml(input.category) : '';
-  const image = escapeHtml(input.imageUrl);
+  const image = input.imageUrl ? escapeHtml(input.imageUrl) : '';
   const link = escapeHtml(input.ctaUrl);
 
   return [
@@ -91,11 +91,11 @@ export function buildShareEmailHtml(input: ShareEmailInput): string {
     // Las clases tz-* son sólo ganchos para que la vista previa se apile en móvil;
     // el diseño (y lo que ve el destinatario) va todo en estilos inline.
     `<table class="tz-prod" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;"><tr>`,
-    `<td class="tz-img" width="140" valign="top" style="width:140px;vertical-align:top;">`,
+    ...(image ? [`<td class="tz-img" width="140" valign="top" style="width:140px;vertical-align:top;">`,
     `<div style="box-sizing:border-box;width:140px;height:140px;border:1px solid #e5e7eb;border-radius:12px;background-color:#f8fafc;overflow:hidden;text-align:center;">`,
     `<img src="${image}" alt="${title}" width="122" height="122" style="display:block;width:122px;height:122px;margin:8px auto 0;border:0;outline:none;object-fit:contain;">`,
     `</div></td>`,
-    `<td class="tz-gap" width="20" style="width:20px;font-size:0;line-height:0;">&nbsp;</td>`,
+    `<td class="tz-gap" width="20" style="width:20px;font-size:0;line-height:0;">&nbsp;</td>`] : []),
     `<td class="tz-txt" valign="top" style="vertical-align:top;">`,
     `<h2 style="margin:0 0 6px;font-family:${FONT_HEAD};font-size:17px;line-height:1.3;font-weight:700;color:#0d1422;">${title}</h2>`,
     category

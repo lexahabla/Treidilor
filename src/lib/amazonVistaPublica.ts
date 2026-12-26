@@ -18,6 +18,7 @@
  */
 
 import { AMAZON_DATOS_PUBLICABLES, esAmazonRestringido, esRedAmazon, esUrlAmazon } from './amazonCumplimiento';
+import { imagenesAmazonOcultas, imagenPublicable } from './imagenesAmazon';
 import { CLAIM_RULES } from './publicClaims';
 
 type Any = Record<string, any>;
@@ -115,6 +116,10 @@ function vistaDeAmazon(p: Any): Any {
   const out: Any = { ...p, price: 0, priceHistory: [], precioOculto: true };
   for (const k of CAMPOS_RETIRADOS) if (k in out) out[k] = undefined;
   for (const k of ['badge', 'awardBadge']) if (INSIGNIA.test(String(out[k] ?? ''))) out[k] = undefined;
+  if (imagenesAmazonOcultas()) {
+    out.image = imagenPublicable(p.image, p.category);
+    if (Array.isArray(p.gallery)) out.gallery = p.gallery.filter((u: unknown) => imagenPublicable(u) === u);
+  }
   if ('description' in p) out.description = sinFrases(p.description);
   if ('verdict' in p) out.verdict = conFrasesRecortadas(p.verdict);
   if ('techSheet' in p) out.techSheet = sinLineas(p.techSheet);

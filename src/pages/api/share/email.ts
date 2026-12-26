@@ -1,4 +1,6 @@
 import type { APIRoute } from 'astro';
+import { precioOculto } from '../../../lib/amazonCumplimiento';
+import { recortarClausulas } from '../../../lib/amazonVistaPublica';
 import { findCatalogProduct, productKey } from '../../../lib/catalog';
 import { getSmtpConfig, sendGenericMailSmtp } from '../../../lib/mailer';
 import { getRadarSessionUser } from '../../../lib/radarAuth';
@@ -74,7 +76,9 @@ export const POST: APIRoute = async ({ request }) => {
 
   const key = productKey(product);
   const productUrl = buildProductPageUrl(key);
-  const title = cleanShareTitle(product.title);
+  // De Amazon: sin imagen, y el título sin precio ni oferta. Su contenido sólo se usa en la web (Licencia de Amazon, «únicamente en tu Sitio»).
+  const deAmazon = precioOculto(product);
+  const title = deAmazon ? recortarClausulas(cleanShareTitle(product.title)) || 'Una ficha de Treidilor' : cleanShareTitle(product.title);
   // Mensaje de la tarjeta: el editado en la vista previa o, si no, la plantilla del idioma.
   // El enlace va en el botón de la tarjeta, no repetido dentro del mensaje.
   const customMessage = String(body.message ?? '')
@@ -85,7 +89,7 @@ export const POST: APIRoute = async ({ request }) => {
     customMessage ||
     buildShareText(
       'email',
-      { productId: key, title: product.title, category: product.category },
+      { productId: key, title: product.title, category: product.category, amazon: deAmazon },
       productUrl,
       lang,
     )
@@ -93,7 +97,7 @@ export const POST: APIRoute = async ({ request }) => {
       .replace(/\s+/g, ' ')
       .trim();
   // Los clientes de correo necesitan URLs absolutas: la imagen relativa se resuelve contra treidilor.com.
-  const imageUrl = /^https?:\/\//i.test(product.image) ? product.image : new URL(product.image, 'https://treidilor.com').href;
+  const imageUrl = deAmazon ? undefined : /^https?:\/\//i.test(product.image) ? product.image : new URL(product.image, 'https://treidilor.com').href;
 
   const card = { message, title, category: product.category, imageUrl, ctaUrl: productUrl, lang };
   const sent = await sendGenericMailSmtp({

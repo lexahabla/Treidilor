@@ -35,6 +35,7 @@ import { resolveBlocks, type ResolvedBlock } from './resolve';
 import { checkStories, type Story } from './stories';
 import { leerAjustes, type AjustesComerciales } from '../comercial/ajustes';
 import { completarConRanking, historiasPorCategoria } from '../comercial/portadaDinamica';
+import { imagenPublicable } from '../imagenesAmazon';
 import { isPublicSafeExternalUrl, isPublicSafeImage, isPublicSafePath } from './publicSafety';
 
 export interface PublicEditorial {
@@ -164,6 +165,9 @@ function hrefOf(l: { type: string; target: string } | undefined, src: ReferenceS
   return undefined;
 }
 
+/** Con las imágenes de Amazon ocultas, un bloque se queda sin ella y una historia pierde esa pantalla (lo guardado no cambia). */
+const publicable = (u: string): boolean => imagenPublicable(u) === u;
+
 function editorialOf(b: Block, src: ReferenceSources): PublicEditorial {
   const cfg = b.config as { headline: string; text?: string; imageUrl?: string; imageUrl2?: string; buttonLabel?: string; link?: { type: string; target: string }; variant?: string; eyebrow?: string; kicker?: string; items?: Array<{ title: string; text?: string }> };
   const out: PublicEditorial = { headline: cfg.headline };
@@ -172,8 +176,8 @@ function editorialOf(b: Block, src: ReferenceSources): PublicEditorial {
   if (cfg.kicker) out.kicker = cfg.kicker;
   if (cfg.items?.length) out.items = cfg.items.slice(0, 4);
   if (cfg.text) out.text = cfg.text;
-  if (cfg.imageUrl && isPublicSafeImage(cfg.imageUrl)) out.imageUrl = cfg.imageUrl;
-  if (cfg.imageUrl2 && isPublicSafeImage(cfg.imageUrl2)) out.imageUrl2 = cfg.imageUrl2;
+  if (cfg.imageUrl && isPublicSafeImage(cfg.imageUrl) && publicable(cfg.imageUrl)) out.imageUrl = cfg.imageUrl;
+  if (cfg.imageUrl2 && isPublicSafeImage(cfg.imageUrl2) && publicable(cfg.imageUrl2)) out.imageUrl2 = cfg.imageUrl2;
   const target = cfg.buttonLabel ? hrefOf(cfg.link, src) : undefined;
   const href = target?.href;
   const external = target?.external ?? false;
@@ -240,7 +244,7 @@ export function publicStories(stories: readonly Story[], src: ReferenceSources, 
     if (s.status !== 'publicada' || broken.has(s.id)) continue;
     const screens: PublicStoryScreen[] = [];
     for (const sc of s.screens) {
-      if (!isPublicSafeImage(sc.image)) continue;
+      if (!isPublicSafeImage(sc.image) || !publicable(sc.image)) continue;
       if (sc.image.startsWith('/') && !imageExists(sc.image)) continue;
       let href: string | undefined;
       const l = sc.link;

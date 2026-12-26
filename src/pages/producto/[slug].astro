@@ -36,7 +36,7 @@ import { getComparableOffers } from '../../lib/comparableOffers';
 import { buildOffersView } from '../../lib/offersView';
 import { buildSpecsView } from '../../lib/specsView';
 import { withPublicText } from '../../lib/publicClaims';
-import { precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
+import { esIlustracion, precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
 import OffersComparator from '../../components/OffersComparator.astro';
 import { leerDocumento as leerEditorial, publicados as guiasPublicadas } from '../../lib/editorial/articulos';
 import { urlArticulo } from '../../lib/editorial/seo';
@@ -240,7 +240,7 @@ const productSchema = {
   '@type': 'Product',
   name: product.title,
   description: product.description,
-  image: product.image,
+  ...(esIlustracion(product.image) ? {} : { image: product.image }),
   // La marca es el fabricante; el vendedor va en offers.seller (antes se
   // publicaba el comerciante como marca).
   ...(product.brand ? { brand: { '@type': 'Brand', name: product.brand } } : {}),
@@ -322,7 +322,7 @@ const productSchema = {
           )}
           <img
             src={product.image}
-            alt={`Análisis técnico de ${product.title}`}
+            alt={esIlustracion(product.image) ? `Ilustración: ${product.title}` : `Análisis técnico de ${product.title}`}
             class="main-product-image"
             width="600"
             height="450"
@@ -343,6 +343,8 @@ const productSchema = {
             </>
           )}
         </div>
+
+        {esIlustracion(product.image) && <p class="gallery-note">Imagen ilustrativa. Las fotos del producto están en Amazon.</p>}
 
         {/* Galería de imágenes/vídeos: miniaturas que cambian la imagen principal */}
         {hasGalleryCarousel && (
@@ -1404,6 +1406,7 @@ const productSchema = {
     border-radius: 0.75rem;
     transition: transform 0.5s ease;
   }
+  .gallery-note { margin: 0.6rem 0 0; text-align: center; font-size: 0.8rem; color: var(--color-text-muted); }
   .gallery-wrapper:hover .main-product-image {
     transform: scale(1.02);
   }

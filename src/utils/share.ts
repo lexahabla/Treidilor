@@ -16,6 +16,7 @@
  * ==============================================================================
  */
 
+import { esGuardadoDeAmazon } from '../lib/amazonCumplimiento';
 import { escapeHtml, SHARE_EMAIL_LABELS } from './shareEmail';
 
 export type ShareChannel =
@@ -39,6 +40,8 @@ export interface ShareInput {
   productId: string;
   title: string;
   category?: string;
+  /** Ficha de Amazon: mensaje neutro (si no se indica, se reconoce por el id). */
+  amazon?: boolean;
 }
 
 /** Datos públicos de la ficha que pinta la tarjeta copiada (ver buildShareCardHtml). */
@@ -512,6 +515,23 @@ export function sharePanelTitle(lang?: ShareLangCode): string {
   return LANG_PACKS[lang ?? getShareLang()].panelTitle;
 }
 
+/**
+ * Mensaje para fichas de AMAZON: sólo presenta la ficha de Treidilor. Las plantillas normales hablan de comparar precios, de su historial y de
+ * la «mejor opción calidad-precio», y de Amazon no se publica nada de eso. Tampoco viajan su imagen ni sus ventajas (la tarjeta va sin ellas).
+ */
+const TEXTO_NEUTRO: Record<ShareLangCode, string> = {
+  es: 'Te paso esta ficha de Treidilor, por si te sirve: {url}',
+  ca: "Et passo aquesta fitxa de Treidilor, per si et serveix: {url}",
+  eu: 'Treidilorreko fitxa hau bidaltzen dizut, baliagarria bazaizu: {url}',
+  gl: 'Pásoche esta ficha de Treidilor, por se che serve: {url}',
+  en: 'Here is this Treidilor page, in case it helps: {url}',
+  fr: "Je te partage cette fiche de Treidilor, au cas où elle te serait utile : {url}",
+  de: 'Hier ist diese Seite von Treidilor, falls sie dir hilft: {url}',
+  pt: 'Partilho esta ficha do Treidilor, caso te seja útil: {url}',
+  it: 'Ti passo questa scheda di Treidilor, se può esserti utile: {url}',
+};
+const esDeAmazon = (input: ShareInput): boolean => input.amazon === true || esGuardadoDeAmazon({ id: input.productId });
+
 /** Texto de la plantilla para un canal en el idioma indicado. */
 export function buildShareText(
   channel: ShareChannel,
@@ -520,6 +540,7 @@ export function buildShareText(
   lang?: ShareLangCode,
 ): string {
   const link = url ?? buildShareUrl(input.productId, channel);
+  if (esDeAmazon(input)) return TEXTO_NEUTRO[lang ?? getShareLang()].replace('{url}', link);
   const categoria =
     (input.category ?? '').trim() ||
     ({ ca: 'aquest producte', eu: 'produktu hau', gl: 'este produto' } as Partial<
@@ -714,8 +735,9 @@ export async function shareTo(channel: ShareChannel, input: ShareInput): Promise
           Record<ShareLangCode, string>
         >)[lang] ||
         'este producto';
-      const redditTitleRaw =
-        (pack.redditTitle ?? '¿Qué opináis de esta opción calidad-precio para {categoria}?')
+      const redditTitleRaw = esDeAmazon(input)
+        ? title
+        : (pack.redditTitle ?? '¿Qué opináis de esta opción calidad-precio para {categoria}?')
           .replace(/\{categoria\}/g, categoria)
           .replace(/\{titulo\}/g, input.title || title);
       const bodyCopied = await copyText(text);
