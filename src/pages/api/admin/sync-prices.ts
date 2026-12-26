@@ -30,7 +30,7 @@ function toLegacy(result: OfferResult, asin?: string): SyncPriceResult {
       ? 'updated'
       : result.status === 'error'
         ? 'error'
-        : result.status === 'no_source'
+        : result.status === 'no_source' || result.status === 'skipped'
           ? 'skipped'
           : 'unchanged';
   return {
@@ -57,7 +57,7 @@ function toLegacy(result: OfferResult, asin?: string): SyncPriceResult {
  *   { "productIds": ["prod_1", "prod_2"] }   -> Sincroniza los seleccionados
  *   { "limit": 10 }                          -> Sincroniza los 10 con la verificación más antigua
  *
- * Consume créditos de la fuente (Amazon vía ScraperAPI).
+ * Las fichas de Amazon se devuelven como omitidas: no se consultan.
  */
 export const POST: APIRoute = async ({ request }) => {
   const unauthorized = requireAdminAuth(request);
@@ -86,12 +86,12 @@ export const POST: APIRoute = async ({ request }) => {
       const iso = (p.extra as Record<string, any> | undefined)?.refresh?.lastVerifiedAt ?? p.lastPriceSync;
       return iso ? new Date(iso).getTime() : 0;
     };
-    // SÓLO fichas que se pueden volver a consultar (Amazon con ASIN). Antes el lote tomaba los 10 con la verificación más antigua de
+    // SÓLO fichas que se pueden volver a consultar (nunca Amazon: excluida en offerRefresh.ts). Antes el lote tomaba los 10 con la verificación más antigua de
     // TODO el catálogo: las de otras redes (sin re-consulta) nunca se verifican, ocupaban siempre esos puestos y las de Amazon
     // con el precio mal no llegaban a actualizarse. Primero las NUNCA verificadas (las importadas) y después las más antiguas.
     const pool = allProducts.filter((p) => isRefreshable(p));
     if (!pool.length) {
-      return json({ success: false, message: 'No hay productos de Amazon con ASIN que se puedan actualizar en el catálogo.' }, 404);
+      return json({ success: false, message: 'No hay fichas con una fuente que se pueda consultar. Amazon está excluida de este actualizador.' }, 404);
     }
     ids = [...pool].sort((a, b) => verifiedAt(a) - verifiedAt(b)).slice(0, limit).map((p) => p.id);
   }

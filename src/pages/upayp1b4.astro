@@ -674,8 +674,8 @@ const h = headerConfig[initialSection] || headerConfig.products;
           <!-- Categoría funcional: Precios -->
           <div class="product-sel-group" data-group="pricing">
             <span class="product-sel-group-label">Precios:</span>
-            <button type="button" class="btn-secondary btn-sm" id="btnSyncPrices" title="Consulta el precio en vivo en la tienda oficial (Amazon/ScraperAPI) y actualiza el precio actual y el histórico de los productos">🔄 Actualizar Precios</button>
-            <button type="button" class="btn-secondary btn-sm" id="btnRefreshAll" title="Actualiza en segundo plano TODAS las ofertas con fuente reconsultable (hoy Amazon vía ScraperAPI; consume créditos). Con productos seleccionados, usa el botón de la izquierda.">Todo el catálogo</button>
+            <button type="button" class="btn-secondary btn-sm" id="btnSyncPrices" title="Consulta el precio en las tiendas que lo permiten y actualiza el precio actual y el histórico. Las fichas de Amazon se omiten.">🔄 Actualizar Precios</button>
+            <button type="button" class="btn-secondary btn-sm" id="btnRefreshAll" title="Actualiza en segundo plano TODAS las ofertas con fuente reconsultable (Amazon está excluida). Con productos seleccionados, usa el botón de la izquierda.">Todo el catálogo</button>
             <span id="offerRefreshStatus" class="card-desc" role="status" aria-live="polite">Comprobando estado…</span>
           </div>
           <div id="offerRefreshPlatforms" class="refresh-platforms" aria-live="polite"></div>
@@ -9165,13 +9165,13 @@ function renderTableRows(products, resetPage = true) {
       }
     });
 
-    // ── Actualizar precios en vivo desde las tiendas (Amazon / ScraperAPI) ──
+    // ── Actualizar precios en vivo desde las tiendas (Amazon, excluida: lib/offerRefresh.ts) ──
     const btnSyncPrices = document.getElementById('btnSyncPrices');
     btnSyncPrices?.addEventListener('click', async () => {
       const selectedIds = Array.from(selectedProductIds);
       const isBatch = selectedIds.length === 0;
       const msg = isBatch
-        ? '¿Actualizar y corregir el precio de los 10 productos de Amazon con la comprobación más antigua (los nunca comprobados, como los importados, primero)? Se consulta la tienda en vivo y consume créditos de ScraperAPI.'
+        ? '¿Actualizar y corregir el precio de los 10 productos con la comprobación más antigua (los nunca comprobados, como los importados, primero)? Las fichas de Amazon se omiten.'
         : `¿Sincronizar el precio actual de los ${selectedIds.length} producto(s) seleccionado(s) en la tienda en vivo?`;
 
       if (!confirm(msg)) return;
@@ -9375,7 +9375,7 @@ function renderTableRows(products, resetPage = true) {
     }
 
     btnRefreshAll?.addEventListener('click', async () => {
-      if (!confirm('¿Actualizar en segundo plano todas las ofertas con fuente reconsultable? Consume créditos de la fuente (Amazon vía ScraperAPI).')) return;
+      if (!confirm('¿Actualizar en segundo plano todas las ofertas con fuente reconsultable? Las fichas de Amazon se omiten.')) return;
       btnRefreshAll.disabled = true;
       btnRefreshAll.dataset.wasRunning = '1';
       try {

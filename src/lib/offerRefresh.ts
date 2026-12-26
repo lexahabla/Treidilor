@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import { dataFile } from './paths';
 import type { Product } from './productStore';
 import { detectNetworkId } from './productNetwork';
+import { esAmazonRestringido } from './amazonCumplimiento';
 import { brandIsMerchant, normalizeBrand, normalizeSourceId, offerKey, sameSourceId } from './offerIdentity';
 import {
   appendObservation,
@@ -90,7 +91,7 @@ export interface SourceAdapter {
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
 
-/** Amazon vía ScraperAPI (consume créditos: sólo se invoca al ejecutar un refresco). */
+/** Amazon vía ScraperAPI (de pago). SIN REGISTRAR: ver MOTIVO_AMAZON_EXCLUIDA. Se conserva para las pruebas del lector de respuestas. */
 export const amazonAdapter: SourceAdapter = {
   id: 'amazon-scraperapi',
   networks: ['amazon'],
@@ -134,8 +135,17 @@ export const amazonAdapter: SourceAdapter = {
   },
 };
 
-/** Redes sin re-consulta implementada: se informa, no se inventa. */
-export const DEFAULT_ADAPTERS: SourceAdapter[] = [amazonAdapter];
+/**
+ * AMAZON, EXCLUIDA de este actualizador por código (no por configuración). Sus condiciones sólo admiten datos de su API oficial y prohíben el
+ * seguimiento de precios, y esta vía pagaba a ScraperAPI. No hay variable, panel ni petición que la vuelva a encender: `amazonAdapter` no
+ * está registrado, el programador y los botones omiten sus fichas sin tocarlas y su programación no se puede activar.
+ */
+export const RED_EXCLUIDA = 'amazon';
+export const MOTIVO_AMAZON_EXCLUIDA = 'Amazon está excluida del actualizador: sus precios no se consultan con servicios de pago.';
+const esExcluida = (product: Product): boolean => detectNetworkId(product) === RED_EXCLUIDA || esAmazonRestringido(product);
+
+/** Redes con re-consulta registrada (vacío = ninguna): se informa, no se inventa. */
+export const DEFAULT_ADAPTERS: SourceAdapter[] = [];
 
 let extrasLoaded = false;
 /**
@@ -148,7 +158,7 @@ export async function ensureExtraAdapters(): Promise<void> {
   try {
     const extra = await import('./offerRefreshExtra');
     for (const adapter of extra.extraAdaptersFromEnv()) {
-      if (DEFAULT_ADAPTERS.some((a) => a.id === adapter.id)) continue;
+      if (DEFAULT_ADAPTERS.some((a) => a.id === adapter.id) || adapter.networks.includes(RED_EXCLUIDA)) continue;
       DEFAULT_ADAPTERS.push(adapter);
       for (const network of adapter.networks) {
         DEFAULT_SCHEDULE[network] ??= { enabled: false, everyHours: 24, batchSize: 10, maxAgeHours: DEFAULT_MAX_AGE_HOURS, ...(EXTRA_DEFAULT_MAX_PER_DAY[network] ? { maxPerDay: EXTRA_DEFAULT_MAX_PER_DAY[network] } : {}) };
@@ -199,8 +209,7 @@ export function applySourceAllowlist(schedule: Record<string, SourceSchedule>, e
 }
 
 export const DEFAULT_SCHEDULE: Record<string, SourceSchedule> = {
-  // Amazon consume créditos de ScraperAPI (≈ 5 por consulta): tope diario por defecto, ajustable en el panel.
-  amazon: { enabled: true, everyHours: 24, batchSize: 10, maxAgeHours: DEFAULT_MAX_AGE_HOURS, maxPerDay: 10 },
+  amazon: { enabled: false, everyHours: 24, batchSize: 10, maxAgeHours: DEFAULT_MAX_AGE_HOURS, maxPerDay: 0, pausedReason: MOTIVO_AMAZON_EXCLUIDA },
 };
 
 /** Tope diario por defecto de las fuentes adicionales de PAGO al cargarse (las gratuitas no tienen tope). */
@@ -594,6 +603,7 @@ function applyPatch(product: Product, patch: Patch): Product {
 
 /** ¿Tiene esta ficha una fuente reconsultable (conector + ASIN/URL)? Sólo esas se pueden actualizar con el botón de precios. */
 export function isRefreshable(product: Product, adapters: SourceAdapter[] = DEFAULT_ADAPTERS): boolean {
+  if (adapters === DEFAULT_ADAPTERS && esExcluida(product)) return false;
   const adapter = adapterFor(product, adapters);
   return Boolean(adapter && adapter.resolveSource(product));
 }
@@ -689,6 +699,11 @@ async function runRefresh(options: RefreshOptions): Promise<RefreshReport> {
     results: [],
   };
   liveReport = report;
+  if (!options.adapters) {
+    // Se informa de cada una y no se toca: ni consulta, ni intento anotado, ni escritura.
+    for (const p of targets.filter(esExcluida)) report.results.push({ id: p.id, title: String(p.title_short || p.title || ''), network: RED_EXCLUIDA, status: 'skipped', attempts: 0, changes: [], message: MOTIVO_AMAZON_EXCLUIDA });
+    targets = targets.filter((p) => !esExcluida(p));
+  }
 
   const patches = new Map<string, Patch>();
   const shared = new Map<string, { reading?: RefreshReading; error?: string; retryable?: boolean }>();
@@ -879,6 +894,7 @@ export async function readScheduleConfig(): Promise<Record<string, SourceSchedul
     const parsed = JSON.parse(fs.readFileSync(file, 'utf-8')) as { sources?: Record<string, Partial<SourceSchedule>> };
     const merged: Record<string, SourceSchedule> = { ...DEFAULT_SCHEDULE };
     for (const [network, cfg] of Object.entries(parsed.sources ?? {})) {
+      if (network === RED_EXCLUIDA) continue; // lo guardado antes no la reactiva
       merged[network] = { ...(merged[network] ?? { enabled: false, everyHours: 24, batchSize: 10, maxAgeHours: 72 }), ...cfg };
     }
     return merged;
@@ -897,6 +913,7 @@ export async function writeScheduleConfig(
 ): Promise<Record<string, SourceSchedule>> {
   const key = String(network || '').trim().toLowerCase();
   if (!/^[a-z0-9_-]{2,30}$/.test(key)) throw new Error('Fuente no válida.');
+  if (key === RED_EXCLUIDA) throw new Error(MOTIVO_AMAZON_EXCLUIDA);
   const current = await readScheduleConfig();
   const next: SourceSchedule = { ...(current[key] ?? { enabled: false, everyHours: 24, batchSize: 10, maxAgeHours: DEFAULT_MAX_AGE_HOURS }) };
   if (patch.enabled !== undefined) next.enabled = patch.enabled === true;

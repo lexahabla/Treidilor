@@ -70,7 +70,7 @@ export const GET: APIRoute = async ({ request }) => {
  *  - todo el catálogo → all: true
  * Misma cola, validación y bloqueo que el programador. Por defecto se ejecuta
  * en segundo plano y se consulta el progreso con GET (`wait: true` espera).
- * Consume créditos de la fuente (Amazon vía ScraperAPI) al ejecutarse.
+ * Las fichas de Amazon se omiten siempre y su programación no se puede activar (offerRefresh.ts).
  */
 export const POST: APIRoute = async ({ request }) => {
   const unauthorized = requireAdminAuth(request);

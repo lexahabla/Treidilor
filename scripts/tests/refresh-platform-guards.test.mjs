@@ -31,37 +31,37 @@ test('classifyFailure: autenticación y cuota detienen la fuente; un producto re
 });
 
 test('una fallo de autenticación detiene la fuente: no se insiste con las demás fichas y el programador la deja desactivada con su motivo', async () => {
-  writeCatalog(dir, [1, 2, 3].map((i) => prod('amazon', i)));
+  writeCatalog(dir, [1, 2, 3].map((i) => prod('aliexpress', i)));
   fs.rmSync(path.join(dir, 'offer-refresh-runs.json'), { force: true });
   const calls = [];
-  const adapter = { id: 'x', networks: ['amazon'], resolveSource: (p) => ({ type: 't', id: p.sourceId }), fetch: async (p) => { calls.push(p.sourceId); throw new refresh.RefreshError('ScraperAPI respondió 401 (clave de API inválida — revisa SCRAPER_API_KEY): api_key=SECRETO', false); } };
-  const rep = await refresh.refreshOffers({ onlyDue: true, mode: 'scheduled', schedule: sched(), adapters: [adapter], now: () => T0, sleep: async () => {}, baseDelayMs: 0, betweenMs: 0, evaluateAlerts: false });
+  const adapter = { id: 'x', networks: ['aliexpress'], resolveSource: (p) => ({ type: 't', id: p.sourceId }), fetch: async (p) => { calls.push(p.sourceId); throw new refresh.RefreshError('ScraperAPI respondió 401 (clave de API inválida — revisa SCRAPER_API_KEY): api_key=SECRETO', false); } };
+  const rep = await refresh.refreshOffers({ onlyDue: true, mode: 'scheduled', schedule: { aliexpress: sched().amazon }, adapters: [adapter], now: () => T0, sleep: async () => {}, baseDelayMs: 0, betweenMs: 0, evaluateAlerts: false });
   assert.equal(calls.length, 1, 'sólo se llama una vez: el resto de fichas de esa fuente se omite');
   assert.equal(rep.results.length, 3);
   assert.equal(rep.results.filter((r) => r.attempts === 0).length, 2);
-  assert.ok(rep.haltedSources.amazon.startsWith('autenticación'));
+  assert.ok(rep.haltedSources.aliexpress.startsWith('autenticación'));
   assert.doesNotMatch(JSON.stringify(rep.haltedSources), /SECRETO/);
-  const cfg = (await refresh.readScheduleConfig()).amazon;
+  const cfg = (await refresh.readScheduleConfig()).aliexpress;
   assert.equal(cfg.enabled, false, 'el programador deja la fuente desactivada');
   assert.match(cfg.pausedReason, /autenticación/);
   assert.ok(cfg.pausedAt);
-  assert.deepEqual(refresh.readRunLog().at(-1).byNetwork.amazon, { attempts: 1, ok: 0, errors: 1 }, 'las omitidas no cuentan como consultas');
+  assert.deepEqual(refresh.readRunLog().at(-1).byNetwork.aliexpress, { attempts: 1, ok: 0, errors: 1 }, 'las omitidas no cuentan como consultas');
   assert.doesNotMatch(JSON.stringify(refresh.readRunLog()), /SECRETO/);
   // Volver a habilitarla en el panel limpia la parada.
-  const again = await refresh.writeScheduleConfig('amazon', { enabled: true });
-  assert.equal(again.amazon.pausedReason, undefined);
-  assert.equal(again.amazon.enabled, true);
+  const again = await refresh.writeScheduleConfig('aliexpress', { enabled: true });
+  assert.equal(again.aliexpress.pausedReason, undefined);
+  assert.equal(again.aliexpress.enabled, true);
 });
 
 test('en una ejecución MANUAL la fuente también se detiene, pero no se toca su configuración', async () => {
-  writeCatalog(dir, [1, 2].map((i) => prod('amazon', i)));
-  await refresh.writeScheduleConfig('amazon', { enabled: true });
+  writeCatalog(dir, [1, 2].map((i) => prod('aliexpress', i)));
+  await refresh.writeScheduleConfig('aliexpress', { enabled: true });
   const calls = [];
-  const adapter = { id: 'x', networks: ['amazon'], resolveSource: (p) => ({ type: 't', id: p.sourceId }), fetch: async (p) => { calls.push(p.sourceId); throw new refresh.RefreshError('Browse API HTTP 429: Too many requests', false); } };
+  const adapter = { id: 'x', networks: ['aliexpress'], resolveSource: (p) => ({ type: 't', id: p.sourceId }), fetch: async (p) => { calls.push(p.sourceId); throw new refresh.RefreshError('Browse API HTTP 429: Too many requests', false); } };
   const rep = await refresh.refreshOffers({ all: true, mode: 'manual', adapters: [adapter], now: () => T0, sleep: async () => {}, baseDelayMs: 0, betweenMs: 0, evaluateAlerts: false });
   assert.equal(calls.length, 1);
-  assert.match(rep.haltedSources.amazon, /^cuota/);
-  assert.equal((await refresh.readScheduleConfig()).amazon.enabled, true);
+  assert.match(rep.haltedSources.aliexpress, /^cuota/);
+  assert.equal((await refresh.readScheduleConfig()).aliexpress.enabled, true);
 });
 
 test('un fallo normal de un producto (retirado) NO detiene la fuente', async () => {
@@ -104,7 +104,7 @@ test('estado por plataforma: pendiente de credenciales, error de autorización, 
   });
   assert.equal(r.amazon.stateLabel, 'Conectada (programador apagado)');
   assert.equal(r.amazon.attemptsToday, 4);
-  assert.equal(r.amazon.consumedToday, 20, '4 consultas × 5 créditos (estimación)');
+  assert.equal(r.amazon.consumedToday, 0, 'Amazon ya no consume créditos');
   assert.equal(r.amazon.withSource, 2);
   assert.equal(r.ebay.stateLabel, 'Desactivada');
   assert.equal(r.aliexpress.stateLabel, 'Error de autorización');
