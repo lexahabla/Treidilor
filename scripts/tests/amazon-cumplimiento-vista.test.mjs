@@ -154,3 +154,19 @@ test('ninguna página pinta `product.price` de una ficha sin pasar por la polít
   const usan = []; const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const x = path.join(d, e.name); if (e.isDirectory()) walk(x); else if (/\.(ts|astro)$/.test(e.name) && /(?:getCatalogProducts|findCatalogProduct)Interno/.test(fs.readFileSync(x, 'utf8'))) usan.push(path.relative(raiz, x).replace(/\\/g, '/')); } }; walk(raiz);
   assert.deepEqual(usan.sort(), ['lib/automationApply.ts', 'lib/catalog.ts', 'lib/comercio/mantenimiento.ts', 'lib/marketingAudience.ts', 'lib/marketingEmail.ts', 'lib/marketingInsights.ts', 'lib/priceAlertCenter.ts', 'lib/priceAlerts.ts', 'lib/radarStore.ts', 'lib/reminders.ts', 'lib/salesLedger.ts', 'lib/ventasAfiliados/store.ts', 'middleware.ts', 'pages/api/automation/v1/catalog.ts', 'pages/api/automation/v2/catalog.ts', 'pages/api/redirect.ts', 'pages/sitemap.xml.ts']);
 });
+
+test('historias publicadas: el texto fijo sobre una ficha de Amazon sale sin importe ni descuento; el de otra tienda no cambia', async () => {
+  const { publicStories } = await import('../../src/lib/homeLayout/public.ts');
+  const src = { products: new Map([['amazon-1', { id: 'amazon-1', title: 'Portátil', price: null, hasImage: true, inStock: null, network: 'amazon', category: '', linkStatus: '' }], ['ali-9', { id: 'ali-9', title: 'Cable', price: 3, hasImage: true, inStock: true, network: 'aliexpress', category: '', linkStatus: '' }]]), categories: new Map(), retired: new Set(), sections: new Map(), networks: new Map(), campaigns: new Map(), status: {} };
+  const pantalla = (id, title, text, target) => ({ id, image: 'https://img.example.com/a.jpg', title, text, buttonLabel: 'Ver producto', link: { type: 'product', target }, duration: 7 });
+  const historia = { id: 'h', name: 'H', status: 'publicada', screens: [
+    pantalla('a', 'Portátil de 14 pulgadas', '389,99 € en Amazon · Portátiles · precio del 07/11/2026', 'amazon-1'),
+    pantalla('b', 'Portátil de 14 pulgadas', '−20 % verificado: 389,99 € (antes 489,99 €)', 'amazon-1'),
+    pantalla('c', 'Cable USB', '3,00 € en AliExpress · precio del 26/12/2026', 'ali-9'),
+  ] };
+  const antes = JSON.stringify(historia);
+  const [s] = publicStories([historia], src, () => true);
+  assert.deepEqual(s.screens.map((x) => x.text), [undefined, undefined, '3,00 € en AliExpress · precio del 26/12/2026']);
+  assert.ok(s.screens.every((x) => x.title && x.href), 'conservan título y enlace');
+  assert.equal(JSON.stringify(historia), antes, 'lo guardado no cambia');
+});

@@ -29,7 +29,7 @@ import { cargarPolitica } from '../abastecimiento/politica';
 import { descubrimientoGlobalActivo } from '../abastecimiento/descubrimiento';
 import { conOrigen, consumoApiDelDia, leerEstado, restanteParaOrigen } from '../abastecimiento/estado';
 import { categoriasDeProducto, categoriasVisibles, idEnArbol, idEnCatalogo, MINIMO_SUBCATEGORIA_VISIBLE, resolverRaizComercial } from '../categoriasComerciales';
-import { getCatalogProductsInterno } from '../catalog';
+import { getCatalogProducts, getCatalogProductsInterno } from '../catalog';
 import { getCategories, writeCategories } from '../categories';
 import { readHomeLayout } from '../homeLayout/store';
 import { buildInitialStories } from '../homeLayout/initialStories';
@@ -327,7 +327,8 @@ function revisarHistorias(ahora: Date, diasCaducado: number, corregir: boolean):
   const problemas = checkStories(historias, loadSources());
   const rotas = new Set(blockingErrors(historias, problemas).map((i) => i.storyId));
   // Sólo con fichas de precio reciente: una historia nueva no puede afirmar cifras que la propia web ya considera caducadas.
-  const frescos = (getCatalogProductsInterno() as Any[]).filter((p) => { const f = fechaDe(p); return Number.isFinite(f) && ahora.getTime() - f <= diasCaducado * DIA_MS; });
+  // Lectura PÚBLICA: el texto de una historia se publica tal cual, así que una ficha con el precio oculto (Amazon) no puede entrar aquí.
+  const frescos = (getCatalogProducts() as Any[]).filter((p) => { const f = fechaDe(p); return Number.isFinite(f) && ahora.getTime() - f <= diasCaducado * DIA_MS; });
   const nuevas = buildInitialStories({ products: frescos, categories: getCategories(), retiredIds: new Set(), imageOk: (i) => !i.startsWith('/') || localImageExists(i), now: ahora });
   const generadas = new Map(nuevas.stories.map((s) => [s.id, s]));
   // Una historia que enseña un producto cuyo precio ya caducó tampoco es vigente, aunque su texto lleve la fecha de hoy.

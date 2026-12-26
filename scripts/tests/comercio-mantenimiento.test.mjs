@@ -268,3 +268,15 @@ test('historias: sólo se regeneran con fichas de precio reciente; si el resulta
   if (h.datos.actualizadas) { assert.equal(guardada.status, 'publicada'); assert.ok(!Mt.historiaCaducada(guardada, AHORA, 14)); assert.ok(guardada.screens.some((x) => (x.text ?? '').includes(hoy))); }
   else assert.equal(guardada.status, 'borrador', 'sin material presentable no se publica');
 });
+
+test('historias: las regeneradas nunca citan una ficha de Amazon, aunque su lectura sea de hoy', async () => {
+  // Son las más baratas a propósito: el generador elegiría la primera como «el más económico del catálogo».
+  const amazon = [1, 2, 3, 4].map((n) => producto(n, { id: `amazon-b0prueba0${n}`, network: 'amazon', affiliateUrl: `https://www.amazon.es/dp/B0PRUEBA0${n}`, price: 1 + n / 100, lastPriceSync: hace(0) }));
+  const otras = [5, 6, 7, 8, 9, 10].map((n) => producto(n, { lastPriceSync: hace(0) }));
+  sembrar({ productos: [...amazon, ...otras], historias: [historia('descubre', ['Antes: precio del 11/11/2026'])] });
+  const h = tarea(await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' }), 'historias');
+  assert.ok(h.datos.actualizadas >= 1, 'se regenera con las demás tiendas');
+  const guardado = fs.readFileSync(path.join(DATOS, 'home-stories.json'), 'utf8');
+  assert.ok(!/amazon-b0prueba/.test(guardado), 'ninguna pantalla enlaza una ficha de Amazon');
+  assert.ok(!/1,0[1-4]/.test(guardado), 'ningún texto lleva su importe');
+});

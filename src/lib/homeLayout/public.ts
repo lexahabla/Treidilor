@@ -18,6 +18,8 @@
  * ==============================================================================
  */
 
+import { esRedAmazon } from '../amazonCumplimiento';
+import { recortarClausulas } from '../amazonVistaPublica';
 import { categoriasVisibles, raizPropiaDeCategoria, subcategoriasDeAdministracion } from '../categoriasComerciales';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -249,8 +251,12 @@ export function publicStories(stories: readonly Story[], src: ReferenceSources, 
           if (c) href = categoryHref(c.slug);
         } else if (l.type === 'campaign' && isPublicSafePath(l.target)) href = l.target;
       }
-      if (!sc.title && !sc.text && !href) continue;
-      screens.push({ image: sc.image, title: sc.title, ...(sc.text ? { text: sc.text } : {}), ...(href && sc.buttonLabel ? { buttonLabel: sc.buttonLabel, href } : {}), duration: sc.duration });
+      // El texto de una historia es fijo: si habla de una ficha de Amazon, no se publica su importe, descuento ni valoración (lo guardado no cambia).
+      const deAmazon = (l?.type === 'product' && esRedAmazon(src.products.get(l.target)?.network)) || /\bamazon\b/i.test(`${sc.title} ${sc.text ?? ''}`);
+      const title = deAmazon ? recortarClausulas(sc.title) : sc.title;
+      const text = deAmazon ? recortarClausulas(sc.text) : sc.text;
+      if (!title && !text && !href) continue;
+      screens.push({ image: sc.image, title, ...(text ? { text } : {}), ...(href && sc.buttonLabel ? { buttonLabel: sc.buttonLabel, href } : {}), duration: sc.duration });
     }
     if (screens.length) out.push({ id: s.id, name: s.name, cover: screens[0].image, screens });
     if (out.length >= MAX_PUBLIC_STORIES) break;
