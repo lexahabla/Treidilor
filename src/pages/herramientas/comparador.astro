@@ -14,6 +14,7 @@ import { getCategoryById } from '../../lib/categories';
 import { areSameProductType } from '../../lib/curation';
 import { shownDiscount } from '../../lib/commercialClaims';
 import { precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
+import { COMISION_SIN_CARGO } from '../../lib/transparencia';
 
 export const prerender = false;
 
@@ -200,6 +201,7 @@ const pageDescription = baseProduct
     subtitle="Elige un producto del catálogo y te mostramos su análisis cruzado frente a las alternativas reales (más barato, premium, similar) y rivales de categoría, además de la alternativa que te recomendamos."
   />
   <div class="tool-container tool-body">
+    <p class="comparator-afiliacion">{COMISION_SIN_CARGO} Esa comisión puede influir en la alternativa que destacamos. <a href="/metodologia#orden">Cómo ordenamos</a></p>
 
     <!-- Selector de producto con estilo nav-search (idéntico al de la cabecera, con
          panel de categorías y autocompletado propios, aptos para seleccionar el
@@ -560,6 +562,8 @@ const pageDescription = baseProduct
     </script>
 
     <style>
+      .comparator-afiliacion { margin: 0 0 1rem; color: var(--color-text-muted); font-size: 0.8rem; line-height: 1.5; }
+      .comparator-afiliacion a { color: inherit; text-decoration: underline; }
       .visually-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; white-space: nowrap; border-width: 0; }
 
       /* Form estilo nav-search para el selector de producto (clonado del header,

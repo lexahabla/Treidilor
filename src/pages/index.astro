@@ -18,6 +18,7 @@ import CatalogFilters from '../components/CatalogFilters.astro';
 import { buildListing, hasActiveFilters, listingHref, makeCategoryResolver, parseListingParams } from '../lib/catalogListing';
 import { applyCatalogDiversity } from '../lib/catalogDiversity';
 import { getGlobalCatalogSort, sortCatalogProducts, DIVERSITY_EXEMPT_SORTS } from '../lib/catalogSort';
+import { COMISION_SIN_CARGO, notaDeOrden } from '../lib/transparencia';
 import { resolverRaizAprobada, esCategoriaHistorica, filtrarProductosPorRaiz, nombreRaizAprobada, subcategoriasDeAdministracion, EN_PREPARACION } from '../lib/categoriasComerciales';
 
 export const prerender = false;
@@ -339,6 +340,7 @@ const formatCurrency = (amount: number) =>
       <p class="catalog-count" data-catalog-count>
         <strong>{diversified.length}</strong> {diversified.length === 1 ? 'producto' : 'productos'}{queryTerm ? ` para «${queryParam}»` : ''}
       </p>
+      <p class="catalog-orden" data-catalog-orden>{notaDeOrden(activeSort)} {COMISION_SIN_CARGO} <a href="/metodologia#orden">Cómo ordenamos</a></p>
 
       </div>
       <div class="catalog-main">
@@ -1190,6 +1192,8 @@ const formatCurrency = (amount: number) =>
   .catalog-layout.has-filters .catalog-main .products-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; }
   .catalog-count { margin: 0 0 1rem; color: var(--color-text-muted); font-size: 0.9rem; }
   .catalog-count strong { color: var(--color-text-main); }
+  .catalog-orden { margin: -0.6rem 0 1rem; color: var(--color-text-muted); font-size: 0.8rem; line-height: 1.5; }
+  .catalog-orden a { color: inherit; text-decoration: underline; }
   .cf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 1rem; }
   .cf-chips-list { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0; padding: 0; }
   .cf-chips-center { justify-content: center; margin: 0.5rem 0 1rem; }
