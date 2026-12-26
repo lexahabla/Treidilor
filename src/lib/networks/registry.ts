@@ -26,13 +26,15 @@ export const NETWORKS: NetworkDefinition[] = [
     name: 'Amazon Associates',
     region: 'Global / UE',
     color: '#ff9900',
-    description: 'Product Advertising API 5.0. Catálogo completo con precios, valoraciones y disponibilidad en tiempo real.',
-    docUrl: 'https://webservices.amazon.com/paapi5/documentation/',
+    description: 'Creators API oficial, sólo Amazon.es. Comprobar la conexión no añade ni cambia productos.',
+    docUrl: 'https://affiliate-program.amazon.com/creatorsapi/docs/en-us/introduction',
     fields: [
-      { key: 'accessKey', label: 'Access Key (PA-API)', secret: false, required: true, placeholder: 'AKIA...' },
-      { key: 'secretKey', label: 'Secret Key (PA-API)', secret: true, required: true },
-      { key: 'trackingId', label: 'Tracking ID / Associate Tag', secret: false, required: true, placeholder: 'tradylor-21' },
-      { key: 'region', label: 'Región', secret: false, required: false, placeholder: 'eu-west-1' },
+      // Los nombres internos no cambian (volver a una versión anterior conserva lo guardado). Ver `amazon/credenciales.ts`.
+      { key: 'accessKey', label: 'Credential ID', secret: false, required: true, placeholder: 'amzn1.application-oa2-client…' },
+      { key: 'secretKey', label: 'Credential Secret', secret: true, required: true },
+      { key: 'trackingId', label: 'Partner Tag', secret: false, required: true, placeholder: 'tradylor-21' },
+      { key: 'version', label: 'Versión de la credencial', secret: false, required: false, options: [{ value: '3.2', label: '3.2 · Europa (España)' }, { value: '3.1', label: '3.1 · Norteamérica' }, { value: '3.3', label: '3.3 · Extremo Oriente' }] },
+      { key: 'marketplace', label: 'Tienda', secret: false, required: false, options: [{ value: 'www.amazon.es', label: 'Amazon.es (España)' }] },
     ],
   },
   {

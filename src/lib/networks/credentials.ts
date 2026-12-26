@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import { getAllNetworks, getNetworkDefinition } from './registry';
 import type { NetworkStatus, NetworkView } from './types';
 import { DATA_DIR, dataFile } from '../paths';
+import { olvidarTokens } from './amazon/tokens';
 
 const CREDENTIALS_PATH = dataFile('credentials.json');
 
@@ -81,6 +82,8 @@ export function saveCredentials(networkId: string, values: Record<string, string
     validatedAt: new Date().toISOString(),
   };
   writeFile(data);
+  // Rotación: el token de las credenciales anteriores deja de usarse en el acto.
+  if (networkId === 'amazon') olvidarTokens();
   return getNetworkView(networkId);
 }
 
@@ -90,6 +93,7 @@ export function deleteCredentials(networkId: string): boolean {
   if (!data.networks[networkId]) return false;
   delete data.networks[networkId];
   writeFile(data);
+  if (networkId === 'amazon') olvidarTokens();
   return true;
 }
 
@@ -173,6 +177,8 @@ export function getNetworkView(networkId: string): NetworkView | null {
     fields: definition.fields.map((field) => ({
       ...field,
       hasValue: Boolean(stored?.values?.[field.key] || available[field.key]),
+      // Sólo los campos de lista (no secretos) devuelven su valor, para marcar la opción elegida.
+      ...(field.options && !field.secret ? { value: stored?.values?.[field.key] || field.options[0]?.value } : {}),
     })),
     status: stored?.status ?? 'pending',
     statusDetail: stored?.statusDetail,

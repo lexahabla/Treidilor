@@ -6,7 +6,7 @@ import {
 } from './categories';
 
 export const AFFILIATE_PROVIDERS = [
-  { id: 'amazon', name: 'Amazon Associates', description: 'Programa de asociados de Amazon.', envKeys: ['AMAZON_ASSOCIATE_TAG', 'AMAZON_PA_API_KEY', 'AMAZON_PA_SECRET'] },
+  { id: 'amazon', name: 'Amazon Associates', description: 'Programa de asociados de Amazon.', envKeys: ['AMAZON_ASSOCIATE_TAG', 'AMAZON_ACCESS_KEY', 'AMAZON_SECRET_KEY'] },
   { id: 'aliexpress', name: 'AliExpress Portals / Official Affiliate Program', description: 'Catálogo y enlaces de AliExpress.', envKeys: ['ALIEXPRESS_APP_KEY', 'ALIEXPRESS_APP_SECRET', 'ALIEXPRESS_TRACKING_ID'] },
   { id: 'ebay', name: 'eBay Partner Network', description: 'Ofertas, campañas y enlaces de eBay.', envKeys: ['EBAY_CAMPAIGN_ID', 'EBAY_CLIENT_ID', 'EBAY_CLIENT_SECRET'] },
   { id: 'awin', name: 'Awin', description: 'Red de anunciantes y feeds de producto.', envKeys: ['AWIN_PUBLISHER_ID', 'AWIN_API_TOKEN', 'AWIN_FEED_URL'] },

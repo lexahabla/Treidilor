@@ -5761,7 +5761,7 @@ function renderTableRows(products, resetPage = true) {
     }
 
     function statusLabel(status) {
-      return status === 'connected' ? 'Conectada' : status === 'error' ? 'Error' : 'Pendiente';
+      return status === 'connected' ? 'Conectada' : status === 'error' ? 'Error' : status === 'limited' ? 'Aún sin acceso' : 'Pendiente';
     }
 
     function escapeHtml(value) {
@@ -5875,7 +5875,7 @@ function renderTableRows(products, resetPage = true) {
                 <label class="cred-field">
                   <span>${escapeHtml(field.label)}${field.required ? ' *' : ''}</span>
                   <span class="cred-input-wrap">
-                    <input
+                    ${field.options ? `<select name="${escapeHtml(field.key)}">${field.options.map((o) => `<option value="${escapeHtml(o.value)}"${o.value === field.value ? ' selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</select>` : `<input
                       type="${field.secret ? 'password' : 'text'}"
                       name="${escapeHtml(field.key)}"
                       placeholder="${escapeHtml(field.hasValue ? '•••••••• (guardado)' : (field.placeholder || 'Sin configurar'))}"
@@ -5887,14 +5887,14 @@ function renderTableRows(products, resetPage = true) {
                     <button type="button" class="cred-eye ${field.secret ? '' : 'is-shown'}" data-cred-eye title="Mostrar u ocultar el valor" aria-label="Mostrar u ocultar el valor">
                       <svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                       <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                    </button>
+                    </button>`}
                   </span>
                 </label>
               `).join('')}
               <div class="network-actions">
                 <span class="network-actions-main">
                   <button type="submit" class="btn-primary btn-sm">Guardar y validar</button>
-                  <button type="button" class="btn-secondary btn-sm" data-network-validate="${escapeHtml(network.id)}">Validar</button>
+                  <button type="button" class="btn-secondary btn-sm" data-network-validate="${escapeHtml(network.id)}"${network.id === 'amazon' ? ' title="No añade ni cambia productos"' : ''}>${network.id === 'amazon' ? 'Comprobar conexión' : 'Validar'}</button>
                   <button type="button" class="btn-secondary btn-sm" data-network-reveal="${escapeHtml(network.id)}" title="Muestra u oculta los valores guardados de esta red">Ver</button>
                 </span>
                 <button type="button" class="btn-danger-ghost btn-sm" data-network-delete="${escapeHtml(network.id)}">Desconectar</button>
@@ -6032,6 +6032,28 @@ function renderTableRows(products, resetPage = true) {
       }
     });
 
+    /** Amazon: autenticación, elegibilidad y catálogo por separado. `textContent` siempre; el servidor no envía claves ni tokens. */
+    function pintarComprobacionAmazon(destino, d) {
+      const ICONO = { correcto: '✓', fallo: '✕', pendiente: '⏳', sin_comprobar: '–' };
+      const lista = document.createElement('dl');
+      lista.className = 'amazon-check';
+      const fila = (nombre, texto, estado) => {
+        const dt = document.createElement('dt');
+        dt.textContent = nombre;
+        const dd = document.createElement('dd');
+        dd.textContent = estado ? `${ICONO[estado] || ''} ${texto}` : texto;
+        if (estado) dd.dataset.estado = estado;
+        lista.append(dt, dd);
+      };
+      fila('Autenticación', d.autenticacion.texto, d.autenticacion.estado);
+      fila('Elegibilidad', d.elegibilidad.texto, d.elegibilidad.estado);
+      fila('Catálogo', d.catalogo.texto, d.catalogo.estado);
+      fila('Credenciales usadas', d.version ? `${d.origen} · versión ${d.version} · ${d.region}` : d.origen);
+      for (const aviso of d.avisos || []) fila('Aviso', aviso);
+      if (d.tecnico?.peticionId) fila('Petición de Amazon', d.tecnico.peticionId);
+      destino.after(lista);
+    }
+
     /** Valida una red desde el panel: estado + efectos según la red conectada. */
     async function validateNetwork(networkId) {
       const feedback = networkList?.querySelector(`[data-network-feedback="${networkId}"]`);
@@ -6042,6 +6064,7 @@ function renderTableRows(products, resetPage = true) {
       if (item) item.open = true;
       const newFeedback = networkList?.querySelector(`[data-network-feedback="${networkId}"]`);
       if (newFeedback) newFeedback.textContent = data.message || '';
+      if (newFeedback && networkId === 'amazon' && data.detalle) pintarComprobacionAmazon(newFeedback, data.detalle);
 
       // Al conectar una red, refrescamos lo que corresponda: AliExpress
       // recarga la caché de su tabla; el resto sólo confirma la conexión.
@@ -12399,13 +12422,19 @@ function renderTableRows(products, resetPage = true) {
   :global(.cred-eye .eye-open) { display: none; }
   :global(.cred-eye.is-shown .eye-open) { display: block; }
   :global(.cred-eye.is-shown .eye-closed) { display: none; }
-  :global(.cred-field input) { width: 100%; box-sizing: border-box; padding: .55rem .75rem; color: var(--color-text-main); background: var(--color-bg-main); border: 1px solid var(--color-border); border-radius: var(--border-radius-sm); font: inherit; font-size: .8rem; outline: none; }
-  :global(.cred-field input:focus) { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, .12); }
+  :global(.cred-field input), :global(.cred-field select) { width: 100%; box-sizing: border-box; padding: .55rem .75rem; color: var(--color-text-main); background: var(--color-bg-main); border: 1px solid var(--color-border); border-radius: var(--border-radius-sm); font: inherit; font-size: .8rem; outline: none; }
+  :global(.cred-field input:focus), :global(.cred-field select:focus) { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, .12); }
   :global(.network-actions) { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .35rem; }
   :global(.network-actions-main) { display: inline-flex; align-items: center; gap: .5rem; flex-wrap: nowrap; }
   :global(.network-doc) { margin-left: auto; color: #60a5fa; font-size: .72rem; text-decoration: none; }
   :global(.network-doc:hover) { text-decoration: underline; }
   :global(.network-feedback) { margin: .5rem 0 0; color: var(--color-text-muted); font-size: .74rem; line-height: 1.4; }
+  :global(.amazon-check) { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: .25rem .7rem; margin: .5rem 0 0; font-size: .78rem; line-height: 1.4; }
+  :global(.amazon-check dt) { color: var(--color-text-muted); }
+  :global(.amazon-check dd) { margin: 0; overflow-wrap: anywhere; }
+  :global(.amazon-check dd[data-estado="correcto"]) { color: #6ee7b7; }
+  :global(.amazon-check dd[data-estado="fallo"]) { color: #fca5a5; }
+  :global(.amazon-check dd[data-estado="pendiente"]) { color: #fbbf24; }
   :global(.integration-status.is-error) { color: #fca5a5; background: rgba(239, 68, 68, .1); border-color: rgba(239, 68, 68, .3); }
 
   /* Alta de afiliado: tarjeta final de la fila, MÁS ANCHA para que se lea el

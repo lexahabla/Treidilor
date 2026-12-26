@@ -13,7 +13,7 @@ process.env.ALIEXPRESS_APP_KEY = '123456';
 process.env.ALIEXPRESS_APP_SECRET = SECRETO_ALI;
 delete process.env.ALIEXPRESS_SERVER_URL;
 fs.writeFileSync(path.join(dir, 'credentials.json'), JSON.stringify({
-  networks: { amazon: { values: { accessKey: 'AKIAPRUEBA', secretKey: SECRETO_AMZ, trackingId: 'prueba-21' }, status: 'connected' } },
+  networks: { amazon: { values: { accessKey: 'amzn1.prueba', secretKey: SECRETO_AMZ, trackingId: 'prueba-21' }, status: 'connected' } },
 }));
 
 const { AliExpressConnector, parametrosMercadoAliExpress } = await import('../../src/lib/networks/connectors/aliexpress.ts');
@@ -93,7 +93,6 @@ test('AliExpress con error de cuenta → lanza y queda estado; buscarConEstado �
 
 test('Amazon: sólo Amazon.es habilitado; el resto documentado pero deshabilitado', () => {
   assert.equal(mercadoAmazon('ES').marketplace, 'www.amazon.es');
-  assert.equal(mercadoAmazon('ES').paapiHost, 'webservices.amazon.es');
   assert.deepEqual(Object.entries(MERCADOS_AMAZON).filter(([, m]) => m.habilitado).map(([p]) => p), ['ES']);
 });
 
@@ -107,11 +106,17 @@ test('Amazon mercado DE → [] + mercado_no_soportado sin tocar la red', async (
   assert.match(obtenerEstado('amazon').motivo, /revisi[oó]n de condiciones/);
 });
 
-test('Amazon bloqueado (503 HTML) → [] + estado bloqueado, NUNCA filas de respaldo', async () => {
-  globalThis.fetch = async () => new Response('<!DOCTYPE html><html>Robot</html>', { status: 503 });
+// 26/12/2026: Creators API. Un 503 es una caída del servicio, no un «bloqueo» demostrado; la importación está cerrada salvo con las dos puertas.
+const abrirPuertas = () => { process.env.AMAZON_CREATORS_CATALOGO = 'true'; process.env.AMAZON_CREATORS_APROBACION_ESCRITA = 'true'; };
+const conToken = (api) => async (u) => (String(u).includes('/auth/o2/token') ? new Response(JSON.stringify({ access_token: 't', expires_in: 3600 })) : api());
+
+test('Amazon caído (503 HTML) → [] + estado de error, NUNCA filas de respaldo', async () => {
+  abrirPuertas();
+  globalThis.fetch = conToken(() => new Response('<!DOCTYPE html><html>Robot</html>', { status: 503 }));
   const r = await new AmazonConnector().searchCanonical({ query: 'cafetera' });
   assert.deepEqual(r, []);
-  assert.equal(obtenerEstado('amazon').estado, 'bloqueado');
+  assert.equal(obtenerEstado('amazon').estado, 'error');
+  assert.doesNotMatch(obtenerEstado('amazon').motivo, /IP|bloque/i);
   const lote = await searchCatalogBatch(new AmazonConnector(), { query: 'cafetera' });
   assert.deepEqual(lote, []);
   const ui = await new AmazonConnector().search({ query: 'cafetera' });
@@ -119,19 +124,22 @@ test('Amazon bloqueado (503 HTML) → [] + estado bloqueado, NUNCA filas de resp
 });
 
 test('Amazon con resultados: mercado y marketplace explícitos', async () => {
-  globalThis.fetch = async () => new Response(JSON.stringify({
-    SearchResult: { Items: [{
-      ASIN: 'B0PRUEBA01',
-      DetailPageURL: 'https://www.amazon.es/dp/B0PRUEBA01?tag=prueba-21',
-      ItemInfo: { Title: { DisplayValue: 'Cafetera de prueba' } },
-      Offers: { Listings: [{ Price: { Amount: 49.99, Currency: 'EUR' } }] },
-      Images: { Primary: { Large: { URL: 'https://m.media-amazon.com/images/I/x.jpg' } } },
+  abrirPuertas();
+  globalThis.fetch = conToken(() => new Response(JSON.stringify({
+    searchResult: { items: [{
+      asin: 'B0PRUEBA01',
+      detailPageURL: 'https://www.amazon.es/dp/B0PRUEBA01?tag=prueba-21&linkCode=ogi',
+      itemInfo: { title: { displayValue: 'Cafetera de prueba' } },
+      offersV2: { listings: [{ price: { money: { amount: 49.99, currency: 'EUR' } } }] },
+      images: { primary: { large: { url: 'https://m.media-amazon.com/images/I/x.jpg' } } },
     }] },
-  }), { status: 200 });
+  }), { status: 200 }));
   const [p] = await new AmazonConnector().searchCanonical({ query: 'cafetera' });
   assert.equal(p.mercado, 'ES');
   assert.equal(p.marketplaceOrigen, 'www.amazon.es');
   assert.equal(p.envioAMercado, null);
+  assert.equal(p.price, 49.99);
+  assert.deepEqual([p.availability, p.inStock, p.rating], ['unknown', false, 0], 'sin dato de existencias no se afirma que haya');
 });
 
 test('ningún secreto en logs ni estados', () => {

@@ -1,342 +1,41 @@
 /**
  * ==============================================================================
- * TREIDILOR - CONECTOR AMAZON ASSOCIATES (PA-API 5.0)
+ * TREIDILOR - CONECTOR AMAZON (Creators API)
  * ==============================================================================
- * Documentación oficial: https://webservices.amazon.com/paapi5/documentation/
+ * Sustituye al conector de PA-API 5.0, que Amazon ha retirado (26/12/2026). Toda la comunicación está en `networks/amazon/cliente.ts`,
+ * compartido con el ciclo comercial.
  *
- * SearchItems firmado con AWS SigV4 (region eu-west-1, marketplace
- * www.amazon.es). El Associate Tag se inyecta como PartnerTag del cuerpo y
- * como querystring AssociateTag. La respuesta se normaliza con
- * AmazonProductAdapter a CanonicalAffiliateProduct (imágenes variantes y
- * CustomerReviews). Si faltan credenciales o la llamada falla, search()
- * sigue devolviendo la muestra estimada de siempre (UI intacta).
+ *  - validate(): comprueba la conexión por fases (autenticación, elegibilidad, catálogo) sin tocar el catálogo de TREIDILOR.
+ *  - searchCanonical()/search(): CERRADOS por defecto (`amazon/puertas.ts`): conectar la cuenta no importa nada. Nunca devuelven filas de
+ *    respaldo; `search()` sólo da muestras si la UI las pide (`muestrasUI`).
  *
- * Bloqueo anti-503: si PA-API responde 503 o una página HTML de bloqueo,
- * searchCanonical() devuelve `[]` y deja el estado `bloqueado` en
- * networks/estado.ts (antes devolvía filas de respaldo `estimated: true`,
- * que build-catalog podía ingerir porque llama a searchCanonical directamente).
- * search() sólo devuelve muestras si la UI lo pide (`muestrasUI: true`).
- *
- * MERCADO: Treidilor opera EXCLUSIVAMENTE Amazon.es (host
- * webservices.amazon.es, región eu-west-1, Marketplace www.amazon.es; el
- * scraper de lib/scraperMarket.ts usa tld `es`). Cualquier otro
- * `params.mercado` devuelve `[]` con estado `mercado_no_soportado`: cada
- * tienda de Amazon exige su propia cuenta de Afiliados/PA-API y revisar sus
- * condiciones antes de habilitarla (ver lib/networks/mercados.ts). No se
- * amplía el scraping a otros países.
+ * MERCADO: TREIDILOR opera EXCLUSIVAMENTE Amazon.es; cualquier otro `params.mercado` devuelve `[]` con estado `mercado_no_soportado`.
  * ==============================================================================
  */
-
-import { createHash, createHmac } from 'node:crypto';
-import { ConnectorError, canonicalToUnified, fetchWithTimeout, sampleProducts, type NetworkConnector } from './base';
-import { getCredentialValues, setNetworkStatus } from '../credentials';
+import { ConnectorError, canonicalToUnified, sampleProducts, type NetworkConnector } from './base';
+import { setNetworkStatus } from '../credentials';
 import { MERCADO_POR_DEFECTO, mercadoAmazon, normalizarMercado } from '../mercados';
 import { registrarEstado } from '../estado';
-import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../types';
-import {
-  AMAZON_RESOURCES,
-  AmazonProductAdapter,
-  type AmazonItem,
-  type AmazonSearchItemsRequest,
-  type AmazonSearchItemsResponse,
-} from './adapters/amazonProductAdapter';
+import type { CanonicalAffiliateProduct, NetworkStatus, UnifiedProduct, UnifiedSearchParams } from '../types';
+import { AmazonProductAdapter } from './adapters/amazonProductAdapter';
+import { MAX_PAGINA, searchItems } from '../amazon/cliente';
+import { comprobarConexion, type ComprobacionAmazon } from '../amazon/comprobacion';
+import { resolverCredencialesAmazon } from '../amazon/credenciales';
+import { AmazonCreatorsError } from '../amazon/errores';
+import { RECURSOS } from '../amazon/items';
+import { puertaCatalogo } from '../amazon/puertas';
 
-const PAAPI_HOST = 'webservices.amazon.es';
-const PAAPI_URL = `https://${PAAPI_HOST}/paapi5/searchitems`;
-const PAAPI_REGION = 'eu-west-1';
-const PAAPI_SERVICE = 'ProductAdvertisingAPIv1';
-const PAAPI_TARGET = 'com.amazon.paapi5.v1.ProductAdvertisingAPIv1.SearchItems';
+const RECURSOS_CANONICOS = [...new Set([...RECURSOS.ficha, ...RECURSOS.oferta])];
 
-interface AmazonCreds {
-  accessKey: string;
-  secretKey: string;
-  trackingId: string;
-}
-
-function resolveCreds(): AmazonCreds | null {
-  const stored = getCredentialValues('amazon');
-  const creds: AmazonCreds = {
-    accessKey: String(stored?.accessKey ?? '').trim(),
-    secretKey: String(stored?.secretKey ?? '').trim(),
-    trackingId: String(stored?.trackingId ?? '').trim(),
-  };
-  return creds.accessKey && creds.secretKey && creds.trackingId ? creds : null;
-}
-
-/* ---------------- AWS SigV4 ---------------- */
-
-function hmac(key: Buffer | string, data: string): Buffer {
-  return createHmac('sha256', key).update(data, 'utf8').digest();
-}
-
-function sha256Hex(data: string): string {
-  return createHash('sha256').update(data, 'utf8').digest('hex');
-}
-
-/** Firma SigV4 de la petición PA-API (headers Authorization + X-Amz-Date). */
-function signRequest(body: string, creds: AmazonCreds, amzDate: string, associateTag: string): Record<string, string> {
-  const dateStamp = amzDate.slice(0, 8);
-  const payloadHash = sha256Hex(body);
-
-  const headers: Record<string, string> = {
-    'content-type': 'application/json; charset=utf-8',
-    host: PAAPI_HOST,
-    'x-amz-date': amzDate,
-    'x-amz-target': PAAPI_TARGET,
-  };
-  const signedHeaders = Object.keys(headers).sort().join(';');
-  const canonicalHeaders = Object.keys(headers)
-    .sort()
-    .map((key) => `${key}:${headers[key].trim()}\n`)
-    .join('');
-
-  // PA-API 5.0 exige AssociateTag como querystring firmado (además de PartnerTag en el body)
-  const canonicalQuery = `AssociateTag=${encodeURIComponent(associateTag)}`;
-
-  const canonicalRequest = [
-    'POST',
-    '/paapi5/searchitems',
-    canonicalQuery,
-    canonicalHeaders,
-    signedHeaders,
-    payloadHash,
-  ].join('\n');
-
-  const credentialScope = `${dateStamp}/${PAAPI_REGION}/${PAAPI_SERVICE}/aws4_request`;
-  const stringToSign = [
-    'AWS4-HMAC-SHA256',
-    amzDate,
-    credentialScope,
-    sha256Hex(canonicalRequest),
-  ].join('\n');
-
-  const kDate = hmac(`AWS4${creds.secretKey}`, dateStamp);
-  const kRegion = hmac(kDate, PAAPI_REGION);
-  const kService = hmac(kRegion, PAAPI_SERVICE);
-  const kSigning = hmac(kService, 'aws4_request');
-  const signature = createHmac('sha256', kSigning).update(stringToSign, 'utf8').digest('hex');
-
-  const authorization = [
-    `AWS4-HMAC-SHA256 Credential=${creds.accessKey}/${credentialScope}`,
-    `SignedHeaders=${signedHeaders}`,
-    `Signature=${signature}`,
-  ].join(', ');
-
-  return {
-    Authorization: authorization,
-    'Content-Type': 'application/json; charset=utf-8',
-    Host: PAAPI_HOST,
-    'X-Amz-Date': amzDate,
-    'X-Amz-Target': PAAPI_TARGET,
-  };
-}
-
-/* ---------------- Blindaje anti-503 / anti-bot ---------------- */
-
-/**
- * Cabeceras de navegador reales: la PA-API deteja peticiones sin User-Agent
- * de cliente y responde 503/429 desde su capa anti-bot. Van firmadas FUERA de
- * `SignedHeaders`, así la firma SigV4 sigue siendo válida.
- */
-const BROWSER_HEADERS: Record<string, string> = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-  Accept: 'application/json, text/plain, */*',
-  'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
-  'Cache-Control': 'no-cache',
-  Pragma: 'no-cache',
-  Origin: 'https://www.amazon.es',
-  Referer: 'https://www.amazon.es/',
-};
-
-/** Estados transitorios (sobrecarga / rate limit) que se reintentan. */
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-/** Total de intentos (1 original + 2 reintentos con backoff). */
-const PAAPI_MAX_ATTEMPTS = 3;
-const PAAPI_TIMEOUT_MS = 15000;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/** Backoff exponencial con jitter: 400 ms → 800 ms → 1600 ms… */
-function backoffMs(attempt: number): number {
-  return 400 * 2 ** (attempt - 1) + Math.round(Math.random() * 200);
-}
-
-/** Respeta `Retry-After` (segundos) si la API lo envía; si no, backoff. */
-function retryAfterMs(response: Response, attempt: number): number {
-  const header = response.headers.get('retry-after');
-  const seconds = header ? Number(header) : NaN;
-  if (Number.isFinite(seconds) && seconds > 0) return Math.min(seconds, 5) * 1000;
-  return backoffMs(attempt);
-}
-
-/** ¿Conviene reintentar? Estado HTTP transitorio o error de throttling en el cuerpo. */
-function shouldRetry(response: Response, parsed: AmazonSearchItemsResponse | null): boolean {
-  if (RETRYABLE_STATUS.has(response.status)) return true;
-  const code = parsed?.Errors?.[0]?.Code ?? '';
-  return /TooMany|Throttl|SlowDown|ServiceUnavailable|InternalFailure/i.test(code);
-}
-
-/* ---------------- Detección de bloqueo (503 / página HTML anti-bot) ---------------- */
-
-/**
- * ¿La respuesta es un bloqueo (HTTP 503) en vez de JSON de PA-API?
- * Intercepta ANTES de parsear: la capa anti-bot de Amazon devuelve 503 con
- * una página HTML (`<!DOCTYPE html>`) que rompería JSON.parse.
- */
-function isBlockedResponse(response: Response, raw: string): boolean {
-  if (response.status === 503) return true;
-  return /^\s*<(!doctype\s+html|html)/i.test(raw);
-}
-
-/** Error de bloqueo (503/HTML): los llamantes activan el modo de respaldo. */
-export class AmazonBlockedError extends ConnectorError {
-  constructor(message: string) {
-    super('amazon', message);
-    this.name = 'AmazonBlockedError';
-  }
-}
-
-/* ---------------- Petición SearchItems ---------------- */
-
-function buildRequestBody(params: UnifiedSearchParams, partnerTag: string): AmazonSearchItemsRequest {
-  const count = Math.min(Math.max(params.limit ?? 10, 1), 10);
-  const body: AmazonSearchItemsRequest = {
-    PartnerTag: partnerTag,
-    PartnerType: 'Associates',
-    Marketplace: 'www.amazon.es',
-    ItemCount: count,
-    Resources: AMAZON_RESOURCES,
-  };
-  if (params.query) body.Keywords = params.query;
-  else if (params.category) body.Keywords = params.category;
-  else body.Keywords = 'mejores valorados';
-
-  // Filtro de precio (PA-API acepta filter price:min-max)
-  if (params.minPrice != null || params.maxPrice != null) {
-    const min = params.minPrice ?? 0;
-    const max = params.maxPrice ?? 999999;
-    body.Filter = `price:${min.toFixed(2)}-${max.toFixed(2)}`;
-  }
-  return body;
-}
-
-/**
- * Llama a SearchItems con firma SigV4 y devuelve los items crudos.
- *
- * Blindado: reintenta con backoff exponencial ante 429/5xx (503 típico de la
- * capa anti-bot de PA-API), re-firma cada intento (X-Amz-Date nuevo) y, si la
- * API sigue fallando tras los reintentos, lanza `ConnectorError` con mensaje
- * legible: los llamantes ya lo gestionan (search() → muestra estimada;
- * catálogo → error parcial sin cortar la sincronización).
- */
-async function searchItemsRaw(params: UnifiedSearchParams, creds: AmazonCreds): Promise<AmazonItem[]> {
-  const bodyJson = JSON.stringify(buildRequestBody(params, creds.trackingId));
-  const url = `${PAAPI_URL}?AssociateTag=${encodeURIComponent(creds.trackingId)}`;
-  let lastDetail = 'sin respuesta';
-  let blocked = false;
-
-  for (let attempt = 1; attempt <= PAAPI_MAX_ATTEMPTS; attempt += 1) {
-    // Firma nueva en cada intento para que X-Amz-Date no caduque tras el backoff
-    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
-    const headers = {
-      ...signRequest(bodyJson, creds, amzDate, creds.trackingId),
-      ...BROWSER_HEADERS,
-    };
-
-    let response: Response;
-    let raw: string;
-    try {
-      response = await fetchWithTimeout(url, {
-        method: 'POST',
-        headers,
-        body: bodyJson,
-      }, PAAPI_TIMEOUT_MS);
-      raw = await response.text();
-    } catch (error) {
-      lastDetail = error instanceof Error ? error.message : 'fallo de red';
-      if (attempt < PAAPI_MAX_ATTEMPTS) {
-        await sleep(backoffMs(attempt));
-        continue;
-      }
-      break;
-    }
-
-    // Anti-bot: 503 o página HTML de bloqueo → se intercepta ANTES de parsear JSON
-    if (isBlockedResponse(response, raw)) {
-      blocked = true;
-      lastDetail = `HTTP ${response.status} (página de bloqueo, no JSON)`;
-      if (attempt < PAAPI_MAX_ATTEMPTS) {
-        await sleep(retryAfterMs(response, attempt));
-        continue;
-      }
-      break;
-    }
-
-    let parsed: AmazonSearchItemsResponse | null = null;
-    try {
-      parsed = JSON.parse(raw) as AmazonSearchItemsResponse;
-    } catch {
-      parsed = null;
-    }
-
-    if (attempt < PAAPI_MAX_ATTEMPTS && shouldRetry(response, parsed)) {
-      lastDetail = `HTTP ${response.status}`;
-      await sleep(retryAfterMs(response, attempt));
-      continue;
-    }
-
-    if (!response.ok || !parsed) {
-      const apiError = parsed?.Errors?.[0];
-      const detail = apiError
-        ? `${apiError.Code ?? 'error'}: ${apiError.Message ?? 'sin detalle'}`
-        : `HTTP ${response.status}: ${raw.slice(0, 160)}`;
-      throw new ConnectorError('amazon', `Amazon PA-API: ${detail}`);
-    }
-    if (parsed.Errors?.length) {
-      const first = parsed.Errors[0];
-      throw new ConnectorError('amazon', `Amazon PA-API: ${first.Code ?? 'error'}: ${first.Message ?? 'petición rechazada'}.`);
-    }
-
-    return parsed.SearchResult?.Items ?? [];
-  }
-
-  if (blocked) {
-    throw new AmazonBlockedError(
-      `IP bloqueada o servicio no disponible (HTTP 503 / página HTML) tras ${PAAPI_MAX_ATTEMPTS} intentos: ${lastDetail}.`,
-    );
-  }
-
-  throw new ConnectorError(
-    'amazon',
-    `Amazon PA-API no disponible tras ${PAAPI_MAX_ATTEMPTS} intentos: ${lastDetail}.`,
-  );
-}
+const estadoDeRed = (c: ComprobacionAmazon): NetworkStatus => (c.ok ? 'connected' : c.codigo === 'no_elegible' ? 'limited' : 'error');
 
 export class AmazonConnector implements NetworkConnector {
   readonly networkId = 'amazon';
 
-  async validate(): Promise<{ ok: boolean; message: string }> {
-    const creds = resolveCreds();
-    if (!creds) {
-      const message = 'Faltan credenciales obligatorias (Access Key, Secret Key o Tracking ID).';
-      setNetworkStatus(this.networkId, 'error', message);
-      return { ok: false, message };
-    }
-
-    try {
-      // Búsqueda mínima firmada: confirma credenciales + Associate Tag de verdad
-      await searchItemsRaw({ query: 'usb cable', limit: 1 }, creds);
-      const message = 'PA-API 5.0 verificado: SearchItems firmado con éxito (Associate Tag activo).';
-      setNetworkStatus(this.networkId, 'connected', message);
-      return { ok: true, message };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'No se pudo validar Amazon PA-API.';
-      setNetworkStatus(this.networkId, 'error', message);
-      return { ok: false, message };
-    }
+  async validate(): Promise<{ ok: boolean; message: string; detalle: ComprobacionAmazon }> {
+    const detalle = await comprobarConexion();
+    setNetworkStatus(this.networkId, estadoDeRed(detalle), detalle.mensaje);
+    return { ok: detalle.ok, message: detalle.mensaje, detalle };
   }
 
   /** Búsqueda/sincronización al contrato canónico (pipeline). */
@@ -344,66 +43,44 @@ export class AmazonConnector implements NetworkConnector {
     const pais = normalizarMercado(params.mercado ?? MERCADO_POR_DEFECTO);
     const tienda = mercadoAmazon(pais);
     if (!tienda?.habilitado) {
-      registrarEstado(
-        this.networkId,
-        'mercado_no_soportado',
-        `Amazon sólo está habilitado para Amazon.es. ${tienda ? tienda.marketplace : `El país ${pais}`} requiere cuenta de Afiliados propia y revisión de condiciones antes de activarse.`,
-        { mercado: pais },
-      );
+      registrarEstado(this.networkId, 'mercado_no_soportado', `Amazon sólo está habilitado para Amazon.es. ${tienda ? tienda.marketplace : `El país ${pais}`} requiere cuenta de Afiliados propia y revisión de condiciones antes de activarse.`, { mercado: pais });
       return [];
     }
-
-    const creds = resolveCreds();
-    if (!creds) {
-      registrarEstado(this.networkId, 'sin_configurar', 'Faltan Access Key, Secret Key o Tracking ID de PA-API.', { mercado: pais });
+    const puerta = puertaCatalogo();
+    if (!puerta.abierta) {
+      registrarEstado(this.networkId, 'desactivada', `Amazon no se consulta: ${puerta.motivos.join('; ')}.`, { mercado: pais });
+      return [];
+    }
+    const { credenciales, motivo } = resolverCredencialesAmazon();
+    if (!credenciales) {
+      registrarEstado(this.networkId, 'sin_configurar', motivo, { mercado: pais });
       throw new ConnectorError(this.networkId, 'Amazon no está conectado. Añade sus credenciales primero.');
     }
-
-    let items: AmazonItem[];
+    const pagina = params.page ?? 1;
+    if (pagina > MAX_PAGINA) return [];
     try {
-      items = await searchItemsRaw(params, creds);
+      const { items } = await searchItems({ palabras: params.query || params.category || 'mejores valorados', pagina, cuantos: params.limit, precioMin: params.minPrice, precioMax: params.maxPrice, recursos: RECURSOS_CANONICOS }, { credenciales });
+      const productos = new AmazonProductAdapter(credenciales.etiqueta).adapt(items).map((p) => ({ ...p, mercado: pais, marketplaceOrigen: tienda.marketplace, envioAMercado: null }));
+      registrarEstado(this.networkId, productos.length ? 'ok' : 'sin_resultados', `${productos.length} productos de ${tienda.marketplace}.`, { mercado: pais, total: productos.length });
+      return productos;
     } catch (error) {
-      // IP bloqueada / PA-API caído: lista vacía + estado (nunca filas de respaldo)
-      if (error instanceof AmazonBlockedError) {
-        console.warn('[Amazon Connector] PA-API bloqueado o no disponible (503): sin productos.');
-        registrarEstado(this.networkId, 'bloqueado', error.message, { mercado: pais });
-        return [];
-      }
-      registrarEstado(this.networkId, 'error', error instanceof Error ? error.message : 'Error de PA-API.', { mercado: pais });
-      throw error;
+      if (!(error instanceof AmazonCreatorsError)) throw error;
+      const claves = ['credenciales_incorrectas', 'token_invalido', 'partner_tag', 'marketplace', 'acceso_denegado'].includes(error.codigo);
+      registrarEstado(this.networkId, claves ? 'credenciales_rechazadas' : error.codigo === 'no_elegible' ? 'no_elegible' : 'error', error.message, { mercado: pais });
+      // Lo que hay que corregir a mano se propaga; lo pasajero deja una lista vacía y su estado (nunca filas de respaldo).
+      if (claves || error.codigo === 'peticion_invalida') throw error;
+      return [];
     }
-
-    const adapter = new AmazonProductAdapter(creds.trackingId);
-    const productos = adapter.adapt(items).map((producto) => ({
-      ...producto,
-      mercado: pais,
-      marketplaceOrigen: tienda.marketplace,
-      // PA-API no garantiza el envío de vendedores externos: desconocido
-      envioAMercado: producto.envioAMercado ?? null,
-    }));
-    registrarEstado(this.networkId, productos.length ? 'ok' : 'sin_resultados', `${productos.length} productos de ${tienda.marketplace}.`, { mercado: pais, total: productos.length });
-    return productos;
   }
 
   async search(params: UnifiedSearchParams): Promise<UnifiedProduct[]> {
-    const creds = resolveCreds();
     // Muestras SOLO si la UI las pide explícitamente (muestrasUI); si no, vacío.
     const muestra = (): UnifiedProduct[] => (params.muestrasUI ? sampleProducts(this.networkId, params, 11) : []);
-    if (!creds) {
-      registrarEstado(this.networkId, 'sin_configurar', 'Faltan Access Key, Secret Key o Tracking ID de PA-API.', { mercado: params.mercado });
-      return muestra();
-    }
-
     try {
       const canonical = await this.searchCanonical(params);
-      if (!canonical.length) return muestra();
-      return canonical.map(canonicalToUnified);
+      return canonical.length ? canonical.map(canonicalToUnified) : muestra();
     } catch (error) {
-      if (error instanceof ConnectorError) {
-        // PA-API rechazado (sin suscripción válida, etc.): no romper la UI
-        console.warn('[AmazonConnector] PA-API no disponible:', error.message);
-        return muestra();
-      }
+      if (error instanceof ConnectorError) return muestra(); // el motivo queda en el estado de la red
       throw error;
     }
   }

@@ -11,6 +11,8 @@ export interface CredentialField {
   secret: boolean;
   required: boolean;
   placeholder?: string;
+  /** Lista cerrada de valores (no secretos). El primero es el valor por defecto. */
+  options?: Array<{ value: string; label: string }>;
 }
 
 /** Definición estática de una red de afiliación */
@@ -25,7 +27,8 @@ export interface NetworkDefinition {
 }
 
 /** Estado de conexión de una red */
-export type NetworkStatus = 'connected' | 'pending' | 'error';
+/** `limited`: las credenciales valen, pero la red todavía no da acceso (Amazon: faltan ventas cualificadas). */
+export type NetworkStatus = 'connected' | 'pending' | 'limited' | 'error';
 
 /** Vista pública de una red (sin secretos) */
 export interface NetworkView {
@@ -35,7 +38,7 @@ export interface NetworkView {
   color: string;
   description: string;
   docUrl: string;
-  fields: Array<CredentialField & { hasValue: boolean }>;
+  fields: Array<CredentialField & { hasValue: boolean; value?: string }>;
   status: NetworkStatus;
   statusDetail?: string;
   validatedAt?: string;

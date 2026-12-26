@@ -3,7 +3,7 @@
  * TREIDILOR - CONECTOR BASE
  * ==============================================================================
  * Contrato que cumple cada conector de red. Los conectores reales llaman a las
- * APIs oficiales (PA-API 5.0, Browse API, Awin Publisher API, CJ GraphQL,
+ * APIs oficiales (Creators API, Browse API, Awin Publisher API, CJ GraphQL,
  * Admitad...). Sin credenciales o con la API caída, la ruta de catálogo
  * (`searchCanonical`) devuelve `[]` y deja el motivo en `networks/estado.ts`.
  * Las filas de muestra (`estimated: true`) sólo existen en `search()` y sólo
@@ -17,7 +17,7 @@ import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } f
 export interface NetworkConnector {
   readonly networkId: string;
   /** Valida las credenciales almacenadas contra la API real de la red. */
-  validate(): Promise<{ ok: boolean; message: string }>;
+  validate(): Promise<{ ok: boolean; message: string; /** Resultado por fases, sin secretos (Amazon). */ detalle?: unknown }>;
   /** Busca productos normalizados en la red. */
   search(params: UnifiedSearchParams): Promise<UnifiedProduct[]>;
   /**

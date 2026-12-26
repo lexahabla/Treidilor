@@ -151,6 +151,7 @@ Admitad, Tradedoubler, Kwanko, Etsy) y enlaza a los programas de afiliación.
     `config.ts` umbrales · `metrics.ts` contadores · `job.ts` reproceso en
     segundo plano)
   - `networks/` - Conectores con las redes de afiliación (registry, connectors, credentials, types)
+  - `networks/amazon/` - Cliente ÚNICO de Amazon Creators API (sustituye a PA-API 5.0): `cliente` (token, GetItems, SearchItems), `credenciales` (precedencia panel → entorno, sin mezclar), `tokens` (memoria, por credencial), `errores` (nunca afirma un bloqueo de IP), `comprobacion` (autenticación, elegibilidad y catálogo por separado) y `puertas` (importar desde la API está CERRADO: exige `AMAZON_CREATORS_CATALOGO` y `AMAZON_CREATORS_APROBACION_ESCRITA`). Lo usan el panel y `comercio/amazon.ts`
 - `src/types/radar.ts` - Tipos compartidos cliente/servidor de Mi Radar
 - `src/utils/` - Lógica de navegador (bundled por Astro)
   - `radarStore.ts` - Store Offline-First de Mi Radar (LocalStorage + sync con /api/radar)

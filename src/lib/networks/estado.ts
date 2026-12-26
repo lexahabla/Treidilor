@@ -27,6 +27,8 @@ export type EstadoRed =
   | 'credenciales_rechazadas'
   | 'error'
   | 'bloqueado'
+  | 'no_elegible'
+  | 'desactivada'
   | 'mercado_no_soportado'
   | 'sin_conector';
 

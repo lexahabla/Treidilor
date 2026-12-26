@@ -15,8 +15,8 @@
  *  - AliExpress (aliexpress.affiliate.product.query): `ship_to_country`,
  *    `target_currency`, `target_language`. Docs: https://openservice.aliexpress.com/
  *    (portal de Open Platform; parámetros ya en uso en producción para ES).
- *  - Amazon: PA-API 5.0 usa un host y una región por tienda
- *    (https://webservices.amazon.com/paapi5/documentation/common-request-parameters.html#host-and-region).
+ *  - Amazon (Creators API): un único servidor para todas las tiendas; la tienda va en `marketplace` y en `x-marketplace`
+ *    (https://affiliate-program.amazon.com/creatorsapi/docs/en-us/concepts/common-request-headers-and-parameters).
  *    Treidilor SOLO opera Amazon.es: el resto de tiendas se documenta aquí
  *    pero NO se habilita (cada tienda exige su propia cuenta de Afiliados y
  *    revisar sus condiciones; el scraper ScraperAPI tampoco se amplía).
@@ -118,12 +118,8 @@ export function mercadoAliExpress(pais?: string | null): MercadoAliExpress {
 
 export interface MercadoAmazon {
   pais: string;
-  /** Tienda (campo `Marketplace` de PA-API). */
+  /** Tienda (campo `marketplace` y cabecera `x-marketplace`). */
   marketplace: string;
-  /** Host de PA-API 5.0. */
-  paapiHost: string;
-  /** Región AWS de la firma SigV4. */
-  paapiRegion: string;
   moneda: string;
   /** TLD que usa el scraper de ScraperAPI (`lib/scraperMarket.ts`). */
   tldScraper: string;
@@ -132,19 +128,19 @@ export interface MercadoAmazon {
 }
 
 /**
- * Tiendas de Amazon documentadas (PA-API «Locale reference»). SOLO `ES` está
- * habilitado: la cuenta de Afiliados/PA-API y el Associate Tag son de
+ * Tiendas de Amazon documentadas (Creators API «Locale reference»). SOLO `ES` está
+ * habilitado: la cuenta de Afiliados y el Partner Tag son de
  * Amazon.es, y las condiciones del programa son por tienda. No se amplía el
  * scraping a nuevos mercados: cualquier otro país queda `habilitado: false`
  * y requiere revisión de términos antes de activarlo.
  */
 export const MERCADOS_AMAZON: Record<string, MercadoAmazon> = {
-  ES: { pais: 'ES', marketplace: 'www.amazon.es', paapiHost: 'webservices.amazon.es', paapiRegion: 'eu-west-1', moneda: 'EUR', tldScraper: 'es', habilitado: true },
-  DE: { pais: 'DE', marketplace: 'www.amazon.de', paapiHost: 'webservices.amazon.de', paapiRegion: 'eu-west-1', moneda: 'EUR', tldScraper: 'de', habilitado: false },
-  FR: { pais: 'FR', marketplace: 'www.amazon.fr', paapiHost: 'webservices.amazon.fr', paapiRegion: 'eu-west-1', moneda: 'EUR', tldScraper: 'fr', habilitado: false },
-  IT: { pais: 'IT', marketplace: 'www.amazon.it', paapiHost: 'webservices.amazon.it', paapiRegion: 'eu-west-1', moneda: 'EUR', tldScraper: 'it', habilitado: false },
-  GB: { pais: 'GB', marketplace: 'www.amazon.co.uk', paapiHost: 'webservices.amazon.co.uk', paapiRegion: 'eu-west-1', moneda: 'GBP', tldScraper: 'co.uk', habilitado: false },
-  US: { pais: 'US', marketplace: 'www.amazon.com', paapiHost: 'webservices.amazon.com', paapiRegion: 'us-east-1', moneda: 'USD', tldScraper: 'com', habilitado: false },
+  ES: { pais: 'ES', marketplace: 'www.amazon.es', moneda: 'EUR', tldScraper: 'es', habilitado: true },
+  DE: { pais: 'DE', marketplace: 'www.amazon.de', moneda: 'EUR', tldScraper: 'de', habilitado: false },
+  FR: { pais: 'FR', marketplace: 'www.amazon.fr', moneda: 'EUR', tldScraper: 'fr', habilitado: false },
+  IT: { pais: 'IT', marketplace: 'www.amazon.it', moneda: 'EUR', tldScraper: 'it', habilitado: false },
+  GB: { pais: 'GB', marketplace: 'www.amazon.co.uk', moneda: 'GBP', tldScraper: 'co.uk', habilitado: false },
+  US: { pais: 'US', marketplace: 'www.amazon.com', moneda: 'USD', tldScraper: 'com', habilitado: false },
 };
 
 /** Tienda Amazon del mercado (o `null` si no está documentada). */

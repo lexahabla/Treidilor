@@ -19,7 +19,8 @@
 
 import type { APIRoute } from 'astro';
 import { requireAdminAuth } from '../../../lib/adminAuth';
-import { deleteCredentials, getMergedCredentialValues, saveCredentials } from '../../../lib/networks/credentials';
+import { deleteCredentials, getCredentialValues, getMergedCredentialValues, saveCredentials } from '../../../lib/networks/credentials';
+import { motivoNoGuardar } from '../../../lib/networks/amazon/credenciales';
 import { getConnector, getNetworksOverview } from '../../../lib/networks';
 import { createNetwork, getRemovedNetworks } from '../../../lib/networks/registry';
 import { clearRemovedNetworks, listCustomNetworks, markNetworkRemoved, removeCustomNetwork } from '../../../lib/networks/customNetworks';
@@ -53,6 +54,8 @@ export const POST: APIRoute = async ({ request }) => {
 
   switch (action) {
     case 'save': {
+      const motivo = networkId === 'amazon' ? motivoNoGuardar(body.values ?? {}, getCredentialValues('amazon')) : null;
+      if (motivo) return json({ success: false, message: motivo, ...overview() }, 400);
       const view = saveCredentials(networkId, body.values ?? {});
       if (!view) {
         return json({ success: false, message: 'Red desconocida o faltan campos obligatorios.', ...overview() }, 400);
@@ -74,7 +77,7 @@ export const POST: APIRoute = async ({ request }) => {
         return json({ success: false, message: 'Red no registrada.', ...overview() }, 404);
       }
       const result = await connector.validate();
-      return json({ success: result.ok, message: result.message, ...overview() }, result.ok ? 200 : 400);
+      return json({ success: result.ok, message: result.message, ...(result.detalle ? { detalle: result.detalle } : {}), ...overview() }, result.ok ? 200 : 400);
     }
 
     case 'reveal': {
