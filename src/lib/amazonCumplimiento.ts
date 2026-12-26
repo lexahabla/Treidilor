@@ -40,6 +40,16 @@ export function imagenGuardada(url: unknown): string {
   return ocultas && esImagenDeAmazon(url) ? ilustracionDeCategoria() : String(url ?? '');
 }
 
+/**
+ * NAVEGADOR: ¿el importe que el visitante guardó en Mi Radar no se muestra? Siempre en Amazon; en eBay, cuando la caducidad está activa
+ * (`<html data-ebay-caducidad="activa">`), porque es una copia sin fecha y eBay sólo admite 6 horas de retraso.
+ */
+export function importeGuardadoOculto(guardado: unknown): boolean {
+  const activa = typeof document !== 'undefined' && document.documentElement.dataset.ebayCaducidad === 'activa';
+  return esGuardadoDeAmazon(guardado) || (activa && /^ebay/i.test(String((guardado as Any)?.store ?? '')));
+}
+export const textoGuardadoOculto = (guardado: unknown): string => `Ver precio en ${esGuardadoDeAmazon(guardado) ? 'Amazon' : 'eBay'}`;
+
 /** ¿Es una ficha de Amazon? Red Amazon o enlace de compra a un dominio de Amazon. */
 export function esAmazonRestringido(product: unknown): boolean {
   const p = (product ?? {}) as Any;
@@ -51,9 +61,14 @@ export function precioOculto(product: unknown): boolean {
   return (product as Any)?.precioOculto === true || (esAmazonRestringido(product) && !AMAZON_DATOS_PUBLICABLES);
 }
 
-/** Texto del precio para pintar: el importe formateado o «Ver precio en Amazon». */
+/** Tienda en la que se consulta el dato que aquí no se publica. Amazon, salvo que la vista indique otra (eBay sin renovar: lib/ebay/caducidad.ts). */
+export const tiendaDelPrecio = (product: unknown): string => String((product as Any)?.precioOcultoTienda || 'Amazon');
+export const textoSinPrecio = (product: unknown): string => `Ver precio en ${tiendaDelPrecio(product)}`;
+export const textoSinStock = (product: unknown): string => `Disponibilidad en ${tiendaDelPrecio(product)}`;
+
+/** Texto del precio para pintar: el importe formateado o «Ver precio en Amazon» (o en la tienda que corresponda). */
 export function textoPrecio(product: unknown, formatear: (importe: number) => string): string {
-  return precioOculto(product) ? TEXTO_PRECIO_AMAZON : formatear(Number((product as Any)?.price));
+  return precioOculto(product) ? textoSinPrecio(product) : formatear(Number((product as Any)?.price));
 }
 
 /**

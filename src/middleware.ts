@@ -20,6 +20,7 @@ import { recordVisit as recordAlertVisit, startPriceAlertCenterScheduler } from 
 import { startPriceAlertScheduler } from './lib/priceAlerts';
 import { startOfferRefreshScheduler } from './lib/offerRefresh';
 import { startAbastecimientoScheduler } from './lib/abastecimiento/programador';
+import { startEbayRefreshScheduler } from './lib/ebay/vigilancia';
 import { relevoDelProceso } from './lib/abastecimiento/relevo';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -46,6 +47,8 @@ startPriceAlertCenterScheduler();
 // Relevo del contenedor (antes de programar ciclos): ningún ciclo empieza mientras dura un despliegue.
 relevoDelProceso();
 startAbastecimientoScheduler();
+// Precios de eBay (lib/ebay/vigilancia.ts): APAGADO por defecto. Sin EBAY_REFRESH_ENABLED=true no crea ningún temporizador ni consulta nada.
+startEbayRefreshScheduler();
 // Fuentes adicionales de actualización (AliExpress/eBay por id): sólo si OFFER_REFRESH_EXTRA_SOURCES las activa; sin ella no hace nada.
 void ensureExtraAdapters();
 

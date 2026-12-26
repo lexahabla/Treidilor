@@ -1,4 +1,5 @@
 import { findCatalogProductInterno } from './catalog';
+import { comprobacionEbay } from './ebay/caducidad';
 import { readAliCatalogUnified } from './aliexpressCatalog';
 import { sendGenericMailSmtp } from './mailer';
 import { findRadarUserById } from './radarAuth';
@@ -72,7 +73,9 @@ export function resolveCurrentPrice(product: SavedProduct): CurrentPrice | null 
     if (catalog.currency && String(catalog.currency).toUpperCase() !== 'EUR') return null;
     // Una oferta verificada por el servicio de actualización cuya lectura ya no
     // es vigente NO dispara avisos (se espera a una nueva verificación).
-    const verifiedAt = (catalog.extra as Record<string, any> | undefined)?.refresh?.lastVerifiedAt;
+    const ebay = comprobacionEbay(catalog);
+    if (ebay === null) return null;
+    const verifiedAt = ebay ?? (catalog.extra as Record<string, any> | undefined)?.refresh?.lastVerifiedAt;
     if (verifiedAt && freshnessOf(verifiedAt, DEFAULT_MAX_AGE_HOURS) === 'stale') return null;
     // Un precio recibido o cambiado por JSON (`extra.priceReading`) no está verificado: sólo se anuncia si el servicio
     // de actualización lo verificó DESPUÉS de recibirlo. Vale para fichas nuevas y para existentes (también de API):

@@ -20,6 +20,7 @@ import { readJsonArrayFile } from './jsonStore';
 import { readDeletedIds, DELETED_FILE_PATH } from './deletedProducts';
 import { withResolvedBrand } from './brandResolve';
 import { sinRolesDePrecio, vistaPublica } from './amazonVistaPublica';
+import { conCaducidadEbay } from './ebay/caducidad';
 
 const DATA_FILE_PATH = dataFile('products.json');
 
@@ -121,8 +122,16 @@ function mergeProducts(base: Product, overlay: Product): Product {
  * disponibilidad ni valoraciones (`amazonVistaPublica.ts`); las demás, tal cual.
  */
 export function getCatalogProducts(): Product[] {
-  return [...cargarCatalogo().products];
+  const base = cargarCatalogo().products;
+  const vigentes = conCaducidadEbay(base); // sin EBAY_* activo devuelve la misma lista
+  if (vigentes === base) return [...base];
+  if (vistaEbayMemo?.origen !== vigentes) {
+    const ocultas = new Set(vigentes.filter((p) => (p as { precioOculto?: boolean }).precioOculto).map((p) => p.id));
+    vistaEbayMemo = { origen: vigentes, salida: vigentes.map((p) => sinRolesDePrecio(p, (id) => ocultas.has(id))) };
+  }
+  return [...vistaEbayMemo.salida];
 }
+let vistaEbayMemo: { origen: Product[]; salida: Product[] } | null = null;
 
 /**
  * Las mismas fichas con sus datos guardados completos. SÓLO para procesos internos que no publican (alertas, historial, métricas del
@@ -226,7 +235,7 @@ export function productKey(product: Product): string {
  * nuevas basadas en slug (/producto/auriculares-wireless-pro).
  */
 export function findCatalogProduct(key?: string | null): Product | undefined {
-  return buscarFicha(key, getCatalogProducts(), vistaPublica);
+  return buscarFicha(key, getCatalogProducts(), (p) => conCaducidadEbay([vistaPublica(p)])[0]);
 }
 
 /** Como `findCatalogProduct`, con los datos guardados completos. Mismas restricciones de uso que `getCatalogProductsInterno`. */
@@ -234,7 +243,7 @@ export function findCatalogProductInterno(key?: string | null): Product | undefi
   return buscarFicha(key, getCatalogProductsInterno(), (p) => p);
 }
 
-function buscarFicha(key: string | null | undefined, products: Product[], vista: (p: Product) => Product): Product | undefined {
+function buscarFicha(key: string | null | undefined, products: Product[], vista: (p: Product) => Product | undefined): Product | undefined {
   const raw = (key ?? '').trim();
   if (!raw) return undefined;
   const needle = raw.toLowerCase();

@@ -69,6 +69,7 @@ import { NOMBRES_DE_RAIZ } from '../lib/taxonomia/estructuraComercial';
 import { getCatalogProducts } from '../lib/catalog';
 import { esIlustracion } from '../lib/amazonCumplimiento';
 import { imagenesAmazonOcultas } from '../lib/imagenesAmazon';
+import { caducidadActiva } from '../lib/ebay/config';
 const headerCategories = getCategories();
 const headerProductos = getCatalogProducts() as Array<Record<string, any>>;
 const headerSubcategorias = subcategoriasDeAdministracion(headerCategories, headerProductos);
@@ -121,7 +122,7 @@ const headerCategoryPanelHtml = `
 ---
 
 <!DOCTYPE html>
-<html lang="es" data-imagenes-amazon={imagenesAmazonOcultas() ? 'ocultas' : undefined}>
+<html lang="es" data-imagenes-amazon={imagenesAmazonOcultas() ? 'ocultas' : undefined} data-ebay-caducidad={caducidadActiva() ? 'activa' : undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -4021,7 +4022,7 @@ const headerCategoryPanelHtml = `
           type BuyerProfile,
         } from '../types/buyerProfile';
         import { openSharePanel } from '../utils/shareUi';
-        import { esGuardadoDeAmazon, imagenGuardada, TEXTO_PRECIO_AMAZON } from '../lib/amazonCumplimiento';
+        import { imagenGuardada, importeGuardadoOculto, textoGuardadoOculto } from '../lib/amazonCumplimiento';
 
         // ---------------------------------------------------------- helpers UI
         const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel);
@@ -4313,7 +4314,7 @@ const headerCategoryPanelHtml = `
         }
 
         function formatPrice(p: SavedProduct): string {
-          if (esGuardadoDeAmazon(p)) return TEXTO_PRECIO_AMAZON;
+          if (importeGuardadoOculto(p)) return textoGuardadoOculto(p);
           if (p.price) return p.price;
           if (typeof p.priceValue === 'number' && !isNaN(p.priceValue)) return `${p.priceValue.toFixed(2)} €`;
           return 'Consultar';
@@ -4342,7 +4343,7 @@ const headerCategoryPanelHtml = `
           let totalNumeric = 0;
           let hasValidPrice = false;
           products.forEach((p) => {
-            if (esGuardadoDeAmazon(p)) return; // su importe no se publica ni suma
+            if (importeGuardadoOculto(p)) return; // su importe no se publica ni suma
             if (typeof p.priceValue === 'number' && !isNaN(p.priceValue)) {
               totalNumeric += p.priceValue;
               hasValidPrice = true;

@@ -36,7 +36,7 @@ import { getComparableOffers } from '../../lib/comparableOffers';
 import { buildOffersView } from '../../lib/offersView';
 import { buildSpecsView } from '../../lib/specsView';
 import { withPublicText } from '../../lib/publicClaims';
-import { esIlustracion, precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
+import { esIlustracion, precioOculto, textoPrecio, tiendaDelPrecio } from '../../lib/amazonCumplimiento';
 import OffersComparator from '../../components/OffersComparator.astro';
 import { leerDocumento as leerEditorial, publicados as guiasPublicadas } from '../../lib/editorial/articulos';
 import { urlArticulo } from '../../lib/editorial/seo';
@@ -276,7 +276,7 @@ const productSchema = {
   imageAlt={product.title}
   type="product"
   ogTitle={`${product.title} | Treidilor`}
-  ogDescription={oculto ? 'Análisis y características. El precio y la disponibilidad se consultan en Amazon.' : 'Historial de precios y análisis de la mejor opción calidad-precio.'}
+  ogDescription={oculto ? `Análisis y características. El precio y la disponibilidad se consultan en ${tiendaDelPrecio(product)}.` : 'Historial de precios y análisis de la mejor opción calidad-precio.'}
 >
   <!-- Schema.org Product estructurado -->
   <script type="application/ld+json" set:html={jsonLd(productSchema)} />
@@ -386,7 +386,7 @@ const productSchema = {
               <circle cx="12" cy="12" r="10" />
               <polyline points="12 6 12 12 16 14" />
             </svg>
-            <span>{oculto ? 'Precio y disponibilidad en Amazon' : verifiedDate ? `Precio verificado el ${verifiedDate}` : 'Precio sin verificar con la tienda'}</span>
+            <span>{oculto ? `Precio y disponibilidad en ${tiendaDelPrecio(product)}` : verifiedDate ? `Precio verificado el ${verifiedDate}` : 'Precio sin verificar con la tienda'}</span>
           </div>
           <div class="trust-item">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2">
@@ -448,7 +448,7 @@ const productSchema = {
           <StockAlert product={product as any} />
           <p class="price-disclaimer">
             {oculto ? (
-              'El precio y la disponibilidad son los que muestre Amazon en el momento de la compra.'
+              `El precio y la disponibilidad son los que muestre ${tiendaDelPrecio(product)} en el momento de la compra.`
             ) : verifiedDate ? (
               <span>✓ Precio verificado el {verifiedDate} · Puede variar en el momento de la compra.</span>
             ) : (
