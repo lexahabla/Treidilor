@@ -85,6 +85,14 @@ test('catálogo: lectura pública sin importe e interna intacta; el archivo no c
   assert.equal(sha(), h);
 });
 
+test('catálogo: tampoco quedan datos en las copias internas de la ficha (esquema de precios e investigación)', () => {
+  poner([amazon(1)]);
+  const p = findCatalogProduct('amazon-b0prueba01');
+  assert.ok(p.pricing && p.investigation, 'la ficha normalizada lleva ambas copias');
+  assert.doesNotMatch(JSON.stringify(p), PROHIBIDO);
+  assert.deepEqual(p.investigation.pros, p.pros);
+});
+
 test('alternativas: «más económica» y «mejor valorada» no se sostienen con Amazon por medio; el vínculo se conserva', () => {
   poner([amazon(1, { alternatives: { cheaperOptionIds: ['ali-1'], cheaperOptionId: 'ali-1', premiumOptionId: 'ali-2' } }), otra(1, { alternatives: { cheaperOptionId: 'ali-2', premiumOptionId: 'amazon-b0prueba01' } }), otra(2, { alternatives: { cheaperOptionId: 'ali-1' } })]);
   const de = (id) => getCatalogProducts().find((p) => p.id === id);

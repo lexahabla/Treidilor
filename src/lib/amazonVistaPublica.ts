@@ -121,7 +121,8 @@ function vistaDeAmazon(p: Any): Any {
   for (const k of ['pros', 'cons']) if (k in p) out[k] = sinElementos(p[k]);
   if ('specs' in p) out.specs = sinCaracteristicas(p.specs);
   if (p.extra && typeof p.extra === 'object') { out.extra = { ...p.extra }; for (const k of EXTRA_RETIRADO) delete out.extra[k]; }
-  if (p.pricing) out.pricing = { ...p.pricing, price: 0, originalPrice: undefined, discountPercentage: undefined, priceLastChecked: undefined, stockStatus: undefined, freeShipping: undefined };
+  if (p.pricing) out.pricing = { ...p.pricing, price: 0, currentPrice: 0, originalPrice: undefined, discountPercentage: undefined, priceLastChecked: undefined, stockStatus: undefined, freeShipping: undefined };
+  if (p.investigation) out.investigation = { ...p.investigation, pros: sinElementos(p.investigation.pros), cons: sinElementos(p.investigation.cons), hiddenDrawbacks: sinElementos(p.investigation.hiddenDrawbacks) };
   if (p.conversionHooks) out.conversionHooks = { ...p.conversionHooks, rating: 0, totalReviewsCount: 0, satisfactionScore: undefined };
   return out;
 }
