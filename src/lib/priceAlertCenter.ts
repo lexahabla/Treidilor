@@ -26,7 +26,8 @@ import { getComparableOffers } from './comparableOffers';
 import { captureDateOf, formatDateEs } from './commercialClaims';
 import { activeSignal, freshnessOf, DEFAULT_MAX_AGE_HOURS, type PriceSignal } from './offerObservations';
 import { findRadarUserById } from './radarAuth';
-import { sendGenericMailSmtp } from './mailer';
+import { enviarCorreo } from './mailer';
+import { claveDeAviso, esperaReintentoMs, MAX_INTENTOS_ENVIO, type ResultadoEnvio } from './envioAvisos';
 import { alertasPrecioActivas, BLOQUEO_AMAZON, BLOQUEO_PAUSA, bloqueoDeAlertaDePrecio, esAlertaDeAmazon } from './alertasPrecio';
 
 /* ───────────────────────────── Tipos ───────────────────────────── */
@@ -51,7 +52,8 @@ export interface PriceAlert {
 }
 
 export type NotificationKind = 'target_met' | 'price_drop';
-export type EmailStatus = 'sent' | 'failed' | 'skipped' | 'disabled';
+/** 'sending' = reclamado; si el proceso se cae a mitad se queda así y no se repite (no se sabe si llegó). */
+export type EmailStatus = 'sent' | 'failed' | 'skipped' | 'disabled' | 'sending';
 
 export interface AlertNotification {
   id: string;
@@ -73,7 +75,8 @@ export interface AlertNotification {
   createdAt: string;
   readAt?: string;
   dedupeKey: string;
-  email: { status: EmailStatus; at?: string; reason?: string };
+  /** `proximo`: sólo si consta que no salió (fallo temporal) y quedan intentos. */
+  email: { status: EmailStatus; at?: string; reason?: string; intentos?: number; proximo?: string };
 }
 
 export interface AlertPrefs {
@@ -440,7 +443,18 @@ export function buildEmail(n: AlertNotification, slug: string): { subject: strin
   };
 }
 
-type Mailer = (p: { to: string; subject: string; html: string; text?: string }) => Promise<boolean>;
+type Mailer = (p: { to: string; subject: string; html: string; text?: string; clave?: string }) => Promise<boolean | ResultadoEnvio>;
+/** Un aviso de precio pierde sentido con el tiempo: pasado este plazo desde que se detectó, ya no se reintenta. */
+const REINTENTO_MAX_MS = 48 * 3_600_000;
+
+/** ¿Sigue siendo cierto lo que diría el correo? Devuelve la notificación con el precio actual, o null si ya no procede. */
+function aunVigente(s: State, n: AlertNotification, now: Date): AlertNotification | null {
+  if (n.kind === 'price_drop') return dropVisitsEnabled() && !esDeAmazon(n.productId) && currentPriceOf(n.productId, now)?.price === n.newPrice ? n : null;
+  const alerta = s.alerts.find((a) => a.id === n.alertId);
+  if (!alerta?.active || alerta.status !== 'met' || alerta.targetPrice !== n.targetPrice || esDeAmazon(n.productId)) return null;
+  const cur = currentPriceOf(n.productId, now), valor = cur && alertValue(alerta, cur);
+  return cur && valor !== null && valor <= alerta.targetPrice + 0.0001 ? { ...n, newPrice: round2(valor), priceAsOf: cur.asOf ?? undefined } : null;
+}
 
 /* ───────────────────────────── Vigilante ───────────────────────────── */
 
@@ -458,7 +472,7 @@ export async function evaluateAlerts(opts: EvaluateOptions = {}): Promise<RunRec
   if (!alertasPrecioActivas()) return run; // interruptor global: no se comprueba ni se escribe nada
   if (running) { run.errors.push('ya_en_ejecucion'); return run; }
   running = true;
-  const mailer = opts.mailer ?? sendGenericMailSmtp;
+  const mailer = opts.mailer ?? enviarCorreo;
   const sendEmails = opts.sendEmails !== false;
   const now = opts.now ?? new Date();
   try {
@@ -534,21 +548,29 @@ export async function evaluateAlerts(opts: EvaluateOptions = {}): Promise<RunRec
     const dayAgo = now.getTime() - 24 * 3_600_000;
     for (const n of state.notifications) if (n.email.status === 'sent' && Date.parse(n.email.at ?? '') > dayAgo) sentToday.set(n.userId, (sentToday.get(n.userId) ?? 0) + 1);
     let sentThisRun = 0;
+    // Correos anteriores que consta que no salieron y ya toca repetir, con el dato vuelto a comprobar.
+    for (const n of state.notifications) {
+      if (n.email.status !== 'failed' || !n.email.proximo || Date.parse(n.email.proximo) > now.getTime()) continue;
+      const vigente = now.getTime() - Date.parse(n.createdAt) < REINTENTO_MAX_MS ? aunVigente(state, n, now) : null;
+      if (vigente) pendingEmails.push(vigente); else results.set(n.id, { status: 'skipped', reason: 'ya_no_vigente' });
+    }
     for (const n of pendingEmails) {
-      if (!sendEmails) { results.set(n.id, { status: 'skipped', reason: 'envio_desactivado' }); continue; }
-      if (sentThisRun >= MAX_EMAILS_PER_RUN) { results.set(n.id, { status: 'skipped', reason: 'tope_por_ejecucion' }); continue; }
-      if ((sentToday.get(n.userId) ?? 0) >= MAX_EMAILS_PER_USER_PER_DAY) { results.set(n.id, { status: 'skipped', reason: 'tope_diario_usuario' }); continue; }
+      const tope = !sendEmails ? 'envio_desactivado' : sentThisRun >= MAX_EMAILS_PER_RUN ? 'tope_por_ejecucion' : (sentToday.get(n.userId) ?? 0) >= MAX_EMAILS_PER_USER_PER_DAY ? 'tope_diario_usuario' : null;
+      if (tope) { if (!n.email.proximo) results.set(n.id, { status: 'skipped', reason: tope }); continue; } // una repetición pendiente espera a la próxima pasada
       const user = findRadarUserById(n.userId);
       if (!user || !user.verified || !user.email) { results.set(n.id, { status: 'skipped', reason: 'sin_email_verificado' }); continue; }
       // Preferencia leída JUSTO antes de enviar: una desactivación reciente se respeta de inmediato.
       const prefs = getPrefs(n.userId);
       if (!(n.kind === 'target_met' ? prefs.targets.email : prefs.drops.email)) { results.set(n.id, { status: 'disabled' }); continue; }
+      const intentos = (n.email.intentos ?? 0) + 1;
       try {
         const product = findCatalogProductInterno(n.productId) as any;
         const mail = buildEmail(n, product ? productKey(product) : n.productId);
-        const ok = await mailer({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text });
-        if (ok) { sentThisRun++; run.emailsSent++; sentToday.set(n.userId, (sentToday.get(n.userId) ?? 0) + 1); results.set(n.id, { status: 'sent', at: nowIso() }); }
-        else { run.emailsFailed++; results.set(n.id, { status: 'failed', at: nowIso(), reason: 'smtp_no_disponible_o_rechazado' }); }
+        mutate((s) => { const x = s.notifications.find((y) => y.id === n.id); if (x) x.email = { status: 'sending', at: nowIso(), intentos }; });
+        const r = await mailer({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text, clave: claveDeAviso('centro', n.id) });
+        const envio: ResultadoEnvio = typeof r === 'boolean' ? { ok: r, tipo: 'temporal' } : r;
+        if (envio.ok) { sentThisRun++; run.emailsSent++; sentToday.set(n.userId, (sentToday.get(n.userId) ?? 0) + 1); results.set(n.id, { status: 'sent', at: nowIso() }); }
+        else { run.emailsFailed++; results.set(n.id, { status: 'failed', at: nowIso(), reason: envio.tipo === 'permanente' ? 'correo_rechazado' : envio.tipo === 'incierto' ? 'resultado_desconocido' : 'smtp_no_disponible_o_rechazado', intentos, ...(envio.tipo === 'temporal' && intentos < MAX_INTENTOS_ENVIO ? { proximo: new Date(now.getTime() + esperaReintentoMs(intentos)).toISOString() } : {}) }); }
       } catch (e) { run.emailsFailed++; results.set(n.id, { status: 'failed', at: nowIso(), reason: (e as Error).message.slice(0, 120) }); }
     }
     mutate((s) => {

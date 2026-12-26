@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import type { ResultadoEnvio } from './envioAvisos';
 
 export interface EmailPayload {
   to: string;
@@ -73,12 +74,33 @@ export interface GenericMailPayload {
   subject: string;
   html: string;
   text?: string;
+  /** Clave estable del aviso: fija el Message-ID para que una repetición se pueda reconocer. */
+  clave?: string;
+}
+
+/**
+ * Clasifica un fallo de SMTP (ver lib/envioAvisos.ts). «Temporal» exige que conste que el mensaje no se entregó: no se llegó a conectar, el
+ * servidor respondió 4xx o rechazó la clave. Un corte sin respuesta puede haber ocurrido después de entregarlo: es «incierto».
+ */
+export function clasificarFalloSmtp(error: unknown): ResultadoEnvio {
+  const e = (error ?? {}) as { code?: string; responseCode?: number; syscall?: string; message?: string };
+  const n = Number(e.responseCode) || 0, detalle = `smtp ${n || e.code || 'error'}`;
+  if (e.code === 'EAUTH' || e.code === 'EDNS' || e.code === 'ETLS' || n === 530 || n === 535) return { ok: false, tipo: 'temporal', detalle };
+  if (n >= 400 && n < 500) return { ok: false, tipo: 'temporal', detalle };
+  if (n >= 500 || e.code === 'EENVELOPE' || e.code === 'EMESSAGE') return { ok: false, tipo: 'permanente', detalle };
+  const sinConectar = e.syscall === 'connect' || e.syscall === 'getaddrinfo' || /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|Connection timeout|Greeting never received|certificate|self.signed|CERT_|ERR_TLS|ERR_SSL/i.test(`${e.code ?? ''} ${e.message ?? ''}`);
+  return { ok: false, tipo: sinConectar ? 'temporal' : 'incierto', detalle };
 }
 
 /** Envío genérico (asunto + HTML a medida). Devuelve false si no hay SMTP. */
 export async function sendGenericMailSmtp(payload: GenericMailPayload): Promise<boolean> {
+  return (await enviarCorreo(payload)).ok;
+}
+
+/** Igual, indicando si el fallo se puede reintentar. */
+export async function enviarCorreo(payload: GenericMailPayload): Promise<ResultadoEnvio> {
   const config = getSmtpConfig();
-  if (!config) return false;
+  if (!config) return { ok: false, tipo: 'temporal', detalle: 'smtp sin configurar' };
 
   const transporter = nodemailer.createTransport({
     host: config.host,
@@ -97,10 +119,12 @@ export async function sendGenericMailSmtp(payload: GenericMailPayload): Promise<
       subject: payload.subject,
       html: payload.html,
       text: payload.text,
+      ...(payload.clave ? { messageId: `<${payload.clave}@treidilor.com>` } : {}),
     });
-    return true;
+    return { ok: true };
   } catch (error) {
-    console.error('[SMTP] Error enviando email genérico:', error);
-    return false;
+    const r = clasificarFalloSmtp(error);
+    console.error(`[SMTP] Error enviando email genérico: ${r.detalle} (${r.tipo}).`);
+    return r;
   }
 }
