@@ -27,6 +27,7 @@ import { calcularCandidatos, ejecutarLote, type Contexto } from '../abastecimien
 import { processChunk } from '../jsonImport/service';
 import type { DetalleAliExpress } from '../networks/connectors/aliexpress';
 import { asinsDeInvestigacion, buscarAmazon, registroDeAsin } from './amazon';
+import { puertaCatalogo } from '../networks/amazon/puertas';
 import { descubrirFuentes, leerFuentes, listaDeFuentes, observar } from './fuentes';
 import { actualizarPortada, leerEstadoPortada } from './portada';
 import { leerVigilados, marcarPrecioComprobado, reverificar, vigilar, type GrupoConsultado } from './reverificacion';
@@ -534,7 +535,8 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
       else if (presupuesto(politica, ahora)) {
         const r = await (ctx.amazon ?? buscarAmazon)('más vendidos hogar', { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora });
         if (r.estado !== 'sin_credenciales') anotar(politica, ahora, 'amazon');
-        deAmazon = r.productos; ej.amazon = r.mensaje;
+        // Con la puerta cerrada se conserva el acceso, pero no se guarda contenido de Amazon (Licencia §2(e) y §2(h): 24 h y aprobación escrita).
+        deAmazon = puertaCatalogo().abierta ? r.productos : []; ej.amazon = r.mensaje;
         observar('amazon', r.estado === 'ok' ? 'OPERATIVA' : r.estado === 'no_elegible' ? 'LIMITADA' : r.estado === 'sin_credenciales' ? 'PENDIENTE_DE_CONFIGURACION' : 'SIN_SERVICIO', r.mensaje, ahora);
       }
     } catch (error) { fallo(`amazon:${(error as Error).message}`); }
