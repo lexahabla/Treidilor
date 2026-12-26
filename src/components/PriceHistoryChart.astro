@@ -5,6 +5,7 @@
  * mínimo/máximo con su fecha, precio del producto SIN envío (el envío se indica aparte) y la caja «Alerta de precio» (precio objetivo).
  */
 import { formatDateEs } from '../lib/commercialClaims';
+import { alertasPrecioActivas, BLOQUEO_PAUSA } from '../lib/alertasPrecio';
 import { buildHistoryView } from '../lib/priceHistoryView';
 import { buildAdvice, gradientOf, ZONE_COLORS, ZONE_LABELS, zoneOf } from '../lib/priceAlertAdvice';
 
@@ -116,7 +117,8 @@ const hasAny = view.total >= 1;
   </p>
 
   <!-- Alerta de precio (precio objetivo) -->
-  <div class="phc-alert" data-alert-box data-product-id={product.id} data-current={currentPrice} data-min={sliderMin} data-max={sliderMax} data-z-real={advice.realistFrom} data-z-poss={advice.possibleFrom} data-recommended={advice.recommended}>
+  {!alertasPrecioActivas() && <p class="phc-footnote">{BLOQUEO_PAUSA.message} <a href="/alertas-precio">Ver mis alertas de precio</a></p>}
+  {alertasPrecioActivas() && <div class="phc-alert" data-alert-box data-product-id={product.id} data-current={currentPrice} data-min={sliderMin} data-max={sliderMax} data-z-real={advice.realistFrom} data-z-poss={advice.possibleFrom} data-recommended={advice.recommended}>
     <h3 class="phc-alert-title">Activar alerta de precio</h3>
     <p class="phc-alert-help">Te avisamos en «Alertas de precio» (y por correo, si lo permites) cuando el precio registrado alcance tu objetivo.</p>
     <div class="phc-alert-row">
@@ -153,7 +155,7 @@ const hasAny = view.total >= 1;
     <p class="phc-alert-msg" data-alert-msg role="status" aria-live="polite"></p>
     <a class="phc-alert-link" href="/alertas-precio">Ver mis alertas de precio</a>
     {!hasAny && <p class="phc-alert-note">Todavía no hay historial de esta ficha; la alerta se comprobará con los precios que se registren.</p>}
-  </div>
+  </div>}
 </section>
 
 <style>

@@ -42,7 +42,8 @@ export const prerender = false;
           </div>
           <button type="button" class="ap-link" data-ap-readall>Marcar todo como leído</button>
         </div>
-        <p class="ap-hint">Para crear una alerta, abre la ficha de un producto y usa «Activar alerta de precio» en el historial de precios.</p>
+        <p class="ap-hint" data-ap-paused hidden>Las alertas de precio están pausadas en Treidilor: no se comprueban ni se envían avisos. Las que ya tenías se conservan y puedes eliminarlas.</p>
+        <p class="ap-hint" data-ap-howto>Para crear una alerta, abre la ficha de un producto y usa «Activar alerta de precio» en el historial de precios. No están disponibles para productos de Amazon.</p>
         <ul class="ap-list" data-ap-alerts></ul>
         <p class="ap-empty" data-ap-alerts-empty hidden></p>
       </section>
@@ -131,7 +132,7 @@ export const prerender = false;
     if (!root) return;
     var loginBox = root.querySelector('[data-ap-login]');
     var app = root.querySelector('[data-ap-app]');
-    var state = { alerts: [], notifications: [], prefs: null, filter: 'active', dropAvailable: false };
+    var state = { alerts: [], notifications: [], prefs: null, filter: 'active', dropAvailable: false, paused: false };
 
     function eur(n) { return Number(n).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }); }
     function dateEs(iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
@@ -169,15 +170,16 @@ export const prerender = false;
           prices.appendChild(c);
         } else { prices.appendChild(el('span', null, a.unavailableReason || 'Producto sin precio disponible ahora')); }
         body.appendChild(prices);
-        var badge = el('span', 'ap-badge' + (a.status === 'met' ? ' ap-badge--met' : a.active ? '' : ' ap-badge--off'), a.status === 'met' ? 'Cumplida el ' + dateEs(a.metAt) + ' a ' + eur(a.metPrice) : a.active ? 'Vigilando' : 'Pausada');
+        var badge = el('span', 'ap-badge' + (a.status === 'met' ? ' ap-badge--met' : a.active && !a.restricted && !state.paused ? '' : ' ap-badge--off'), a.status === 'met' ? 'Cumplida el ' + dateEs(a.metAt) + (a.metPrice != null ? ' a ' + eur(a.metPrice) : '') : a.restricted ? 'No disponible' : a.active && !state.paused ? 'Vigilando' : 'Pausada');
         body.appendChild(badge);
         var actions = el('div', 'ap-actions');
+        var editable = !a.restricted && !state.paused; // si no se puede ejecutar, sólo queda eliminarla
         var edit = el('span', 'ap-edit');
         var inp = document.createElement('input'); inp.type = 'number'; inp.step = '0.01'; inp.min = '0.01'; inp.value = a.targetPrice.toFixed(2); inp.setAttribute('aria-label', 'Nuevo precio objetivo para ' + a.productTitle);
         var save = el('button', 'ap-btn', 'Cambiar objetivo'); save.type = 'button';
         save.addEventListener('click', function () { var v = Number(String(inp.value).replace(',', '.')); api('PATCH', '/api/alertas-precio/' + a.id, { targetPrice: v }).then(function (r) { if (r.ok) load(); else alert((r.body && r.body.message) || 'No se pudo modificar.'); }); });
-        edit.appendChild(inp); edit.appendChild(save); actions.appendChild(edit);
-        if (a.status !== 'met') {
+        edit.appendChild(inp); edit.appendChild(save); if (editable) actions.appendChild(edit);
+        if (a.status !== 'met' && editable) {
           var tg = el('button', 'ap-btn', a.active ? 'Pausar' : 'Reactivar'); tg.type = 'button';
           tg.addEventListener('click', function () { api('PATCH', '/api/alertas-precio/' + a.id, { active: !a.active }).then(load); });
           actions.appendChild(tg);
@@ -210,7 +212,7 @@ export const prerender = false;
         body.appendChild(kind);
         var prices = el('p', 'ap-prices');
         if (n.oldPrice != null) { var s = document.createElement('s'); s.textContent = eur(n.oldPrice); prices.appendChild(s); }
-        prices.appendChild(el('strong', null, eur(n.newPrice)));
+        if (n.newPrice != null) prices.appendChild(el('strong', null, eur(n.newPrice)));
         if (n.pct != null) prices.appendChild(el('span', 'ap-pill', '-' + n.pct + ' %'));
         if (n.targetPrice != null) prices.appendChild(el('span', null, 'Tu objetivo: ' + eur(n.targetPrice) + (n.includeShipping ? ' (con envío)' : '')));
         body.appendChild(prices);
@@ -245,7 +247,8 @@ export const prerender = false;
       return api('GET', '/api/alertas-precio').then(function (r) {
         if (r.status === 401) { loginBox.hidden = false; app.hidden = true; return; }
         loginBox.hidden = true; app.hidden = false;
-        state.alerts = r.body.alerts || []; state.notifications = r.body.notifications || []; state.prefs = r.body.prefs; state.dropAvailable = !!r.body.dropAlertsAvailable;
+        state.alerts = r.body.alerts || []; state.notifications = r.body.notifications || []; state.prefs = r.body.prefs; state.dropAvailable = !!r.body.dropAlertsAvailable; state.paused = !!r.body.paused;
+        root.querySelector('[data-ap-paused]').hidden = !state.paused; root.querySelector('[data-ap-howto]').hidden = state.paused;
         renderAlerts(); renderNotes(); renderPrefs();
       });
     }

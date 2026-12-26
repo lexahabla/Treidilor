@@ -1,4 +1,6 @@
 import { findCatalogProductInterno } from './catalog';
+import { esAmazonRestringido, esGuardadoDeAmazon } from './amazonCumplimiento';
+import { recortarClausulas } from './amazonVistaPublica';
 import { sendGenericMailSmtp } from './mailer';
 import { findRadarUserById } from './radarAuth';
 import { claimDueReminders, deferReminder, finishReminder } from './radarStore';
@@ -54,12 +56,14 @@ export function buildReminderHtml(
   reminder: Reminder,
   name: string,
   imageUrl?: string,
+  esAmazon = false,
 ): string {
   const origin = siteOrigin();
   const productUrl = `${origin}/p/${encodeURIComponent(reminder.productId)}`;
   const radarUrl = `${origin}/mi-radar`;
   const note = reminder.reasonNote?.trim();
 
+  // De Amazon: sin imagen, sin hablar del precio y sin invitar a comprar; sólo el recordatorio que la persona pidió y su ficha en Treidilor.
   const media = imageUrl
     ? `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(reminder.title)}" style="width:100%;height:100%;object-fit:contain;border-radius:8px" />`
     : `<span style="font-size:.72rem;color:#6b7280;line-height:76px">Sin imagen</span>`;
@@ -74,9 +78,9 @@ export function buildReminderHtml(
       </p>
 
       <div style="display:flex;gap:1rem;align-items:center;background:rgba(17,24,39,.7);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:1rem;margin:0 0 1.25rem">
-        <div style="flex:0 0 84px;width:84px;height:84px;background:#f8fafc;border-radius:10px;padding:4px;text-align:center">
+        ${esAmazon ? '' : `<div style="flex:0 0 84px;width:84px;height:84px;background:#f8fafc;border-radius:10px;padding:4px;text-align:center">
           ${media}
-        </div>
+        </div>`}
         <div style="min-width:0">
           <p style="margin:0 0 .35rem;font-size:.95rem;font-weight:700;color:#f3f4f6;line-height:1.35">${escapeHtml(reminder.title)}</p>
           <p style="margin:0 0 .25rem;font-size:.78rem;color:#9ca3af">Motivo: <strong style="color:#fbbf24">${escapeHtml(reminder.reason)}</strong></p>
@@ -85,8 +89,9 @@ export function buildReminderHtml(
       </div>
 
       <p style="color:#9ca3af;font-size:.88rem;line-height:1.6;margin:0 0 1.25rem">
-        Revisa la ficha con el análisis, el historial de precio y las alternativas antes de decidir.
-        Y si ya lo tienes claro, puedes retomar la compra desde tu radar.
+        ${esAmazon
+          ? 'Puedes revisar la ficha y el análisis en Treidilor antes de decidir.'
+          : 'Revisa la ficha con el análisis, el historial de precio y las alternativas antes de decidir.\n        Y si ya lo tienes claro, puedes retomar la compra desde tu radar.'}
       </p>
 
       <p style="margin:0 0 .75rem">
@@ -129,18 +134,21 @@ async function notifyFallbackWebhook(email: string, reminder: Reminder, name: st
 }
 
 async function sendOne(entry: { userId: string; reminder: Reminder }): Promise<void> {
-  const { userId, reminder } = entry;
+  const { userId } = entry;
   const user = findRadarUserById(userId);
 
   if (!user?.email) {
-    finishReminder(userId, reminder.id, { status: 'cancelled', lastError: 'Usuario sin email.' });
+    finishReminder(userId, entry.reminder.id, { status: 'cancelled', lastError: 'Usuario sin email.' });
     return;
   }
 
   const name = user.name || user.email.split('@')[0] || '';
-  const product = findCatalogProductInterno(reminder.productId);
-  const imageUrl = product?.image ? String(product.image) : undefined;
-  const html = buildReminderHtml(reminder, name, imageUrl);
+  const product = findCatalogProductInterno(entry.reminder.productId);
+  const esAmazon = esAmazonRestringido(product) || esGuardadoDeAmazon({ id: entry.reminder.productId });
+  // El título de una ficha de Amazon puede llevar un precio o una oferta: se usa sin esas cláusulas.
+  const reminder = esAmazon ? { ...entry.reminder, title: recortarClausulas(entry.reminder.title) || 'Producto de tu radar' } : entry.reminder;
+  const imageUrl = product?.image && !esAmazon ? String(product.image) : undefined;
+  const html = buildReminderHtml(reminder, name, imageUrl, esAmazon);
   const subject = `⏰ Aviso de compra: ${reminder.title}`;
   const text = `${reminder.title} — ${reminder.reason}. ${reminder.reasonNote ?? ''}`.trim();
 

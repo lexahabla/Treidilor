@@ -12,8 +12,8 @@ const center = await import('../../src/lib/priceAlertCenter.ts');
 const auth = await import('../../src/lib/radarAuth.ts');
 
 const PRODUCT = (over = {}) => ({
-  id: 'prod-a', slug: 'prod-a', title: 'Auriculares Alfa Bluetooth', price: 50, category: 'Sonido', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true,
-  image: 'https://img.invalid/a.jpg', affiliateUrl: 'https://www.amazon.es/dp/B0ALFA0001', sourceId: 'B0ALFA0001', asin: 'B0ALFA0001', condition: 'Nuevo', extra: {}, ...over,
+  id: 'prod-a', slug: 'prod-a', title: 'Auriculares Alfa Bluetooth', price: 50, category: 'Sonido', network: 'ebay', merchant: 'eBay', currency: 'EUR', inStock: true,
+  image: 'https://img.invalid/a.jpg', affiliateUrl: 'https://www.ebay.es/itm/110000000001', sourceId: '110000000001', condition: 'Nuevo', extra: {}, ...over,
 });
 const setCatalog = (list) => writeCatalog(dir, list);
 const mkUser = (email) => auth.registerRadarUser({ email, password: 'Clave-segura-123', name: email.split('@')[0], verified: true });
@@ -137,7 +137,7 @@ test('aislamiento: nadie lee, edita ni borra alertas o avisos de otro usuario', 
 
 test('topes anti-saturación: máximo de correos por usuario y día', async () => {
   reset();
-  const list = [1, 2, 3, 4, 5].map((i) => PRODUCT({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10, sourceId: `B0TOPE000${i}`, asin: `B0TOPE000${i}`, affiliateUrl: `https://www.amazon.es/dp/B0TOPE000${i}` }));
+  const list = [1, 2, 3, 4, 5].map((i) => PRODUCT({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10, sourceId: `12000000000${i}`, affiliateUrl: `https://www.ebay.es/itm/12000000000${i}` }));
   setCatalog(list);
   for (const p of list) center.createAlert(alice.id, { productId: p.id, targetPrice: 20 });
   const run = await center.evaluateAlerts({ mailer });
@@ -173,7 +173,7 @@ test('avisos B activados (sólo en la prueba): exige bajada VERIFICADA posterior
     assert.equal(center.recordVisit(alice.id, 'prod-a', 'Auriculares Alfa'), true);
     // Bajada observada y verificada DESPUÉS de la visita (señal comparable vigente).
     const detectedAt = new Date(visitedAt + 60_000).toISOString();
-    const signal = { offerKey: 'amazon:b0alfa0001', contextKey: 'EUR|ES', previousPrice: 100, price: 80, currency: 'EUR', detectedAt, expiresAt: new Date(visitedAt + 7 * 86_400_000).toISOString(), shippingCriterion: 'standard' };
+    const signal = { offerKey: 'ebay:110000000001', contextKey: 'EUR|ES', previousPrice: 100, price: 80, currency: 'EUR', detectedAt, expiresAt: new Date(visitedAt + 7 * 86_400_000).toISOString(), shippingCriterion: 'standard' };
     setCatalog([PRODUCT({ price: 80, extra: { priceSignal: signal, refresh: { lastVerifiedAt: new Date(visitedAt + 61_000).toISOString() } } })]);
     const now = new Date(visitedAt + 120_000);
     let run = await center.evaluateAlerts({ mailer, now });

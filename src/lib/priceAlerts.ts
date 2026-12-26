@@ -5,6 +5,7 @@ import { findRadarUserById } from './radarAuth';
 import { collectPriceWatchItems, markPriceCheck } from './radarStore';
 import type { SavedProduct } from '../types/radar';
 import { DEFAULT_MAX_AGE_HOURS, freshnessOf } from './offerObservations';
+import { alertasPrecioActivas, esAlertaDeAmazon } from './alertasPrecio';
 
 /**
  * ==============================================================================
@@ -20,6 +21,7 @@ import { DEFAULT_MAX_AGE_HOURS, freshnessOf } from './offerObservations';
  *  1. Catálogo interno (products.json, actualizado desde el panel admin).
  *  2. Caché del catálogo AliExpress (aliexpress-catalog.json) por id o título.
  * Sin fuente fiable no se toca la alerta (se reintenta en el próximo tick).
+ * Productos de Amazon: no se vigilan (ni precio ni stock); su alerta guardada se conserva sin cambios (`alertasPrecio.ts`).
  * ==============================================================================
  */
 
@@ -64,6 +66,7 @@ interface CurrentPrice {
 /** Precio actual: catálogo interno → caché de AliExpress → null. */
 export function resolveCurrentPrice(product: SavedProduct): CurrentPrice | null {
   const catalog = findCatalogProductInterno(product.id);
+  if (esAlertaDeAmazon(catalog, product)) return null;
   if (catalog && typeof catalog.price === 'number' && Number.isFinite(catalog.price)) {
     // Las alertas son en EUR: no se compara contra otra moneda.
     if (catalog.currency && String(catalog.currency).toUpperCase() !== 'EUR') return null;
@@ -216,7 +219,9 @@ export async function runPriceAlertCheck(): Promise<number> {
         if (!current) continue; // sin fuente fiable: se mira en el próximo tick
 
         const target = typeof product.targetPrice === 'number' ? product.targetPrice : undefined;
+        const preciosActivos = alertasPrecioActivas();
         const priceDrop =
+          preciosActivos &&
           product.notifyPriceDrop !== false &&
           typeof target === 'number' &&
           current.price <= target;
@@ -227,7 +232,7 @@ export async function runPriceAlertCheck(): Promise<number> {
 
         // Siempre se registra lo observado (alimenta el badge y el aviso de stock).
         markPriceCheck(userId, product.id, {
-          lastPrice: current.price,
+          lastPrice: preciosActivos ? current.price : undefined,
           lastInStock: current.inStock,
           triggered: priceDrop, // un solo email de bajada por producto
         });

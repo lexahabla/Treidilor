@@ -16,6 +16,7 @@
 import Layout from '../layouts/Layout.astro';
 import { getRadarSessionUser } from '../lib/radarAuth';
 import { REMINDER_REASONS } from '../types/radar';
+import { alertasPrecioActivas } from '../lib/alertasPrecio';
 
 export const prerender = false;
 
@@ -183,7 +184,7 @@ if (!sessionUser) {
   </div>
 
   <!-- Modal de precio objetivo (alerta de bajada de precio + vuelta a stock) -->
-  <div class="radar-modal" data-alert-modal hidden>
+  <div class="radar-modal" data-alert-modal data-alertas-activas={String(alertasPrecioActivas())} hidden>
     <div class="radar-modal-backdrop" data-alert-close></div>
     <div class="radar-modal-panel" role="dialog" aria-modal="true" aria-labelledby="alertModalTitle">
       <h3 id="alertModalTitle">🎯 Precio objetivo</h3>
@@ -1457,6 +1458,10 @@ if (!sessionUser) {
   import { buyerProfileColor, hslString } from '../types/buyerProfile';
   import type { ProjectFolder, SavedProduct } from '../types/radar';
 
+  const ALERTAS_ACTIVAS = document.querySelector<HTMLElement>('[data-alert-modal]')?.dataset.alertasActivas !== 'false';
+  /** ¿Se puede poner un precio objetivo a este producto? Nunca en Amazon; en el resto, salvo que las alertas estén pausadas. */
+  const admiteAlerta = (product: SavedProduct): boolean => ALERTAS_ACTIVAS && !esGuardadoDeAmazon(product);
+
   const $ = <T extends HTMLElement = HTMLElement>(selector: string): T | null =>
     document.querySelector<T>(selector);
 
@@ -1523,6 +1528,15 @@ if (!sessionUser) {
     const alert = product.priceAlert;
     const hasTarget = typeof product.targetPrice === 'number' && product.targetPrice > 0;
     const triggered = alert?.status === 'triggered';
+    // Una alerta guardada que no se ejecuta sólo se puede quitar.
+    if (!admiteAlerta(product)) {
+      if (!hasTarget && !(esGuardadoDeAmazon(product) && product.notifyStock === true)) return '';
+      return `
+      <button type="button" class="radar-card-action" data-alert-clear="${escapeHtml(product.id)}"
+        title="Esta alerta ya no se comprueba. Pulsa para quitarla." aria-label="Quitar la alerta de ${escapeHtml(product.title)}, que ya no se comprueba">
+        <span>Quitar alerta</span>
+      </button>`;
+    }
     const label = triggered
       ? `¡Bajó! ${euro.format(product.targetPrice ?? 0)}`
       : hasTarget
@@ -1638,7 +1652,9 @@ if (!sessionUser) {
               <a href="/producto/${encodeURIComponent(product.id)}" draggable="false" title="Ver ficha de ${escapeHtml(product.title)}">${escapeHtml(product.title)}</a>
             </h3>
             ${
-              product.priceAlert?.status === 'triggered'
+              !admiteAlerta(product)
+                ? ''
+                : product.priceAlert?.status === 'triggered'
                 ? `<span class="radar-card-alert-pill is-triggered" title="El precio bajó hasta tu objetivo">📉 ¡Bajó!</span>`
                 : typeof product.targetPrice === 'number' && product.targetPrice > 0
                   ? `<span class="radar-card-alert-pill" title="Alerta de precio activa">🎯 ${escapeHtml(euro.format(product.targetPrice))}</span>`
@@ -2009,7 +2025,7 @@ if (!sessionUser) {
     const stockInput = els.alertForm.querySelector<HTMLInputElement>('input[name="stock"]');
     if (els.alertProduct) {
       const current = typeof product.priceValue === 'number' ? euro.format(product.priceValue) : product.price;
-      els.alertProduct.textContent = esGuardadoDeAmazon(product) ? `${product.title} · ${TEXTO_PRECIO_AMAZON}` : `${product.title} · ahora ${current}`;
+      els.alertProduct.textContent = `${product.title} · ahora ${current}`;
     }
     if (els.alertError) els.alertError.hidden = true;
     if (targetInput) targetInput.value = product.targetPrice ? String(product.targetPrice) : '';
@@ -2044,10 +2060,9 @@ if (!sessionUser) {
     }
   });
 
-  els.alertRemove?.addEventListener('click', async () => {
-    if (!alertProductId) return;
-    // Quitar la alerta: sin objetivo el worker deja de vigilar este producto.
-    const result = await setProductAlert({ productId: alertProductId, clear: true });
+  // Quitar la alerta: sin objetivo el worker deja de vigilar este producto.
+  async function quitarAlerta(productId: string): Promise<void> {
+    const result = await setProductAlert({ productId, clear: true });
     closeAlertModal();
     if (result.ok) {
       showToast('Alerta de precio eliminada.');
@@ -2055,6 +2070,10 @@ if (!sessionUser) {
     } else {
       showToast(result.message ?? 'No se pudo quitar la alerta.', true);
     }
+  }
+
+  els.alertRemove?.addEventListener('click', () => {
+    if (alertProductId) void quitarAlerta(alertProductId);
   });
 
   document.querySelectorAll<HTMLElement>('[data-alert-close]').forEach((el) => {
@@ -2095,6 +2114,12 @@ if (!sessionUser) {
     const reminderBtn = target.closest<HTMLElement>('[data-reminder-open]');
     if (reminderBtn?.dataset.reminderOpen) {
       openReminderModal(reminderBtn.dataset.reminderOpen);
+      return;
+    }
+
+    const alertClear = target.closest<HTMLElement>('[data-alert-clear]');
+    if (alertClear?.dataset.alertClear) {
+      void quitarAlerta(alertClear.dataset.alertClear);
       return;
     }
 

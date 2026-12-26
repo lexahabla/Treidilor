@@ -16,8 +16,8 @@ const ago = (hours) => new Date(Date.now() - hours * 3600_000).toISOString();
 const today = () => new Date().toISOString().slice(0, 10);
 const sync = (records) => importer.processChunk({ batchId: 'pv-' + Math.random().toString(36).slice(2, 9), records, defaults: { category: 'Audio' }, dryRun: false, indexOffset: 0 });
 const ficha = () => readCatalog(dir)[0];
-const main = (over = {}) => jsonRecord(1, { gtin: GTIN, platform: 'amazon', externalId: 'B0VERIF001', url: 'https://www.amazon.es/dp/B0VERIF001', price: 50, capturedAt: ago(30), ...over });
-const adapter = (price) => ({ id: 'fake', networks: ['amazon'], resolveSource: (p) => ({ type: 'asin', id: p.asin }), fetch: async () => ({ price, currency: 'EUR', inStock: true, shippingCost: 0, identity: { sourceId: 'B0VERIF001', brand: 'Zeta' } }) });
+const main = (over = {}) => jsonRecord(1, { gtin: GTIN, platform: 'ebay', externalId: '130000000001', url: 'https://www.ebay.es/itm/130000000001', price: 50, capturedAt: ago(30), ...over });
+const adapter = (price) => ({ id: 'fake', networks: ['ebay'], resolveSource: (p) => ({ type: 'item', id: p.sourceId }), fetch: async () => ({ price, currency: 'EUR', inStock: true, shippingCost: 0, identity: { sourceId: '130000000001', brand: 'Zeta' } }) });
 const verify = (price, iso = null) => refresh.refreshOffers({ ids: [ficha().id], adapters: [adapter(price)], sleep: async () => {}, evaluateAlerts: false, baseDelayMs: 0, runId: 'v-' + Math.random().toString(36).slice(2, 8), now: () => (iso ? new Date(iso) : new Date()) });
 const watch = (id) => ({ id, store: 'amazon', title: 'x' });
 const currentFor = (id) => { invalidateCatalogCache(); return alerts.resolveCurrentPrice(watch(id)); };
@@ -26,8 +26,8 @@ let VERIFIED_AT = '';
 /** Ficha de ORIGEN API (sin importMeta ni priceReading) ya verificada por el servicio de actualización. */
 async function apiFichaVerified() {
   writeCatalog(dir, [{
-    id: 'amazon-b0verif001', title: 'Altavoz Zeta de origen API', description: 'd', price: 50, currency: 'EUR', image: 'https://i.invalid/a.jpg', category: 'Audio', merchant: 'Amazon',
-    network: 'amazon', sourceId: 'B0VERIF001', asin: 'B0VERIF001', affiliateUrl: 'https://www.amazon.es/dp/B0VERIF001', pros: [], cons: [], brand: 'Zeta', inStock: true,
+    id: 'ebay-130000000001', title: 'Altavoz Zeta de origen API', description: 'd', price: 50, currency: 'EUR', image: 'https://i.invalid/a.jpg', category: 'Audio', merchant: 'eBay',
+    network: 'ebay', sourceId: '130000000001', affiliateUrl: 'https://www.ebay.es/itm/130000000001', pros: [], cons: [], brand: 'Zeta', inStock: true,
   }]);
   VERIFIED_AT = ago(10);
   await verify(50, VERIFIED_AT);

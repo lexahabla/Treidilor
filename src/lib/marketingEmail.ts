@@ -21,6 +21,7 @@ import { getSmtpConfig, sendGenericMailSmtp } from './mailer';
 import { getAllRadarUsers, markBirthdayGreetingSent, markCartReminderSent } from './radarAuth';
 import { getRadar } from './radarStore';
 import { findCatalogProductInterno, productKey } from './catalog';
+import { esAmazonRestringido, esGuardadoDeAmazon } from './amazonCumplimiento';
 import type { PublicRadarUser } from './radarAuth';
 import type { PendingExit } from '../types/radar';
 
@@ -173,6 +174,14 @@ function shell(title: string, greeting: string, body: string, buttons: string, f
   `;
 }
 
+/**
+ * Salidas pendientes que pueden ir en un correo comercial. Las de Amazon no: su contenido y sus enlaces de afiliado sólo se usan en la web
+ * (Licencia de Amazon, contenido «únicamente en tu Sitio»). Siguen pendientes en Mi Radar.
+ */
+export function salidasParaCorreo(exits: PendingExit[]): PendingExit[] {
+  return exits.filter((e) => !esAmazonRestringido(findCatalogProductInterno(e.productId)) && !esGuardadoDeAmazon({ id: e.productId }));
+}
+
 /** Plantilla del aviso de carrito abandonado. */
 export function buildCartRecoveryHtml(name: string, exits: PendingExit[]): string {
   const origin = siteOrigin();
@@ -238,9 +247,10 @@ async function deliver(user: PublicRadarUser, subject: string, html: string, tex
 
 /**
  * Envía el aviso de carrito a un usuario (manual desde el panel o automático).
- * Devuelve false si no hay canal de envío configurado.
+ * Devuelve false si no hay canal de envío configurado o si sólo quedan productos de Amazon (no se manda un correo vacío).
  */
-export async function sendCartRecoveryEmail(user: PublicRadarUser, exits: PendingExit[]): Promise<boolean> {
+export async function sendCartRecoveryEmail(user: PublicRadarUser, pendientes: PendingExit[]): Promise<boolean> {
+  const exits = salidasParaCorreo(pendientes);
   if (!user.email || exits.length === 0) return false;
   const name = user.name || user.email.split('@')[0] || '';
   const html = buildCartRecoveryHtml(name, exits);

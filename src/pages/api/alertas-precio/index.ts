@@ -2,7 +2,8 @@ export const prerender = false;
 
 import type { APIRoute } from 'astro';
 import { forbiddenOrigin, json, readJson, requireUser, sameOrigin } from '../../../lib/alertsHttp';
-import { AlertError, alertValue, createAlert, dropVisitsEnabled, priceStatusOf, UNAVAILABLE_TEXT, evaluateAlerts, getPrefs, listAlerts, listNotifications, unreadCount } from '../../../lib/priceAlertCenter';
+import { AlertError, alertValue, createAlert, dropVisitsEnabled, priceStatusOf, UNAVAILABLE_TEXT, evaluateAlerts, getPrefs, listAlerts, listNotifications, unreadCount, esDeAmazon } from '../../../lib/priceAlertCenter';
+import { alertasPrecioActivas } from '../../../lib/alertasPrecio';
 import { productKey } from '../../../lib/catalog';
 
 /** GET: alertas, notificaciones y preferencias del PROPIO usuario. POST: crea (o actualiza) una alerta por precio objetivo. */
@@ -14,12 +15,18 @@ export const GET: APIRoute = ({ request }) => {
     return {
       unavailableReason: reason ? UNAVAILABLE_TEXT[reason] : null,
       ...a,
+      // De Amazon se conserva el registro, pero no se muestra el importe que tuvo.
+      ...(esDeAmazon(a.productId) ? { metPrice: null, restricted: true } : {}),
       href: cur ? `/producto/${encodeURIComponent(productKey(cur.product))}` : `/producto/${encodeURIComponent(a.productId)}`,
       current: cur ? { price: cur.price, value: alertValue(a, cur), total: cur.total, asOf: cur.asOf } : null,
     };
   });
-  const notifications = listNotifications(auth.userId).slice(0, 100).map((n) => ({ ...n, href: `/producto/${encodeURIComponent(n.productId)}` }));
-  return json({ alerts, notifications, unread: unreadCount(auth.userId), prefs: getPrefs(auth.userId), dropAlertsAvailable: dropVisitsEnabled() });
+  const notifications = listNotifications(auth.userId).slice(0, 100).map((n) => ({
+    ...n,
+    ...(esDeAmazon(n.productId) ? { newPrice: null, oldPrice: null, pct: null, restricted: true } : {}),
+    href: `/producto/${encodeURIComponent(n.productId)}`,
+  }));
+  return json({ alerts, notifications, unread: unreadCount(auth.userId), prefs: getPrefs(auth.userId), dropAlertsAvailable: dropVisitsEnabled(), paused: !alertasPrecioActivas() });
 };
 
 export const POST: APIRoute = async ({ request }) => {

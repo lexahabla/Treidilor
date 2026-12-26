@@ -16,12 +16,12 @@ const read = (p) => fs.readFileSync(new URL(`../../${p}`, import.meta.url), 'utf
 
 const NOW = new Date('2026-11-10T10:00:00Z');
 const prod = (id, price, over = {}) => ({
-  id, slug: id, title: `Producto ${id}`, price, category: 'Informática', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/x.jpg',
-  affiliateUrl: `https://www.amazon.es/dp/${id.toUpperCase()}`, asin: id.toUpperCase(), sourceId: id.toUpperCase(), extra: {}, ...over,
+  id, slug: id, title: `Producto ${id}`, price, category: 'Informática', network: 'ebay', merchant: 'eBay', currency: 'EUR', inStock: true, image: '/x.jpg',
+  affiliateUrl: `https://www.ebay.es/itm/${id.toUpperCase()}`, asin: id.toUpperCase(), sourceId: id.toUpperCase(), extra: {}, ...over,
 });
 const memStore = (list) => ({ read: () => structuredClone(list.current), write: (next) => { list.current = structuredClone(next); return true; } });
 const fakeAdapter = (calls, priceOf = () => 40, extraProps = {}) => ({
-  id: 'fake', networks: ['amazon'], ...extraProps,
+  id: 'fake', networks: ['ebay'], ...extraProps,
   resolveSource: (p) => (p.asin ? { type: 'asin', id: p.asin } : null),
   fetch: async (_p, source) => { calls.push(source.id); return { price: priceOf(source.id), currency: 'EUR', inStock: true }; },
 });
@@ -39,7 +39,7 @@ test('varias fichas del MISMO anuncio = una sola consulta a la tienda, y todas s
 
 test('un fallo en un anuncio compartido no se reintenta por cada ficha y se conserva el último valor válido', async () => {
   let n = 0;
-  const adapter = { id: 'f2', networks: ['amazon'], resolveSource: (p) => ({ type: 'asin', id: p.asin }), fetch: async () => { n++; throw new refresh.RefreshError('caída temporal', true); } };
+  const adapter = { id: 'f2', networks: ['ebay'], resolveSource: (p) => ({ type: 'asin', id: p.asin }), fetch: async () => { n++; throw new refresh.RefreshError('caída temporal', true); } };
   const list = { current: [prod('b0cccc0003', 50), prod('b0cccc0003-b', 50, { asin: 'B0CCCC0003' })] };
   const report = await run(list, adapter, { all: true, maxAttempts: 2 });
   assert.equal(n, 2, 'sólo los 2 intentos de la primera ficha; la gemela reutiliza el fallo');
@@ -54,7 +54,7 @@ test('con «sólo las vencidas» y límite, las fichas con alerta activa se cons
   writeCatalog(dir, list.current);
   center.createAlert(user.id, { productId: 'b0alert0002', targetPrice: 10 });
   const calls = [];
-  await run(list, fakeAdapter(calls), { onlyDue: true, limit: 1, schedule: { amazon: { enabled: true, everyHours: 24, batchSize: 10, maxAgeHours: 72 } } });
+  await run(list, fakeAdapter(calls), { onlyDue: true, limit: 1, schedule: { ebay: { enabled: true, everyHours: 24, batchSize: 10, maxAgeHours: 72 } } });
   assert.deepEqual(calls, ['B0ALERT0002'], 'la ficha con alerta va antes que la más antigua');
 });
 

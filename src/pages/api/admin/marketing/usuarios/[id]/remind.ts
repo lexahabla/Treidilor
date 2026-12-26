@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { getSessionUser } from '../../../../../../lib/adminAuth';
 import { findRadarUserById, toPublicRadarUser } from '../../../../../../lib/radarAuth';
 import { getRadar } from '../../../../../../lib/radarStore';
-import { hasEmailChannel, sendCartRecoveryEmail } from '../../../../../../lib/marketingEmail';
+import { hasEmailChannel, salidasParaCorreo, sendCartRecoveryEmail } from '../../../../../../lib/marketingEmail';
 
 export const prerender = false;
 
@@ -28,6 +28,11 @@ export const POST: APIRoute = async ({ request, params }) => {
     return json({ success: false, message: 'Este usuario no tiene productos pendientes en el carrito.' }, 409);
   }
 
+  const enviables = salidasParaCorreo(pending);
+  if (enviables.length === 0) {
+    return json({ success: false, message: 'Sólo tiene pendientes productos de Amazon, que no se incluyen en los correos.' }, 409);
+  }
+
   if (!hasEmailChannel()) {
     return json({
       success: false,
@@ -35,7 +40,7 @@ export const POST: APIRoute = async ({ request, params }) => {
     }, 503);
   }
 
-  const sent = await sendCartRecoveryEmail(toPublicRadarUser(user), pending);
+  const sent = await sendCartRecoveryEmail(toPublicRadarUser(user), enviables);
   if (!sent) {
     return json({ success: false, message: 'El envio ha fallado: revisa la configuracion de email.' }, 502);
   }
@@ -44,6 +49,6 @@ export const POST: APIRoute = async ({ request, params }) => {
   return json({
     success: true,
     cartReminder: updated?.cartReminder ?? null,
-    pendingCount: pending.length,
+    pendingCount: enviables.length,
   }, 200);
 };

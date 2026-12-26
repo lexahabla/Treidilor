@@ -27,6 +27,7 @@ import { captureDateOf, formatDateEs } from './commercialClaims';
 import { activeSignal, freshnessOf, DEFAULT_MAX_AGE_HOURS, type PriceSignal } from './offerObservations';
 import { findRadarUserById } from './radarAuth';
 import { sendGenericMailSmtp } from './mailer';
+import { alertasPrecioActivas, BLOQUEO_AMAZON, BLOQUEO_PAUSA, bloqueoDeAlertaDePrecio, esAlertaDeAmazon } from './alertasPrecio';
 
 /* ───────────────────────────── Tipos ───────────────────────────── */
 
@@ -172,7 +173,7 @@ export interface CurrentPrice {
 }
 
 /** Por qué una alerta no se puede comprobar ahora (se muestra al usuario; nunca se dispara con un dato dudoso). */
-export type PriceUnavailable = 'producto_no_encontrado' | 'sin_precio' | 'sin_stock' | 'otra_moneda' | 'lectura_caducada' | 'sin_verificar';
+export type PriceUnavailable = 'producto_no_encontrado' | 'sin_precio' | 'sin_stock' | 'otra_moneda' | 'lectura_caducada' | 'sin_verificar' | 'alertas_no_disponibles_amazon' | 'alertas_pausadas';
 
 export const UNAVAILABLE_TEXT: Record<PriceUnavailable, string> = {
   producto_no_encontrado: 'El producto ya no está en el catálogo.',
@@ -181,6 +182,8 @@ export const UNAVAILABLE_TEXT: Record<PriceUnavailable, string> = {
   otra_moneda: 'El precio no está en euros: no se compara con tu objetivo.',
   lectura_caducada: 'La última lectura de la tienda ya no es reciente: se esperará a una nueva verificación.',
   sin_verificar: 'El precio recibido todavía no se ha verificado con la tienda: se esperará a esa verificación.',
+  alertas_no_disponibles_amazon: BLOQUEO_AMAZON.message,
+  alertas_pausadas: BLOQUEO_PAUSA.message,
 };
 
 /**
@@ -190,6 +193,8 @@ export const UNAVAILABLE_TEXT: Record<PriceUnavailable, string> = {
  */
 export function priceStatusOf(productId: string, now: Date = new Date()): { cur: CurrentPrice | null; reason: PriceUnavailable | null } {
   const product = findCatalogProductInterno(productId) as any;
+  const bloqueo = bloqueoDeAlertaDePrecio(product, { id: productId });
+  if (bloqueo) return { cur: null, reason: bloqueo.code };
   if (!product) return { cur: null, reason: 'producto_no_encontrado' };
   const price = Number(product.price);
   if (!(price > 0)) return { cur: null, reason: 'sin_precio' };
@@ -257,6 +262,17 @@ export function vigilantAlertCountFor(productIds: Set<string>): number {
   return load().alerts.filter((a) => a.active && a.status === 'watching' && productIds.has(a.productId)).length;
 }
 
+/** ¿La alerta o el aviso guardado es de una ficha de Amazon? (también si la ficha ya no está en el catálogo). */
+export function esDeAmazon(productId: string): boolean {
+  return esAlertaDeAmazon(findCatalogProductInterno(productId), { id: productId });
+}
+
+/** Rechaza crear o reactivar una alerta que no se puede ejecutar. */
+function exigirAlertaPermitida(ficha: unknown, productId: string): void {
+  const bloqueo = bloqueoDeAlertaDePrecio(ficha, { id: productId });
+  if (bloqueo) throw new AlertError(bloqueo.code, bloqueo.message);
+}
+
 export function listAlerts(userId: string): PriceAlert[] {
   return load().alerts.filter((a) => a.userId === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -266,6 +282,7 @@ export function createAlert(userId: string, input: { productId: string; targetPr
   if (!(target > 0) || target > 1_000_000) throw new AlertError('precio_invalido', 'El precio objetivo debe ser un importe positivo.');
   const product = findCatalogProductInterno(String(input.productId ?? '')) as any;
   if (!product) throw new AlertError('producto_no_encontrado', 'No se encuentra el producto.');
+  exigirAlertaPermitida(product, product.id);
   return mutate((s) => {
     const mine = s.alerts.filter((a) => a.userId === userId);
     if (mine.length >= MAX_ALERTS_PER_USER) throw new AlertError('limite_de_alertas', `Has alcanzado el máximo de ${MAX_ALERTS_PER_USER} alertas.`);
@@ -292,6 +309,8 @@ export function updateAlert(userId: string, id: string, patch: { targetPrice?: n
   return mutate((s) => {
     const alert = s.alerts.find((a) => a.id === id && a.userId === userId); // propietario
     if (!alert) throw new AlertError('no_encontrada', 'Alerta no encontrada.');
+    // Pausar siempre se puede; cambiar el objetivo, el envío o reactivarla la volvería a poner en marcha.
+    if (patch.targetPrice !== undefined || patch.includeShipping !== undefined || patch.active === true) exigirAlertaPermitida(findCatalogProductInterno(alert.productId), alert.productId);
     if (patch.targetPrice !== undefined) {
       const t = round2(Number(patch.targetPrice));
       if (!(t > 0) || t > 1_000_000) throw new AlertError('precio_invalido', 'El precio objetivo debe ser un importe positivo.');
@@ -354,6 +373,7 @@ function pushNotification(s: State, n: Omit<AlertNotification, 'id' | 'createdAt
 export function recordVisit(userId: string, productId: string, title: string): boolean {
   if (!dropVisitsEnabled()) return false;
   if (!userId || !productId) return false;
+  if (bloqueoDeAlertaDePrecio(findCatalogProductInterno(productId), { id: productId })) return false;
   mutate((s) => {
     const mine = (s.visits[userId] ??= {});
     mine[productId] = { productId, title: String(title).slice(0, 160), lastVisitAt: nowIso(), notifiedKey: mine[productId]?.notifiedKey };
@@ -435,6 +455,7 @@ export interface EvaluateOptions { now?: Date; mailer?: Mailer; sendEmails?: boo
 export async function evaluateAlerts(opts: EvaluateOptions = {}): Promise<RunRecord> {
   const started = Date.now();
   const run: RunRecord = { at: nowIso(), durationMs: 0, alertsChecked: 0, targetsMet: 0, dropsFound: 0, emailsSent: 0, emailsFailed: 0, errors: [] };
+  if (!alertasPrecioActivas()) return run; // interruptor global: no se comprueba ni se escribe nada
   if (running) { run.errors.push('ya_en_ejecucion'); return run; }
   running = true;
   const mailer = opts.mailer ?? sendGenericMailSmtp;
@@ -447,6 +468,7 @@ export async function evaluateAlerts(opts: EvaluateOptions = {}): Promise<RunRec
       for (const alert of s.alerts) {
         if (!alert.active || alert.status !== 'watching') continue;
         try {
+          if (esDeAmazon(alert.productId)) continue; // se conserva, pero no se ejecuta ni se anota la comprobación
           const cur = currentPriceOf(alert.productId, now);
           alert.lastCheckedAt = now.toISOString();
           run.alertsChecked++;
@@ -477,7 +499,7 @@ export async function evaluateAlerts(opts: EvaluateOptions = {}): Promise<RunRec
           for (const v of Object.values(visits)) {
             try {
               const product = findCatalogProductInterno(v.productId) as any;
-              if (!product) continue;
+              if (!product || esAlertaDeAmazon(product)) continue;
               const signal = (product.extra?.priceSignal ?? null) as PriceSignal | null;
               const lastVerified = product.extra?.refresh?.lastVerifiedAt as string | undefined;
               const active = signal

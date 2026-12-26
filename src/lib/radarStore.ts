@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { dataFile } from './paths';
 import { trackEvent } from './analytics';
 import { findCatalogProductInterno } from './catalog';
+import { alertasPrecioActivas, BLOQUEO_AMAZON, BLOQUEO_PAUSA, esAlertaDeAmazon } from './alertasPrecio';
 import {
   BUYER_PROFILE_MAX,
   collapseBuyerProfilesByUsage,
@@ -240,6 +241,24 @@ function mergeProductFields(current: SavedProduct, incoming: SavedProduct): Save
   };
 }
 
+const CAMPOS_ALERTA_PRECIO = ['targetPrice', 'notifyPriceDrop', 'priceAlert'] as const;
+
+/**
+ * La sincronización trae el radar entero del navegador, alertas incluidas: donde no se pueden crear, valen sólo las que ya estaban en la nube.
+ * Desactivar un aviso desde el navegador sí se respeta.
+ */
+function sinAlertasNuevas(product: SavedProduct, nube?: SavedProduct): SavedProduct {
+  const amazon = esAlertaDeAmazon(findCatalogProductInterno(product.id), product);
+  if (!amazon && alertasPrecioActivas()) return product;
+  const out: SavedProduct = { ...product };
+  for (const campo of [...CAMPOS_ALERTA_PRECIO, ...(amazon ? (['notifyStock'] as const) : [])]) {
+    if (product[campo] === false) continue;
+    if (nube?.[campo] === undefined) delete out[campo];
+    else Object.assign(out, { [campo]: nube[campo] });
+  }
+  return out;
+}
+
 function clampPrice(value: unknown): number | undefined {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return undefined;
@@ -441,13 +460,13 @@ export function syncRadar(userId: string, incoming: Partial<RadarData>): RadarDa
     let product: SavedProduct;
     if (client && cloud) {
       const winner = client.touched >= cloud.touched ? client : cloud;
-      product = sanitizeRadarProduct(mergeProductFields(cloud.product, client.product));
+      product = sinAlertasNuevas(sanitizeRadarProduct(mergeProductFields(cloud.product, client.product)), cloud.product);
       if (winner.product.movedAt) product.movedAt = winner.product.movedAt;
       else delete product.movedAt;
       folderId = winner.folderId;
     } else {
       const only = (client ?? cloud) as Entry;
-      product = sanitizeRadarProduct(only.product);
+      product = sinAlertasNuevas(sanitizeRadarProduct(only.product), cloud?.product);
       folderId = only.folderId;
     }
     const removedAt = removedProducts[id];
@@ -622,6 +641,11 @@ export function updateProductAlert(userId: string, productId: string, patch: Pro
     writeAll(all);
     return radar;
   }
+
+  // Quitar o desactivar siempre se puede; activar, sólo donde la alerta se pueda ejecutar.
+  const activaPrecio = patch.targetPrice !== undefined || patch.notifyPriceDrop === true;
+  if ((activaPrecio || patch.notifyStock === true) && esAlertaDeAmazon(findCatalogProductInterno(productId), target)) throw new Error(BLOQUEO_AMAZON.message);
+  if (activaPrecio && !alertasPrecioActivas()) throw new Error(BLOQUEO_PAUSA.message);
 
   if (patch.targetPrice !== undefined) {
     const value = Number(patch.targetPrice);

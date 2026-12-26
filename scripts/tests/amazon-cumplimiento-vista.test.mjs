@@ -133,9 +133,9 @@ test('API de búsqueda, feed v1 y asistente: sin cifras de Amazon', async () => 
   const linea = buildCatalogExcerpt().split('\n').find((l) => l.includes('amazon-')); assert.match(linea, /Ver precio en Amazon · valoración no publicada/); assert.doesNotMatch(linea, PROHIBIDO);
 });
 
-test('procesos internos sin cambios: las alertas siguen leyendo el precio guardado', () => {
+test('alertas: nunca se lee el precio guardado de una ficha de Amazon (Compliance 02); el resto, igual', () => {
   poner([amazon(1), otra(1)]);
-  assert.equal(priceStatusOf('amazon-b0prueba01').cur?.price, 777.77);
+  assert.deepEqual(priceStatusOf('amazon-b0prueba01'), { cur: null, reason: 'alertas_no_disponibles_amazon' });
   assert.equal(priceStatusOf('ali-1').cur?.price, 100);
 });
 
