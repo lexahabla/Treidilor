@@ -16,7 +16,7 @@ const L = await import('../../src/lib/homeLayout/store.ts');
 const AS = await import('../../src/lib/homeLayout/activationStore.ts');
 const f = (n) => `${dir}/${n}`;
 
-const prod = (i, over = {}) => ({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10 + i, category: i % 2 ? 'Sonido' : 'Informática', category_id: i % 2 ? 'sonido' : 'informatica', network: i % 3 ? 'amazon' : 'ebay', merchant: 'X', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://afiliado.example/secreto', sourceId: `S${i}`, extra: {}, ...over });
+const prod = (i, over = {}) => ({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10 + i, category: i % 2 ? 'Sonido' : 'Informática', category_id: i % 2 ? 'sonido' : 'informatica', network: i % 3 ? 'awin' : 'ebay', merchant: 'X', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://afiliado.example/secreto', sourceId: `S${i}`, extra: {}, ...over });
 const CATS = [{ id: 'sonido', name: 'Sonido', slug: 'sonido', icon: '🎧', keywords: [] }, { id: 'informatica', name: 'Informática', slug: 'informatica', icon: '💻', keywords: [] }];
 const sec = (id, ids, over = {}) => ({ id, title: `Sección ${id}`, description: `Desc ${id}`, productIds: ids, published: true, order: 0, position: 'below', speed: 'fast', createdAt: '2026-11-01', ...over });
 function seed(n = 12, sections = []) {

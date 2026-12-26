@@ -18,7 +18,7 @@ const code = (p) => read(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*
 const f = (n) => path.join(dir, n);
 
 const CATS = ['portabilidad', 'informatica', 'sonido', 'hogar'];
-const prod = (i, cat) => ({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10 + i, category: cat, category_id: cat, network: 'amazon', merchant: 'X', currency: 'EUR', inStock: true, image: `/images/products/p${i}.jpg`, affiliateUrl: 'https://x/', sourceId: `S${i}`, extra: {} });
+const prod = (i, cat) => ({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10 + i, category: cat, category_id: cat, network: 'awin', merchant: 'X', currency: 'EUR', inStock: true, image: `/images/products/p${i}.jpg`, affiliateUrl: 'https://x/', sourceId: `S${i}`, extra: {} });
 let n = 0;
 fs.writeFileSync(f('products.json'), JSON.stringify(CATS.flatMap((c) => Array.from({ length: 6 }, () => prod(++n, c)))));
 fs.writeFileSync(f('categories.json'), JSON.stringify(CATS.map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1), slug: id, icon: '📦', keywords: [] }))));

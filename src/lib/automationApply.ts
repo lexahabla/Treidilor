@@ -13,7 +13,7 @@
  * ==============================================================================
  */
 import crypto from 'node:crypto';
-import { getCatalogProducts } from './catalog';
+import { getCatalogProductsInterno } from './catalog';
 import { getCategories } from './categories';
 import { canonicalJson, readProposalRaw, saveApplication, type AdminProposal, type Application, type Fail, type Proposal, type ProposalType } from './automationProposals';
 import { indiceCatalogo } from './abastecimiento/candidatos';
@@ -28,7 +28,7 @@ export interface ApplyDeps { products: () => Any[]; categories: () => Any[]; now
 
 const fail = (status: number, code: string, message: string): Fail => ({ ok: false, status, code, message });
 const sha = (v: unknown): string => crypto.createHash('sha256').update(typeof v === 'string' ? v : canonicalJson(v)).digest('hex');
-const defaultDeps = (): ApplyDeps => ({ products: () => getCatalogProducts() as unknown as Any[], categories: () => getCategories() as unknown as Any[] });
+const defaultDeps = (): ApplyDeps => ({ products: () => getCatalogProductsInterno() as unknown as Any[], categories: () => getCategories() as unknown as Any[] });
 
 type Exec = { ok: true; changes: Change[]; inverse: Change[]; warnings: string[]; dataVersion: string; targetKey: string } | Fail;
 interface Executor extends ExecutorInfo { run(payload: Record<string, unknown>, deps: ApplyDeps): Exec }

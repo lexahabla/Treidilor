@@ -24,7 +24,7 @@ const sha = (p) => (fs.existsSync(p) ? crypto.createHash('sha256').update(fs.rea
 
 /* ───────── Fuentes sintéticas ───────── */
 const cat = (id, name, parentId = null) => ({ id, name, slug: id, parentId });
-const prod = (id, over = {}) => ({ id, title: `Producto ${id}`, price: 10, hasImage: true, inStock: true, network: 'amazon', category: 'Sonido', linkStatus: '', image: `/images/${id}.jpg`, addedAt: null, ...over });
+const prod = (id, over = {}) => ({ id, title: `Producto ${id}`, price: 10, hasImage: true, inStock: true, network: 'awin', category: 'Sonido', linkStatus: '', image: `/images/${id}.jpg`, addedAt: null, ...over });
 const sources = (products, { retired = [], categories } = {}) => {
   const cats = categories ?? [cat('sonido', 'Sonido'), cat('informatica', 'Informática'), cat('portatiles', 'Portátiles', 'informatica'), cat('vacia', 'Vacía')];
   const networks = new Map();
@@ -139,7 +139,7 @@ test('rendimiento: 2.000 productos, una selección en pocos milisegundos y sin m
   const cats = ['sonido', 'informatica', 'portatiles', 'vacia'];
   const big = Array.from({ length: 2000 }, (_, i) => prod(`p${String(i).padStart(4, '0')}`, {
     price: i % 7 === 0 ? null : 5 + ((i * 37) % 900),
-    network: ['amazon', 'aliexpress', 'ebay', 'temu'][i % 4],
+    network: ['awin', 'aliexpress', 'ebay', 'temu'][i % 4],
     category: ['Sonido', 'Informática'][i % 2],
     categoryId: cats[i % 2],
     addedAt: new Date(Date.UTC(2026, 0, 1) + i * 3_600_000).toISOString(),
@@ -204,9 +204,9 @@ const getRes = (qs = '', cookie = adminC) => resolveRoute.GET({ request: new Req
 const json = (r) => r.json();
 const seedFiles = () => {
   fs.writeFileSync(f('products.json'), JSON.stringify([
-    { id: 'p1', slug: 'p1', title: 'Auricular uno', price: 30, category: 'Sonido', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/images/products/p1.jpg', affiliateUrl: 'https://afiliado.example/secreto', sourceId: 'P1', extra: {} },
-    { id: 'p2', slug: 'p2', title: 'Auricular dos', price: 10, category: 'Sonido', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true, image: 'javascript:alert(1)', affiliateUrl: 'https://afiliado.example/secreto', sourceId: 'P2', commissionRate: 7, extra: {} },
-    { id: 'p3', slug: 'p3', title: 'Portátil', price: 600, category: 'Informática', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true, image: 'https://img.example/p3.jpg', affiliateUrl: 'https://afiliado.example/secreto', sourceId: 'P3', extra: { importMeta: { channel: 'json', importedAt: '2026-11-03T10:00:00.000Z' } } },
+    { id: 'p1', slug: 'p1', title: 'Auricular uno', price: 30, category: 'Sonido', network: 'awin', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/images/products/p1.jpg', affiliateUrl: 'https://afiliado.example/secreto', sourceId: 'P1', extra: {} },
+    { id: 'p2', slug: 'p2', title: 'Auricular dos', price: 10, category: 'Sonido', network: 'awin', merchant: 'Amazon', currency: 'EUR', inStock: true, image: 'javascript:alert(1)', affiliateUrl: 'https://afiliado.example/secreto', sourceId: 'P2', commissionRate: 7, extra: {} },
+    { id: 'p3', slug: 'p3', title: 'Portátil', price: 600, category: 'Informática', network: 'awin', merchant: 'Amazon', currency: 'EUR', inStock: true, image: 'https://img.example/p3.jpg', affiliateUrl: 'https://afiliado.example/secreto', sourceId: 'P3', extra: { importMeta: { channel: 'json', importedAt: '2026-11-03T10:00:00.000Z' } } },
   ]));
   fs.writeFileSync(f('categories.json'), JSON.stringify([{ id: 'sonido', name: 'Sonido', slug: 'sonido', icon: '🎧', keywords: [] }, { id: 'informatica', name: 'Informática', slug: 'informatica', icon: '💻', keywords: [] }]));
   fs.writeFileSync(f('sections.json'), JSON.stringify([{ id: 's1', title: 'S1', productIds: ['p1', 'p3'], published: true, order: 0, position: 'below', speed: 'normal', createdAt: '2026-11-01' }]));
@@ -348,7 +348,7 @@ test('estático: el motor y la previsualización son de sólo lectura y no tocan
 });
 
 test('rendimiento de extremo a extremo: la API de previsualización con 2.000 fichas reales en products.json', async () => {
-  const big = Array.from({ length: 2000 }, (_, i) => ({ id: `q${String(i).padStart(4, '0')}`, slug: `q${i}`, title: `Producto ${i}`, price: i % 9 === 0 ? 0 : 5 + ((i * 53) % 700), category: i % 2 ? 'Sonido' : 'Informática', network: ['amazon', 'ebay', 'aliexpress', 'temu'][i % 4], merchant: 'X', currency: 'EUR', inStock: true, image: `/images/products/q${i}.jpg`, affiliateUrl: 'https://afiliado.example/x', sourceId: `Q${i}`, extra: {} }));
+  const big = Array.from({ length: 2000 }, (_, i) => ({ id: `q${String(i).padStart(4, '0')}`, slug: `q${i}`, title: `Producto ${i}`, price: i % 9 === 0 ? 0 : 5 + ((i * 53) % 700), category: i % 2 ? 'Sonido' : 'Informática', network: ['awin', 'ebay', 'aliexpress', 'temu'][i % 4], merchant: 'X', currency: 'EUR', inStock: true, image: `/images/products/q${i}.jpg`, affiliateUrl: 'https://afiliado.example/x', sourceId: `Q${i}`, extra: {} }));
   fs.writeFileSync(f('products.json'), JSON.stringify(big));
   const before = sha(f('products.json'));
   const q = encodeURIComponent(JSON.stringify({ format: 'carrusel', rules: { categoryId: 'sonido', order: 'precio_desc', limit: 12, onlyWithPrice: true } }));

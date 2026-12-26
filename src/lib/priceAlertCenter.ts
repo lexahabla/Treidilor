@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { dataFile } from './paths';
-import { findCatalogProduct, productKey } from './catalog';
+import { findCatalogProductInterno, productKey } from './catalog';
 import { getComparableOffers } from './comparableOffers';
 import { captureDateOf, formatDateEs } from './commercialClaims';
 import { activeSignal, freshnessOf, DEFAULT_MAX_AGE_HOURS, type PriceSignal } from './offerObservations';
@@ -189,7 +189,7 @@ export const UNAVAILABLE_TEXT: Record<PriceUnavailable, string> = {
  * anuncia hasta que el servicio de actualización lo verifique DESPUÉS de recibirlo. `asOf` es la fecha de la última verificación real si existe.
  */
 export function priceStatusOf(productId: string, now: Date = new Date()): { cur: CurrentPrice | null; reason: PriceUnavailable | null } {
-  const product = findCatalogProduct(productId) as any;
+  const product = findCatalogProductInterno(productId) as any;
   if (!product) return { cur: null, reason: 'producto_no_encontrado' };
   const price = Number(product.price);
   if (!(price > 0)) return { cur: null, reason: 'sin_precio' };
@@ -264,7 +264,7 @@ export function listAlerts(userId: string): PriceAlert[] {
 export function createAlert(userId: string, input: { productId: string; targetPrice: number; includeShipping?: boolean }): PriceAlert {
   const target = round2(Number(input.targetPrice));
   if (!(target > 0) || target > 1_000_000) throw new AlertError('precio_invalido', 'El precio objetivo debe ser un importe positivo.');
-  const product = findCatalogProduct(String(input.productId ?? '')) as any;
+  const product = findCatalogProductInterno(String(input.productId ?? '')) as any;
   if (!product) throw new AlertError('producto_no_encontrado', 'No se encuentra el producto.');
   return mutate((s) => {
     const mine = s.alerts.filter((a) => a.userId === userId);
@@ -476,7 +476,7 @@ export async function evaluateAlerts(opts: EvaluateOptions = {}): Promise<RunRec
         for (const [userId, visits] of Object.entries(s.visits)) {
           for (const v of Object.values(visits)) {
             try {
-              const product = findCatalogProduct(v.productId) as any;
+              const product = findCatalogProductInterno(v.productId) as any;
               if (!product) continue;
               const signal = (product.extra?.priceSignal ?? null) as PriceSignal | null;
               const lastVerified = product.extra?.refresh?.lastVerifiedAt as string | undefined;
@@ -522,7 +522,7 @@ export async function evaluateAlerts(opts: EvaluateOptions = {}): Promise<RunRec
       const prefs = getPrefs(n.userId);
       if (!(n.kind === 'target_met' ? prefs.targets.email : prefs.drops.email)) { results.set(n.id, { status: 'disabled' }); continue; }
       try {
-        const product = findCatalogProduct(n.productId) as any;
+        const product = findCatalogProductInterno(n.productId) as any;
         const mail = buildEmail(n, product ? productKey(product) : n.productId);
         const ok = await mailer({ to: user.email, subject: mail.subject, html: mail.html, text: mail.text });
         if (ok) { sentThisRun++; run.emailsSent++; sentToday.set(n.userId, (sentToday.get(n.userId) ?? 0) + 1); results.set(n.id, { status: 'sent', at: nowIso() }); }

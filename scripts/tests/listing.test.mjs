@@ -257,7 +257,8 @@ test('tramos de precio: sólo con productos reales (sin tramos vacíos) y sumand
 /* ───────────── API de recuentos ───────────── */
 
 test('/api/catalogo/facets devuelve el mismo total que el listado', async () => {
-  writeCatalog(dir, CATALOG.map((p) => ({ ...p })));
+  // Una ficha de Amazon no publica importe y el filtro de precio no la incluye: este caso usa otra red.
+  writeCatalog(dir, CATALOG.map((p) => ({ ...p, network: 'awin', merchant: 'Awin', affiliateUrl: 'https://www.awin1.com/cread.php?x=1' })));
   const res = await facetsRoute.GET({ url: new URL('http://localhost/api/catalogo/facets?q=auriculares&max=60&f_conectividad=bluetooth') });
   const body = await res.json();
   assert.equal(body.success, true);

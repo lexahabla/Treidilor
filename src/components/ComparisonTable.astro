@@ -18,6 +18,7 @@
 
 import type { Product } from '../data/products';
 import { ratingSupport, shownDiscount } from '../lib/commercialClaims';
+import { precioOculto, textoPrecio } from '../lib/amazonCumplimiento';
 
 export interface Props {
   products: Product[];
@@ -73,7 +74,7 @@ const discountOf = (p: Product) => shownDiscount(p)?.pct ?? null;
                       </svg>
                       Elección del Editor
                     </span>
-                    <span class="best-badge">Mejor valorado</span>
+                    {!precioOculto(p) && <span class="best-badge">Mejor valorado</span>}
                   </>
                 )}
                 <a href={`/producto/${p.slug ?? p.id}`} class="col-image-link" title={`Análisis completo de ${p.title}`}>
@@ -101,7 +102,7 @@ const discountOf = (p: Product) => shownDiscount(p)?.pct ?? null;
               const discount = discountOf(p);
               return (
                 <td class:list={[{ 'is-editor-choice': p.id === editorChoiceId }]}>
-                  <span class="cell-price">{formatCurrency(p.price)}</span>
+                  <span class="cell-price">{textoPrecio(p, formatCurrency)}</span>
                   {shownDiscount(p) && discount != null && (
                     <span class="cell-original">{formatCurrency(shownDiscount(p)!.previousPrice)}</span>
                   )}

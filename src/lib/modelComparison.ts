@@ -22,6 +22,7 @@ import { publicText } from './publicClaims';
 import { TITLE_EXTRACTORS } from './specExtract';
 import { stockOf, type StockInfo } from './stock';
 import { getCategories } from './categories';
+import { precioOculto, textoPrecio } from './amazonCumplimiento';
 
 type Any = Record<string, any>;
 
@@ -138,7 +139,7 @@ export interface ModelColumn {
   ratingText: string | null;
   ratingOrigin: 'vendedor' | 'producto' | null;
   /** Mismo indicador orientativo que la barra de ProductCard (lib/satisfaction.ts). */
-  satisfaction: number;
+  satisfaction: number | null;
   /** Disponibilidad (imprescindible; sólo lo que declara la fuente). */
   stock: StockInfo;
   /** Datos mínimos para el aviso de stock (Mi Radar) de este modelo. */
@@ -170,6 +171,9 @@ export interface ModelComparison {
 
 const eur = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(n);
 
+const palabras = (p: Any): Set<string> => new Set((fold(p?.title).match(/[a-z0-9]{2,}/g) ?? []) as string[]);
+const palabrasComunes = (a: Any, b: Any): number => { const x = palabras(a); return [...palabras(b)].filter((w) => x.has(w)).length; };
+
 export function selectRivals(reference: Any, catalog: Any[]): { rivals: Any[]; hiddenTwins: number; excluded: ExcludedCandidate[] } {
   const excluded: ExcludedCandidate[] = [];
   const refFamily = functionFamilyOf(reference);
@@ -200,9 +204,12 @@ export function selectRivals(reference: Any, catalog: Any[]): { rivals: Any[]; h
     const better = p.price < cur.price || (p.price === cur.price && String(p.id) < String(cur.id));
     if (better) bestByListing.set(lk, p);
   }
-  const pool = [...bestByListing.values(), ...loose].filter((p) => Number(p.price) > 0);
+  const pool = [...bestByListing.values(), ...loose].filter((p) => Number(p.price) > 0 || precioOculto(p));
   const refPrice = Number(reference.price) || 0;
-  pool.sort((a, b) => Math.abs(a.price - refPrice) - Math.abs(b.price - refPrice) || String(a.id).localeCompare(String(b.id)));
+  // Cercanía de precio sólo entre importes publicados; los que no lo tienen (Amazon) van después, sin usar el importe guardado. Si es la
+  // referencia la que no lo tiene, se eligen los rivales con el título más parecido (procesador, memoria, pulgadas…).
+  const distancia = (p: Any) => (precioOculto(reference) ? -palabrasComunes(reference, p) : precioOculto(p) ? Number.MAX_SAFE_INTEGER : Math.abs(p.price - refPrice));
+  pool.sort((a, b) => distancia(a) - distancia(b) || String(a.id).localeCompare(String(b.id)));
   return { rivals: pool.slice(0, MAX_RIVALS), hiddenTwins, excluded };
 }
 
@@ -260,12 +267,12 @@ export function buildModelComparison(reference: Any, catalog: Any[]): ModelCompa
   const columns: ModelColumn[] = products.map((p, i) => ({
     id: p.id, key: productKey(p as never), title: p.title, brand: p.brand ?? '', href: `/producto/${encodeURIComponent(productKey(p as never))}`,
     image: p.image ?? '', isReference: i === 0,
-    priceText: Number(p.price) > 0 ? eur(Number(p.price)) : null,
+    priceText: precioOculto(p) || Number(p.price) > 0 ? textoPrecio(p, eur) : null,
     discountPct: shownDiscount(p)?.pct ?? null,
     previousPriceText: shownDiscount(p) ? eur(shownDiscount(p)!.previousPrice) : null,
     ratingText: cardRating(p),
     ratingOrigin: ratingSupport(p).rating !== null ? ratingSupport(p).origin : null,
-    satisfaction: satisfactionPercent(p),
+    satisfaction: precioOculto(p) ? null : satisfactionPercent(p), // sin valoración ni precio publicables no hay indicador
     description: briefDescription(p),
     stock: stockOf(p),
     alertProduct: { id: p.id, slug: p.slug, title: p.title, price: Number(p.price) || 0, image: p.image ?? '', merchant: p.merchant, inStock: p.inStock },
@@ -277,14 +284,14 @@ export function buildModelComparison(reference: Any, catalog: Any[]): ModelCompa
     rows.push({ label, cells, differs: new Set(known).size > 1 });
   };
 
-  addRow('Precio publicado', products.map((p) => (Number(p.price) > 0 ? eur(p.price) : NO_DATA)));
+  addRow('Precio publicado', products.map((p) => (precioOculto(p) || Number(p.price) > 0 ? textoPrecio(p, eur) : NO_DATA)));
   addRow('Valoración', products.map((p) => {
     const s = ratingSupport(p);
     if (s.rating === null) return NO_DATA;
     const who = s.origin === 'vendedor' ? ' (del vendedor)' : '';
     return `★ ${s.rating.toLocaleString('es-ES')}${s.count ? ` · ${s.count.toLocaleString('es-ES')} opiniones` : ''}${who}`;
   }));
-  addRow('Indicador de satisfacción (orientativo)', products.map((p) => `${satisfactionPercent(p)} %`));
+  addRow('Indicador de satisfacción (orientativo)', products.map((p) => (precioOculto(p) ? NO_DATA : `${satisfactionPercent(p)} %`)));
 
   // UNA fila «Especificaciones técnicas». Las características se agrupan en conceptos (almacenamiento, RAM, procesador, GPU, pantalla…): por
   // modelo se muestra UN valor por concepto (el numérico si lo hay, para que sea comparable) y nunca aparece el mismo concepto repetido. Los

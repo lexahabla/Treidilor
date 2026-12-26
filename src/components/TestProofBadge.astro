@@ -2,6 +2,7 @@
 import type { Product } from '../data/products';
 import { ratingSupport, verifiedAtOf, formatDateEs } from '../lib/commercialClaims';
 import { publicText } from '../lib/publicClaims';
+import { precioOculto } from '../lib/amazonCumplimiento';
 
 export interface Props {
   product: Product;
@@ -26,6 +27,7 @@ const balanceOk = prosCount > consCount;
 const pillar1Ok = priceOk;
 const pillar2Ok = sellerOk;
 const pillar3Ok = balanceOk;
+const oculto = precioOculto(product);
 const allOk = pillar1Ok && pillar2Ok && pillar3Ok;
 ---
 
@@ -59,7 +61,9 @@ const allOk = pillar1Ok && pillar2Ok && pillar3Ok;
           : <span class="tpb-check warn" aria-label="Atención"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span>}
       </div>
       <p class="tpb-pillar-desc">
-        {priceOk
+        {oculto
+          ? 'El precio y la disponibilidad se consultan en Amazon.'
+          : priceOk
           ? `Precio verificado con la tienda el ${verifiedDate}. El precio final lo confirma la tienda.`
           : 'Precio publicado, no verificado con la tienda. El precio final lo confirma la tienda.'}
       </p>
@@ -76,7 +80,9 @@ const allOk = pillar1Ok && pillar2Ok && pillar3Ok;
           : <span class="tpb-check warn" aria-label="Atención"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span>}
       </div>
       <p class="tpb-pillar-desc">
-        {support.rating !== null
+        {oculto
+          ? 'Treidilor no publica las valoraciones de Amazon.'
+          : support.rating !== null
           ? `Valoración ${ratingWho}: ${support.rating.toFixed(1)}/5${support.count ? ` (${support.count} valoraciones)` : ''}.`
           : 'Sin valoración sustentada por la fuente.'}
       </p>

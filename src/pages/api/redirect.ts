@@ -25,7 +25,7 @@
 export const prerender = false;
 
 import type { APIRoute } from 'astro';
-import { findCatalogProduct, getCatalogProducts, productKey } from '../../lib/catalog';
+import { findCatalogProductInterno, getCatalogProductsInterno, productKey } from '../../lib/catalog';
 import { resolveOfferDestination } from '../../lib/offerRedirect';
 import { trackEvent } from '../../lib/analytics';
 import { buildPurchaseUrl } from '../../lib/purchaseUrl';
@@ -47,7 +47,7 @@ function redirectHeaders(location: string): Headers {
 
 /** Payload de telemetría hacia n8n (mismo contrato JSON que el catálogo). */
 function buildClickPayload(
-  product: NonNullable<ReturnType<typeof findCatalogProduct>>,
+  product: NonNullable<ReturnType<typeof findCatalogProductInterno>>,
   source: string,
   purchaseUrl: string,
 ) {
@@ -92,7 +92,7 @@ export const GET: APIRoute = async ({ url, request }) => {
   const source = (url.searchParams.get('src') ?? '').slice(0, 60);
   const network = (url.searchParams.get('network') ?? '').trim().toLowerCase();
 
-  const product = findCatalogProduct(key);
+  const product = findCatalogProductInterno(key);
 
   // Producto desconocido o sin enlace de afiliado → retorno limpio al inicio.
   if (!product || !product.affiliateUrl) {
@@ -110,7 +110,7 @@ export const GET: APIRoute = async ({ url, request }) => {
   const offerId = (url.searchParams.get('offer') ?? '').trim().slice(0, 40);
   let offerInfo: ReturnType<typeof resolveOfferDestination> = null;
   if (offerId) {
-    offerInfo = resolveOfferDestination(product, offerId, getCatalogProducts());
+    offerInfo = resolveOfferDestination(product, offerId, getCatalogProductsInterno());
     if (!offerInfo) {
       return new Response(null, { status: 302, headers: redirectHeaders(`/producto/${encodeURIComponent(productKey(product))}#ofertas`) });
     }

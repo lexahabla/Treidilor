@@ -19,7 +19,7 @@
  * ==============================================================================
  */
 
-import { getCatalogProducts } from './catalog';
+import { getCatalogProductsInterno } from './catalog';
 import { getCategories, type Category } from './categories';
 import { getAnalyticsEvents } from './analytics';
 import { getMesesAnalitica } from './analyticsMonths';
@@ -80,7 +80,7 @@ export interface ResumenCatalogo {
 
 /** Fotografía del catálogo actual (productos, precio, descuento y redes). */
 export function getResumenCatalogo(): ResumenCatalogo {
-  const productos = getCatalogProducts();
+  const productos = getCatalogProductsInterno();
   const categorias = getCategories();
   const precios = productos.map((p) => Number(p.price)).filter((v) => Number.isFinite(v) && v > 0);
   const descuentos = productos.map(descuentoDe).filter((d) => d > 0);
@@ -152,7 +152,7 @@ function categoriaEfectiva(producto: {
  */
 export function getCampanaCatalogo(momento: MomentoResuelto): CategoriaCampana[] {
   const categorias = getCategories();
-  const productos = getCatalogProducts();
+  const productos = getCatalogProductsInterno();
   const momentosNormalizados = new Set(momento.keywords.map(normalizarTexto));
 
   const coincide = (categoria: Category): boolean => {
@@ -297,7 +297,7 @@ export interface MarketMap {
 export function getMarketMap(anio = new Date().getFullYear()): MarketMap {
   const usuarios = getAudience360();
   const resumen = getResumenCatalogo();
-  const productos = getCatalogProducts();
+  const productos = getCatalogProductsInterno();
   const momentos = getMomentosComerciales(anio);
   const proximo = getProximoMomento(anio);
 
@@ -672,7 +672,7 @@ export function getTendencias(dias = 30, anio = new Date().getFullYear()): Tende
     return Number.isFinite(ts) && ts >= desdeAnterior && ts < desde && e.type === 'page_view';
   });
 
-  const productos = getCatalogProducts();
+  const productos = getCatalogProductsInterno();
   const categorias = getCategories();
   const slugPorProducto = new Map<string, string>();
   for (const producto of productos) {

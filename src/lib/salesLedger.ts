@@ -24,7 +24,7 @@
  * ==============================================================================
  */
 import { getAnalyticsEvents } from './analytics';
-import { findCatalogProduct } from './catalog';
+import { findCatalogProductInterno } from './catalog';
 import { ETIQUETAS_RED } from './marketingInsights';
 import type { RegistroVenta } from './salesLedgerCore';
 
@@ -73,9 +73,9 @@ export function getRegistrosVentas(dias = HISTORY_DAYS): RegistroVenta[] {
   );
 
   // Un id ausente del catálogo relee products.json del disco: se resuelve una vez por id.
-  const productosPorId = new Map<string, ReturnType<typeof findCatalogProduct>>();
+  const productosPorId = new Map<string, ReturnType<typeof findCatalogProductInterno>>();
   const buscarProducto = (id: string) => {
-    if (!productosPorId.has(id)) productosPorId.set(id, findCatalogProduct(id));
+    if (!productosPorId.has(id)) productosPorId.set(id, findCatalogProductInterno(id));
     return productosPorId.get(id);
   };
 

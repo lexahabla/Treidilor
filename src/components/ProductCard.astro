@@ -8,6 +8,7 @@ import { activeSignal, freshnessOf, DEFAULT_MAX_AGE_HOURS, type PriceSignal } fr
 import { ratingSupport, shownDiscount, verifiedAtOf } from '../lib/commercialClaims';
 import { satisfactionPercent, SATISFACTION_NOTE } from '../lib/satisfaction';
 import { publicText } from '../lib/publicClaims';
+import { precioOculto, textoPrecio } from '../lib/amazonCumplimiento';
 import {
   extractAsinFromUrl,
   getAmazonAddToCartUrl,
@@ -180,6 +181,8 @@ const positivePercent = satisfactionPercent(product);
 const support = ratingSupport(product);
 const verifiedPrice = Boolean(verifiedAtOf(product));
 const negativePercent = 100 - positivePercent;
+// Amazon: sin importe, valoración ni indicador calculado con ellos (lib/amazonCumplimiento.ts).
+const oculto = Boolean(product) && precioOculto(product);
 
 // Formateo de precio en formato moneda EUR
 const formatCurrency = (amount: number) => {
@@ -205,8 +208,8 @@ const parseEuro = (text: string): number | undefined => {
 const radarPayload = {
   id: radarId,
   title: product ? product.title : directTitle,
-  price: product ? formatCurrency(product.price) : (price ?? ''),
-  priceValue: product ? product.price : (price ? parseEuro(price) : undefined),
+  price: product ? textoPrecio(product, formatCurrency) : (price ?? ''),
+  priceValue: product ? (oculto ? undefined : product.price) : (price ? parseEuro(price) : undefined),
   image: product ? product.image : (image ?? ''),
   buyUrl: product
     ? (catalogDirectExitHref || `/checkout/${product.slug ?? product.id}`)
@@ -280,7 +283,7 @@ const radarPayload = {
     </div>
   </article>
 ) : (
-<article class="product-card" id={`product-${product?.id}`} data-layout={layout} data-pc-price={product.price} data-pc-discount={discountPercent ?? ''} data-pc-rating={product.rating ?? ''} data-pc-score={product.conversion_score ?? ''}>
+<article class="product-card" id={`product-${product?.id}`} data-layout={layout} data-pc-price={oculto ? 'sin-precio' : product.price} data-pc-discount={discountPercent ?? ''} data-pc-rating={product.rating ?? ''} data-pc-score={product.conversion_score ?? ''}>
   <!-- Enlace de tarjeta completa: al pasar el cursor toda la tarjeta lleva a
        la ficha. Los elementos con enlace propio (título, categoría, imagen,
        "Comprar ya" y "Mi Radar") quedan por encima (z-index). -->
@@ -366,7 +369,7 @@ const radarPayload = {
     <p class="product-summary">{catalogDescription}</p>
 
     <!-- Satisfaction Bar -->
-    <div class="satisfaction-bar">
+    {!oculto && <div class="satisfaction-bar">
       <div class="satisfaction-header">
         <span class="satisfaction-label sat-positive">{positivePercent}%</span>
         <span class="satisfaction-label sat-negative">{negativePercent}%</span>
@@ -375,15 +378,15 @@ const radarPayload = {
         <div class="satisfaction-fill" style={`width: ${positivePercent}%`} />
       </div>
       <p class="satisfaction-note">{SATISFACTION_NOTE}</p>
-    </div>
+    </div>}
   </div>
 
   <!-- Pie de la Tarjeta: Precio -->
   <div class="card-footer">
     <div class="price-container">
-      <span class="price-label">{verifiedPrice ? 'Precio verificado:' : 'Precio:'}</span>
+      {!oculto && <span class="price-label">{verifiedPrice ? 'Precio verificado:' : 'Precio:'}</span>}
       <div class="price-numbers">
-        <span class="main-price">{formatCurrency(product.price)}</span>
+        <span class:list={['main-price', { 'is-consulta': oculto }]}>{textoPrecio(product, formatCurrency)}</span>
         {shown && (
           <span class="original-price">{formatCurrency(shown.previousPrice)}</span>
         )}
@@ -823,6 +826,7 @@ const radarPayload = {
     -webkit-text-fill-color: transparent;
     background-clip: text;
   }
+  .main-price.is-consulta { font-size: 1.05rem; }
 
   .original-price {
     font-size: 0.9rem;

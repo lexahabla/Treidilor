@@ -36,6 +36,7 @@ import { getComparableOffers } from '../../lib/comparableOffers';
 import { buildOffersView } from '../../lib/offersView';
 import { buildSpecsView } from '../../lib/specsView';
 import { withPublicText } from '../../lib/publicClaims';
+import { precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
 import OffersComparator from '../../components/OffersComparator.astro';
 import { leerDocumento as leerEditorial, publicados as guiasPublicadas } from '../../lib/editorial/articulos';
 import { urlArticulo } from '../../lib/editorial/seo';
@@ -71,6 +72,8 @@ product = applyProductFieldVisibility(product);
 // Textos generados: se descartan cifras sin respaldo (reseñas, % de descuento, análisis propios, rendimiento sin evidencia). Sólo lectura.
 product = withPublicText(product as any) as typeof product;
 displayDescription = cleanMarketplaceSuffix(product.description);
+// Amazon: sin importe, disponibilidad ni valoraciones (lib/amazonCumplimiento.ts). El precio se consulta en la tienda.
+const oculto = precioOculto(product);
 const visibleCustomFields = getVisibleCustomFieldEntries(product);
 
 // Pantalla puente de Compra Delegada: resumen (envío, transportista, vendedor)
@@ -241,7 +244,8 @@ const productSchema = {
   // La marca es el fabricante; el vendedor va en offers.seller (antes se
   // publicaba el comerciante como marca).
   ...(product.brand ? { brand: { '@type': 'Brand', name: product.brand } } : {}),
-  offers: {
+  // Sin importe publicable no hay oferta que declarar.
+  ...(!oculto && { offers: {
     '@type': 'Offer',
     priceCurrency: product.currency || 'EUR',
     price: product.price.toFixed(2),
@@ -251,7 +255,7 @@ const productSchema = {
     // La URL de la propia ficha: el enlace de afiliado nunca viaja en el HTML (sólo en la cabecera Location de /api/redirect).
     url: `https://treidilor.com/producto/${encodeURIComponent(productKey(product as any))}`,
     ...(schemaItemCondition && { itemCondition: schemaItemCondition }),
-  },
+  } }),
   // Sólo con valoración Y recuento sustentados (nunca el 100 por defecto del alta ni un «1» inventado).
   ...(ratingInfo.rating && ratingInfo.count && ratingInfo.origin === 'producto' && {
     aggregateRating: {
@@ -266,13 +270,13 @@ const productSchema = {
 ---
 
 <Layout
-  title={`${product.title} — Análisis y Mejor Precio | Treidilor`}
+  title={`${product.title} — ${oculto ? 'Análisis' : 'Análisis y Mejor Precio'} | Treidilor`}
   description={product.description}
   image={product.image}
   imageAlt={product.title}
   type="product"
   ogTitle={`${product.title} | Treidilor`}
-  ogDescription="Historial de precios y análisis de la mejor opción calidad-precio."
+  ogDescription={oculto ? 'Análisis y características. El precio y la disponibilidad se consultan en Amazon.' : 'Historial de precios y análisis de la mejor opción calidad-precio.'}
 >
   <!-- Schema.org Product estructurado -->
   <script type="application/ld+json" set:html={jsonLd(productSchema)} />
@@ -380,7 +384,7 @@ const productSchema = {
               <circle cx="12" cy="12" r="10" />
               <polyline points="12 6 12 12 16 14" />
             </svg>
-            <span>{verifiedDate ? `Precio verificado el ${verifiedDate}` : 'Precio sin verificar con la tienda'}</span>
+            <span>{oculto ? 'Precio y disponibilidad en Amazon' : verifiedDate ? `Precio verificado el ${verifiedDate}` : 'Precio sin verificar con la tienda'}</span>
           </div>
           <div class="trust-item">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2">
@@ -423,7 +427,9 @@ const productSchema = {
         <!-- Bloque de precio -->
         <div class="price-block">
           <div class="price-row">
-            <span class="price-main">{formatCurrency(product.price)}</span>
+            {oculto
+              ? <a class="price-main is-consulta" href={checkoutUrl}>{textoPrecio(product, formatCurrency)}</a>
+              : <span class="price-main">{formatCurrency(product.price)}</span>}
             {shown && (
               <>
                 <span class="price-original">{formatCurrency(shown.previousPrice)}</span>
@@ -439,7 +445,9 @@ const productSchema = {
           </div>
           <StockAlert product={product as any} />
           <p class="price-disclaimer">
-            {verifiedDate ? (
+            {oculto ? (
+              'El precio y la disponibilidad son los que muestre Amazon en el momento de la compra.'
+            ) : verifiedDate ? (
               <span>✓ Precio verificado el {verifiedDate} · Puede variar en el momento de la compra.</span>
             ) : (
               'Precio no verificado con la tienda · Puede variar en el momento de la compra en la tienda.'
@@ -551,8 +559,8 @@ const productSchema = {
           data-radar-toggle
           data-radar-id={productKey(product)}
           data-radar-title={product.title}
-          data-radar-price={formatCurrency(product.price)}
-          data-radar-price-value={product.price}
+          data-radar-price={textoPrecio(product, formatCurrency)}
+          data-radar-price-value={oculto ? undefined : product.price}
           data-radar-image={product.image}
           data-radar-url={checkoutUrl}
           data-radar-store={/ali/i.test(product.merchant ?? '') ? 'aliexpress' : 'amazon'}
@@ -568,7 +576,7 @@ const productSchema = {
           </svg>
           <span>Guardar en Mi Radar gratis</span>
         </button>
-        <p class="cta-radar-micro">Organiza tus compras, pon avisos de fecha y recibe el histórico de precio en tu panel.</p>
+        <p class="cta-radar-micro">{oculto ? 'Organiza tus compras y pon avisos de fecha en tu panel.' : 'Organiza tus compras, pon avisos de fecha y recibe el histórico de precio en tu panel.'}</p>
 
         <!-- Acciones secundarias: ficha técnica -->
         <div class="cta-support-row">
@@ -666,9 +674,9 @@ const productSchema = {
     <!-- ======================================================
          HISTÓRICO DE PRECIO (captura progresiva, 1 punto/día)
          ====================================================== -->
-    <section class="price-history-section container" id="historico-precio">
+    {!oculto && <section class="price-history-section container" id="historico-precio">
       <PriceHistoryChart product={product as any} currentPrice={product.price} verifiedAt={verifiedAtOf(product)} shippingText={shippingIsFree ? 'gratis (dato de la tienda)' : shippingCost !== null ? `${new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(shippingCost)} (dato de la tienda)` : null} />
-    </section>
+    </section>}
 
     <OffersComparator view={offersView} />
 
@@ -817,7 +825,7 @@ const productSchema = {
           <div class="step-body">
             <h3 class="step-title">Confirmas el resumen</h3>
             <p class="step-text">
-              Revisas artículo, precio, el plazo de entrega si la tienda lo indica y la tienda vendedora
+              Revisas artículo{oculto ? '' : ', precio'}, el plazo de entrega si la tienda lo indica y la tienda vendedora
               que gestionará la compra antes de salir.
             </p>
           </div>
@@ -1012,7 +1020,7 @@ const productSchema = {
                 class="alt-image"
               />
               <h3 class="alt-title">{cleanMarketplaceSuffix(p.title)}</h3>
-              <span class="alt-price">{formatCurrency(p.price)}</span>
+              <span class="alt-price">{textoPrecio(p, formatCurrency)}</span>
               {p.rating && (
                 <span class="alt-rating">
                   <svg width="12" height="12" viewBox="0 0 20 20" fill="#f59e0b">
@@ -1042,7 +1050,7 @@ const productSchema = {
                 class="alt-image"
               />
               <h3 class="alt-title">{cleanMarketplaceSuffix(p.title)}</h3>
-              <span class="alt-price">{formatCurrency(p.price)}</span>
+              <span class="alt-price">{textoPrecio(p, formatCurrency)}</span>
               {p.rating && (
                 <span class="alt-rating">
                   <svg width="12" height="12" viewBox="0 0 20 20" fill="#f59e0b">
@@ -1072,7 +1080,7 @@ const productSchema = {
                 class="alt-image"
               />
               <h3 class="alt-title">{cleanMarketplaceSuffix(p.title)}</h3>
-              <span class="alt-price">{formatCurrency(p.price)}</span>
+              <span class="alt-price">{textoPrecio(p, formatCurrency)}</span>
               {p.rating && (
                 <span class="alt-rating">
                   <svg width="12" height="12" viewBox="0 0 20 20" fill="#f59e0b">
@@ -1102,7 +1110,7 @@ const productSchema = {
                 class="alt-image"
               />
               <h3 class="alt-title">{cleanMarketplaceSuffix(p.title)}</h3>
-              <span class="alt-price">{formatCurrency(p.price)}</span>
+              <span class="alt-price">{textoPrecio(p, formatCurrency)}</span>
               {p.rating && (
                 <span class="alt-rating">
                   <svg width="12" height="12" viewBox="0 0 20 20" fill="#f59e0b">
@@ -1854,6 +1862,8 @@ const productSchema = {
     color: #ffffff;
     line-height: 1;
   }
+  /* Amazon: el importe no se publica; el texto lleva a la confirmación de salida. */
+  .price-main.is-consulta { font-size: 1.5rem; line-height: 1.2; color: #60a5fa; text-decoration: underline; text-underline-offset: 4px; }
   .price-original {
     font-size: 1.1rem;
     color: var(--color-text-dim);

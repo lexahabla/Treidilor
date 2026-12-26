@@ -63,7 +63,7 @@ const others = rows.filter((r) => r !== specs && r !== pros);
                         <span class="mc-pill-green" aria-label={`Descuento verificado del ${c.discountPct}%`}>-{c.discountPct}%</span>
                       </p>
                     )}
-                    <div class="satisfaction-bar" role="img" aria-label={`Indicador orientativo de Treidilor: ${c.satisfaction}% positivo, ${100 - c.satisfaction}% negativo`}>
+                    {c.satisfaction !== null && <div class="satisfaction-bar" role="img" aria-label={`Indicador orientativo de Treidilor: ${c.satisfaction}% positivo, ${100 - c.satisfaction}% negativo`}>
                       <div class="satisfaction-header" aria-hidden="true">
                         <span class="satisfaction-label sat-positive">{c.satisfaction}%</span>
                         <span class="satisfaction-label sat-negative">{100 - c.satisfaction}%</span>
@@ -72,7 +72,7 @@ const others = rows.filter((r) => r !== specs && r !== pros);
                         <div class="satisfaction-fill" style={`width: ${c.satisfaction}%`}></div>
                       </div>
                       <p class="satisfaction-note">{SATISFACTION_NOTE}</p>
-                    </div>
+                    </div>}
                   </div>
                 </th>
               ))}

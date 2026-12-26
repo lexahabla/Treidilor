@@ -21,6 +21,7 @@ import type { APIRoute } from 'astro';
 import { getCatalogProducts } from '../../../../lib/catalog';
 import { getGlobalCatalogSort, sortCatalogProducts } from '../../../../lib/catalogSort';
 import { isValidApiToken, unauthorizedApiResponse } from '../../../../lib/apiAuth';
+import { precioOculto } from '../../../../lib/amazonCumplimiento';
 
 export const prerender = false;
 
@@ -37,8 +38,8 @@ export const GET: APIRoute = ({ request, url }) => {
 
   let products = getCatalogProducts();
   if (category) products = products.filter((p) => (p.category ?? '').toLowerCase() === category);
-  if (minPrice != null) products = products.filter((p) => p.price >= minPrice);
-  if (maxPrice != null) products = products.filter((p) => p.price <= maxPrice);
+  if (minPrice != null) products = products.filter((p) => !precioOculto(p) && p.price >= minPrice);
+  if (maxPrice != null) products = products.filter((p) => !precioOculto(p) && p.price <= maxPrice);
 
   const rawSort = (url.searchParams.get('sort') ?? '').trim().toLowerCase();
   const sortKey = rawSort || getGlobalCatalogSort();
@@ -55,7 +56,7 @@ export const GET: APIRoute = ({ request, url }) => {
     id: p.id,
     title: p.title,
     description: p.description,
-    price: p.price,
+    price: precioOculto(p) ? null : p.price, // Amazon: importe no publicable
     originalPrice: p.originalPrice ?? null,
     currency: 'EUR',
     category: p.category,

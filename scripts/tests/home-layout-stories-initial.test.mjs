@@ -36,7 +36,7 @@ const CATS = [
   { id: 'auriculares', name: 'Auriculares', slug: 'auriculares', parentId: 'sonido' },
 ];
 let n = 0;
-const prod = (cat, price, over = {}) => { n++; return { id: `p${n}`, title: `Producto de ${cat} número ${n} con un nombre bastante largo para comprobar el recorte del título en la pantalla`, price, currency: 'EUR', inStock: true, image: `https://cdn.example.com/img/p${n}.jpg`, network: 'amazon', merchant: 'Amazon', category: cat, category_id: cat, ...over }; };
+const prod = (cat, price, over = {}) => { n++; return { id: `p${n}`, title: `Producto de ${cat} número ${n} con un nombre bastante largo para comprobar el recorte del título en la pantalla`, price, currency: 'EUR', inStock: true, image: `https://cdn.example.com/img/p${n}.jpg`, network: 'awin', merchant: 'Amazon', category: cat, category_id: cat, ...over }; };
 const withDiscount = (p, previous) => ({ ...p, extra: { observations: [{ capturedAt: '2026-11-12T08:00:00Z', verifiedAt: '2026-11-12T08:00:01Z', price: p.price, originalPrice: previous, context: { currency: 'EUR' } }] } });
 const input = (products, over = {}) => ({ products, categories: CATS, retiredIds: new Set(), imageOk: () => true, now: NOW, ...over });
 const catalog = () => {
@@ -84,7 +84,7 @@ test('categorías: portada de categoría con enlace a la categoría y productos 
   assert.match(inf.screens[0].text, /producto/);
   assert.match(inf.screens[0].text, /Portátiles \(\d+\)/, 'usa subcategorías reales («informatica--portatiles»)');
   assert.ok(inf.screens.slice(1).every((x) => x.link.type === 'product' && x.buttonLabel === 'Ver producto'));
-  for (const x of inf.screens.slice(1)) assert.match(x.text, /€ en Amazon/);
+  for (const x of inf.screens.slice(1)) assert.match(x.text, /€ en Awin/);
   assert.match(inf.screens[1].text, /precio del 13\/11\/2026/, 'el precio lleva la fecha del día');
   // precios reales (los de la ficha), con formato español
   const priceOf = (id) => catalog().find((p) => p.id === id).price;
@@ -102,7 +102,7 @@ test('una categoría sin productos presentables se omite y se explica; una con u
   assert.match(row.reason, /Sonido/);
   const hogar = r.stories.find((s) => s.id === 'hogar');
   assert.equal(hogar.screens.length, 1);
-  assert.match(hogar.screens[0].text, /60,00 € en Amazon/);
+  assert.match(hogar.screens[0].text, /60,00 € en Awin/);
   assert.equal(hogar.screens[0].link.type, 'category');
   // sin ningún producto: nada que crear
   const none = IS.buildInitialStories(input([]));
@@ -127,7 +127,7 @@ test('Bajadas de precio: sólo descuentos VERIFICADOS (observación coherente co
   const r = IS.buildInitialStories(input(catalog()));
   const b = r.stories.find((s) => s.id === 'bajadas');
   assert.equal(b.screens.length, 2, 'sólo los dos productos con observación verificada');
-  assert.match(b.screens[0].text, /−50 % verificado: 80,00 € \(antes 160,00 €\) en Amazon · verificado el 12\/11\/2026/);
+  assert.match(b.screens[0].text, /−50 % verificado: 80,00 € \(antes 160,00 €\) en Awin · verificado el 12\/11\/2026/);
   assert.match(b.screens[1].text, /−25 % verificado: 9,00 € \(antes 12,00 €\)/);
   // «originalPrice» suelto (sin observación verificada) no es descuento
   const loose = catalog().map((p) => ({ ...p, originalPrice: p.price * 2, extra: undefined }));

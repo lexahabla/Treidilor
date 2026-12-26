@@ -19,6 +19,7 @@ import { dataFile } from './paths';
 import { readJsonArrayFile } from './jsonStore';
 import { readDeletedIds, DELETED_FILE_PATH } from './deletedProducts';
 import { withResolvedBrand } from './brandResolve';
+import { sinRolesDePrecio, vistaPublica } from './amazonVistaPublica';
 
 const DATA_FILE_PATH = dataFile('products.json');
 
@@ -36,7 +37,7 @@ const DATA_FILE_PATH = dataFile('products.json');
  * en cargar o pareciera "caído". Al no cambiar los ficheros entre peticiones
  * normales, se reutiliza el resultado tal cual (misma salida, cero coste).
  */
-let catalogCache: { products: Product[]; key: string; duplicados?: Map<string, Product> } | null = null;
+let catalogCache: { products: Product[]; internos: Product[]; key: string; duplicados?: Map<string, Product> } | null = null;
 
 /**
  * Duplicados históricos (clase 1, misma publicación importada varias veces): la ficha secundaria lleva
@@ -115,11 +116,27 @@ function mergeProducts(base: Product, overlay: Product): Product {
   return merged as unknown as Product;
 }
 
+/**
+ * Catálogo PÚBLICO: es el que usa cualquier página, componente o API que llegue a un visitante. Las fichas de Amazon salen sin importe,
+ * disponibilidad ni valoraciones (`amazonVistaPublica.ts`); las demás, tal cual.
+ */
 export function getCatalogProducts(): Product[] {
+  return [...cargarCatalogo().products];
+}
+
+/**
+ * Las mismas fichas con sus datos guardados completos. SÓLO para procesos internos que no publican (alertas, historial, métricas del
+ * panel, agentes con token y la redirección de salida): con la vista pública leerían un precio 0 en Amazon. Nunca para pintar una página.
+ */
+export function getCatalogProductsInterno(): Product[] {
+  return [...cargarCatalogo().internos];
+}
+
+function cargarCatalogo(): NonNullable<typeof catalogCache> {
   // Caché por mtime: si ninguno de los dos ficheros cambió desde la última
   // llamada, se devuelve el resultado ya calculado (ver comentario arriba).
   const cacheKey = `${statMtime(DATA_FILE_PATH)}:${statMtime(DELETED_FILE_PATH)}`;
-  if (catalogCache && catalogCache.key === cacheKey) return [...catalogCache.products];
+  if (catalogCache && catalogCache.key === cacheKey) return catalogCache;
 
   // Lectura tolerante: si el JSON está a medio escribir, `readJsonArrayFile`
   // reintenta y devuelve la última versión válida (antes devolvía `[]` y la
@@ -163,8 +180,10 @@ export function getCatalogProducts(): Product[] {
   );
 
   const { visibles, duplicados } = separarDuplicados(merged);
-  catalogCache = { products: visibles, key: cacheKey, duplicados };
-  return [...visibles];
+  const publicos = visibles.map((p) => vistaPublica(p));
+  const ocultas = new Set(publicos.filter((p) => (p as { precioOculto?: boolean }).precioOculto).map((p) => p.id));
+  catalogCache = { products: publicos.map((p) => sinRolesDePrecio(p, (id) => ocultas.has(id))), internos: visibles, key: cacheKey, duplicados };
+  return catalogCache;
 }
 
 /**
@@ -207,6 +226,15 @@ export function productKey(product: Product): string {
  * nuevas basadas en slug (/producto/auriculares-wireless-pro).
  */
 export function findCatalogProduct(key?: string | null): Product | undefined {
+  return buscarFicha(key, getCatalogProducts(), vistaPublica);
+}
+
+/** Como `findCatalogProduct`, con los datos guardados completos. Mismas restricciones de uso que `getCatalogProductsInterno`. */
+export function findCatalogProductInterno(key?: string | null): Product | undefined {
+  return buscarFicha(key, getCatalogProductsInterno(), (p) => p);
+}
+
+function buscarFicha(key: string | null | undefined, products: Product[], vista: (p: Product) => Product): Product | undefined {
   const raw = (key ?? '').trim();
   if (!raw) return undefined;
   const needle = raw.toLowerCase();
@@ -214,8 +242,6 @@ export function findCatalogProduct(key?: string | null): Product | undefined {
   try {
     decodedNeedle = decodeURIComponent(needle);
   } catch {}
-
-  const products = getCatalogProducts();
 
   const found = (
     products.find((p) => (p.slug ?? '').toLowerCase() === needle) ??
@@ -238,7 +264,7 @@ export function findCatalogProduct(key?: string | null): Product | undefined {
     });
     if (rawMatch && !rawMatch.retirado) {
       const probe = validateSingleProduct(rawMatch);
-      return (probe ?? rawMatch) as Product;
+      return vista((probe ?? rawMatch) as Product);
     }
   } catch (err) {
     console.warn('[Catalog] Error en fallback de findCatalogProduct:', err);

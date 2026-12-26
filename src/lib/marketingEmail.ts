@@ -20,7 +20,7 @@ import { dataFile } from './paths';
 import { getSmtpConfig, sendGenericMailSmtp } from './mailer';
 import { getAllRadarUsers, markBirthdayGreetingSent, markCartReminderSent } from './radarAuth';
 import { getRadar } from './radarStore';
-import { findCatalogProduct, productKey } from './catalog';
+import { findCatalogProductInterno, productKey } from './catalog';
 import type { PublicRadarUser } from './radarAuth';
 import type { PendingExit } from '../types/radar';
 
@@ -178,7 +178,7 @@ export function buildCartRecoveryHtml(name: string, exits: PendingExit[]): strin
   const origin = siteOrigin();
   const rows = exits
     .map((exit) => {
-      const product = findCatalogProduct(exit.productId);
+      const product = findCatalogProductInterno(exit.productId);
       const productUrl = product ? `${origin}/p/${encodeURIComponent(productKey(product))}` : `${origin}/p/${encodeURIComponent(exit.productId)}`;
       // Salida al carrito/pasarela del comerciante: buildPurchaseUrl prioriza
       // buyNowUrl (checkout directo) y para Amazon genera la ficha del producto con el tag.

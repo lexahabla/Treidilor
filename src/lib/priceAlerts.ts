@@ -1,4 +1,4 @@
-import { findCatalogProduct } from './catalog';
+import { findCatalogProductInterno } from './catalog';
 import { readAliCatalogUnified } from './aliexpressCatalog';
 import { sendGenericMailSmtp } from './mailer';
 import { findRadarUserById } from './radarAuth';
@@ -63,7 +63,7 @@ interface CurrentPrice {
 
 /** Precio actual: catálogo interno → caché de AliExpress → null. */
 export function resolveCurrentPrice(product: SavedProduct): CurrentPrice | null {
-  const catalog = findCatalogProduct(product.id);
+  const catalog = findCatalogProductInterno(product.id);
   if (catalog && typeof catalog.price === 'number' && Number.isFinite(catalog.price)) {
     // Las alertas son en EUR: no se compara contra otra moneda.
     if (catalog.currency && String(catalog.currency).toUpperCase() !== 'EUR') return null;

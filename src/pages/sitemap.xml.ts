@@ -3,7 +3,7 @@
  * canónica (/producto/<clave>) y la fecha de última actualización conocida. Se genera en cada petición desde el catálogo (no se fija en código).
  */
 import type { APIRoute } from 'astro';
-import { getCatalogProducts, productKey } from '../lib/catalog';
+import { getCatalogProductsInterno, productKey } from '../lib/catalog';
 import { leerDocumento, publicados } from '../lib/editorial/articulos';
 
 export const prerender = false;
@@ -16,7 +16,7 @@ export const GET: APIRoute = ({ site }) => {
   const base = (site?.toString() ?? 'https://treidilor.com/').replace(/\/$/, '');
   const urls: string[] = PAGINAS.map((p) => `  <url><loc>${escapar(base + p)}</loc></url>`);
   const vistos = new Set<string>();
-  for (const p of getCatalogProducts()) {
+  for (const p of getCatalogProductsInterno()) { // sólo se publican la URL y la fecha de la ficha
     const clave = productKey(p); if (!clave || vistos.has(clave)) continue; vistos.add(clave);
     const any = p as unknown as Record<string, unknown>;
     const mod = fecha(any.updatedAt ?? any.lastPriceSync ?? any.createdAt);

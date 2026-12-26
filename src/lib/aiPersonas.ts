@@ -24,17 +24,20 @@
  */
 
 import { getCatalogProducts } from './catalog';
+import { precioOculto, TEXTO_PRECIO_AMAZON } from './amazonCumplimiento';
 
 /** Extracto compacto del catálogo aprobado (más relevante primero). */
 export function buildCatalogExcerpt(limit = 60): string {
-  return getCatalogProducts()
-    .filter((p) => p.audit_status !== 'rejected')
-    .sort((a, b) => (b.conversion_score ?? 0) - (a.conversion_score ?? 0))
-    .slice(0, limit)
+  const aprobados = getCatalogProducts().filter((p) => p.audit_status !== 'rejected');
+  const conDatos = aprobados.filter((p) => !precioOculto(p)).sort((a, b) => (b.conversion_score ?? 0) - (a.conversion_score ?? 0));
+  // Las fichas sin importe ni valoración publicables no puntúan: entran en proporción a su número (orden estable) para no desaparecer.
+  const sinDatos = aprobados.filter(precioOculto);
+  const cupo = aprobados.length ? Math.min(sinDatos.length, Math.max(limit - conDatos.length, Math.round((limit * sinDatos.length) / aprobados.length))) : 0;
+  return [...conDatos.slice(0, limit - cupo), ...sinDatos.slice(0, cupo)]
     .map((p) => {
       const slug = p.slug || p.id;
-      const price = p.price ? `${p.price.toFixed(2)}€` : 'sin precio';
-      const rating = p.rating ? `${p.rating}/5` : 'sin valorar';
+      const price = precioOculto(p) ? TEXTO_PRECIO_AMAZON : p.price ? `${p.price.toFixed(2)}€` : 'sin precio';
+      const rating = precioOculto(p) ? 'valoración no publicada' : p.rating ? `${p.rating}/5` : 'sin valorar';
       const pros = (p.pros ?? []).slice(0, 2).join('; ') || 'sin datos';
       return `- [${slug}] "${p.title}" · ${p.category || 'General'} · ${price} · ${rating} · Pros: ${pros}`;
     })

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { dataFile } from './paths';
 import { trackEvent } from './analytics';
-import { findCatalogProduct } from './catalog';
+import { findCatalogProductInterno } from './catalog';
 import {
   BUYER_PROFILE_MAX,
   collapseBuyerProfilesByUsage,
@@ -798,7 +798,7 @@ export function resolveExit(userId: string, productId: string, status: 'purchase
   // que una salida pasa a 'purchased'.
   if (status === 'purchased' && exit && exit.status !== 'purchased') {
     try {
-      const product = findCatalogProduct(productId);
+      const product = findCatalogProductInterno(productId);
       trackEvent({
         type: 'purchase',
         productId,

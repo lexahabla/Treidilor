@@ -11,7 +11,7 @@
  * ==============================================================================
  */
 import type { APIRoute } from 'astro';
-import { getCatalogProducts } from '../../../../lib/catalog';
+import { getCatalogProductsInterno } from '../../../../lib/catalog';
 import { audit, authenticate, authFailureResponse, automationEnabled, automationJson, clientIpOf, disabledResponse } from '../../../../lib/automationApi';
 import { buildCatalogPage, parseCatalogQuery } from '../../../../lib/automationCatalog';
 
@@ -29,7 +29,7 @@ export const GET: APIRoute = ({ request }) => {
     return automationJson(400, { success: false, code: 'parametros_no_validos', message: parsed.message });
   }
   try {
-    const page = buildCatalogPage(getCatalogProducts() as Array<Record<string, any>>, parsed.query);
+    const page = buildCatalogPage(getCatalogProductsInterno() as Array<Record<string, any>>, parsed.query);
     audit({ ...base, event: 'peticion', status: 200, items: page.products.length });
     return automationJson(200, { success: true, schema: 'automation-catalog/1', generatedAt: new Date().toISOString(), ...page });
   } catch {

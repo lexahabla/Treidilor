@@ -21,7 +21,7 @@ const read = (p) => fs.readFileSync(new URL(`../../${p}`, import.meta.url), 'utf
 const code = (p) => read(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 const obs = (price, original) => ({ capturedAt: '2026-11-08T10:00:00Z', verifiedAt: '2026-11-08T10:00:01Z', price, originalPrice: original, context: { currency: 'EUR' } });
-const prod = (i, over = {}) => ({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10 * i, category: 'Sonido', category_id: 'sonido', network: 'amazon', merchant: 'X', currency: 'EUR', inStock: true, image: `/images/products/p${i}.jpg`, affiliateUrl: 'https://x/', sourceId: `S${i}`, extra: {}, ...over });
+const prod = (i, over = {}) => ({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10 * i, category: 'Sonido', category_id: 'sonido', network: 'awin', merchant: 'X', currency: 'EUR', inStock: true, image: `/images/products/p${i}.jpg`, affiliateUrl: 'https://x/', sourceId: `S${i}`, extra: {}, ...over });
 function seed() {
   fs.writeFileSync(`${dir}/products.json`, JSON.stringify([
     prod(1, { price: 100, originalPrice: 160, extra: { observations: [obs(100, 160)] } }),

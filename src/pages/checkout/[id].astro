@@ -24,6 +24,7 @@ import { captureDateOf, formatDateEs, ratingSupport, shownDiscount, verifiedAtOf
 import { getComparableOffers } from '../../lib/comparableOffers';
 import StockBadge from '../../components/StockBadge.astro';
 import StockAlert from '../../components/StockAlert.astro';
+import { precioOculto, textoPrecio, TEXTO_STOCK_AMAZON } from '../../lib/amazonCumplimiento';
 
 // ---------------------------------------------------------------------------
 // Resolución del producto (slug canónico o id legado)
@@ -40,6 +41,8 @@ if (!product || !product.affiliateUrl) {
 }
 
 const pricing = product.pricing;
+// Amazon: importe, disponibilidad y plazo los muestra la propia tienda.
+const oculto = precioOculto(product);
 const hooks = product.conversionHooks;
 // Disponibilidad: sólo se afirma «En stock» si la fuente lo declara (`inStock === true`); lo desconocido no es «en stock».
 const stockStatus: 'En stock' | 'Pocas unidades' | 'Agotado' | 'Disponibilidad no indicada' =
@@ -74,6 +77,8 @@ const discountPercent = shown ? shown.pct : null;
 const deliveryEstimate =
   stockStatus === 'Agotado'
     ? 'Sin previsión de entrega'
+    : oculto
+      ? 'Lo indica Amazon al finalizar la compra'
     : shippingDays != null
       ? `${shippingDays <= 1 ? '24 h' : `${shippingDays} días`} según la tienda${capturedDate ? ` (a fecha de captura, ${capturedDate})` : ' (sin fecha de captura)'}; puede haber cambiado`
       : 'No indicado';
@@ -218,7 +223,7 @@ const isSoldOut = stockStatus === 'Agotado';
           <dl class="order-lines">
             <div class="order-line">
               <dt>Artículo (uds. 1)</dt>
-              <dd>{formatCurrency(product.price)}</dd>
+              <dd>{textoPrecio(product, formatCurrency)}</dd>
             </div>
             <div class="order-line">
               <dt>Envío estimado</dt>
@@ -250,16 +255,18 @@ const isSoldOut = stockStatus === 'Agotado';
                 {shown && (
                   <span class="total-original">{formatCurrency(shown.previousPrice)}</span>
                 )}
-                <strong class="total-main">{formatCurrency(product.price)}</strong>
+                <strong class:list={['total-main', { 'is-consulta': oculto }]}>{oculto ? 'El que indique Amazon' : formatCurrency(product.price)}</strong>
               </dd>
             </div>
           </dl>
 
           <p class="price-note">
-            {pricing?.priceLastChecked
+            {oculto
+              ? 'Treidilor no publica el precio de esta ficha: se consulta en Amazon.'
+              : pricing?.priceLastChecked
               ? `Precio verificado el ${pricing.priceLastChecked}.`
               : 'Precio pendiente de verificar con la tienda.'}
-            Puede variar en el momento de la compra; el importe definitivo lo fija {provider}.
+            {!oculto && 'Puede variar en el momento de la compra; '}{oculto ? ' El' : 'el'} importe definitivo lo fija {provider}.
           </p>
         </article>
 
@@ -274,9 +281,9 @@ const isSoldOut = stockStatus === 'Agotado';
               Gestiona el cobro, el envío y las condiciones de este pedido
               (plazos, devoluciones y garantía, según indique la tienda).
             </p>
-            <span class:list={['stock-pill', { 'is-low': stockStatus === 'Pocas unidades', 'is-out': isSoldOut }]}>
+            <span class:list={['stock-pill', { 'is-low': stockStatus === 'Pocas unidades', 'is-out': isSoldOut, 'is-consulta': oculto }]}>
               <span class="stock-dot" aria-hidden="true"></span>
-              {stockStatus}
+              {oculto ? TEXTO_STOCK_AMAZON : stockStatus}
             </span>
           </div>
 
@@ -299,7 +306,7 @@ const isSoldOut = stockStatus === 'Agotado';
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
-              {verifiedDate ? `Precio verificado el ${verifiedDate}` : 'Precio y disponibilidad no verificados'}
+              {oculto ? 'Precio y disponibilidad: se consultan en Amazon' : verifiedDate ? `Precio verificado el ${verifiedDate}` : 'Precio y disponibilidad no verificados'}
             </li>
           </ul>
 
@@ -745,6 +752,7 @@ const isSoldOut = stockStatus === 'Agotado';
     font-weight: 800;
     color: #ffffff;
   }
+  .total-main.is-consulta { font-size: 1.1rem; }
   .price-note {
     font-size: 0.75rem;
     color: var(--color-text-dim);
@@ -798,6 +806,7 @@ const isSoldOut = stockStatus === 'Agotado';
     padding: 0.25rem 0.7rem;
     border-radius: 999px;
   }
+  .stock-pill.is-consulta { color: #94a3b8; background: rgba(148, 163, 184, 0.12); border-color: rgba(148, 163, 184, 0.3); }
   .stock-pill.is-low {
     color: #f59e0b;
     background: rgba(245, 158, 11, 0.1);

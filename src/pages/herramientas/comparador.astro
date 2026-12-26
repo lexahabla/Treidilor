@@ -13,6 +13,7 @@ import { getCrossMerchantOffers } from '../../lib/productNetwork';
 import { getCategoryById } from '../../lib/categories';
 import { areSameProductType } from '../../lib/curation';
 import { shownDiscount } from '../../lib/commercialClaims';
+import { precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
 
 export const prerender = false;
 
@@ -87,7 +88,7 @@ const compareSearchItems = optionGroups.flatMap((group) =>
   group.products.map((product) => ({
     key: productKey(product),
     title: cleanMarketplaceSuffix(product.title),
-    price: formatCurrency(product.price),
+    price: textoPrecio(product, formatCurrency),
     image: product.image,
     merchant: product.merchant,
     categoryId: group.id,
@@ -168,8 +169,9 @@ if (baseProduct) {
         priceDelta < 0
           ? `Añade ${formatCurrency(Math.abs(priceDelta))} sobre tu selección a cambio de prestaciones superiores.`
           : 'Es la opción premium vinculada a este producto.',
-      similar:
-        'Misma gama y uso, con valoraciones contrastadas: la alternativa directa si tu selección no te convence.',
+      similar: precioOculto(best.product) || precioOculto(baseProduct)
+        ? 'Mismo tipo de producto, vinculado a tu selección: compara características y consulta el precio en cada tienda.'
+        : 'Misma gama y uso, con valoraciones contrastadas: la alternativa directa si tu selección no te convence.',
     };
     alternativeVerdict = { product: best.product, role: best.role, note: notes[best.role] };
   }
@@ -261,7 +263,7 @@ const pageDescription = baseProduct
             <span class="comparator-picked-tag">Producto elegido</span>
             <h2 class="comparator-picked-title">{cleanMarketplaceSuffix(baseProduct.title)}</h2>
             <p class="comparator-picked-meta">
-              <strong>{formatCurrency(baseProduct.price)}</strong>
+              <strong>{textoPrecio(baseProduct, formatCurrency)}</strong>
               {shownDiscount(baseProduct) && (
                 <span class="comparator-picked-old">{formatCurrency(shownDiscount(baseProduct)!.previousPrice)}</span>
               )}
@@ -306,7 +308,7 @@ const pageDescription = baseProduct
               <span class="comparator-verdict-info">
                 <span class="comparator-verdict-name">{cleanMarketplaceSuffix(alternativeVerdict.product.title)}</span>
                 <span class="comparator-verdict-price">
-                  {formatCurrency(alternativeVerdict.product.price)}
+                  {textoPrecio(alternativeVerdict.product, formatCurrency)}
                   {typeof alternativeVerdict.product.rating === 'number' && (
                     <span class="comparator-verdict-rating">★ {alternativeVerdict.product.rating.toFixed(1)}</span>
                   )}

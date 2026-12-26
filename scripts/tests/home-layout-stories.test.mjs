@@ -28,8 +28,8 @@ const screen = (id, over = {}) => ({ id, image: '/images/products/a.jpg', title:
 const story = (id, over = {}) => ({ id, name: `Historia ${id}`, status: 'borrador', screens: [screen('p1')], ...over });
 const seed = () => {
   fs.writeFileSync(f('products.json'), JSON.stringify([
-    { id: 'p1', slug: 'p1', title: 'P1', price: 10, category: 'Sonido', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://x/', sourceId: 'P1', extra: {} },
-    { id: 'p2', slug: 'p2', title: 'Sin precio', price: 0, category: 'Sonido', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://x/', sourceId: 'P2', extra: {} },
+    { id: 'p1', slug: 'p1', title: 'P1', price: 10, category: 'Sonido', network: 'awin', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://x/', sourceId: 'P1', extra: {} },
+    { id: 'p2', slug: 'p2', title: 'Sin precio', price: 0, category: 'Sonido', network: 'awin', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://x/', sourceId: 'P2', extra: {} },
   ]));
   fs.writeFileSync(f('categories.json'), JSON.stringify([{ id: 'sonido', name: 'Sonido', slug: 'sonido', icon: '🎧', keywords: [] }]));
   fs.writeFileSync(f('sections.json'), '[]');

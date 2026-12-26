@@ -113,12 +113,31 @@ export const ratingOfProduct = (p: any): number => {
   return r * 100000 + rc;
 };
 
+const precioAsc = (p: any): number => (p.precioOculto === true ? Number.MAX_SAFE_INTEGER : Number(p.price) || 0);
+
 export const discountPctOfProduct = (p: any): number => {
   const orig = Number(p.originalPrice) || 0;
   const curr = Number(p.price) || 0;
   if (orig <= 0 || curr <= 0 || orig <= curr) return 0;
   return Math.round(((orig - curr) / orig) * 100);
 };
+
+/**
+ * Criterios basados en puntuación: una ficha sin valoración ni importe publicables (Amazon) no puntúa. En vez de caer al final (o de
+ * encabezar un empate por su id) se INTERCALA en proporción a su número, a partir de `desde`: posición neutra que no depende de ningún
+ * dato guardado. Entre ellas manda el orden estable del id. Sin fichas así, la lista sale tal cual.
+ */
+function intercalarSinDatos<T>(ordenados: T[], desde = 0): T[] {
+  const sinDatos = ordenados.filter((p: any) => p?.precioOculto === true).sort((a: any, b: any) => (String(a.id) < String(b.id) ? -1 : 1));
+  if (!sinDatos.length) return ordenados;
+  const conDatos = ordenados.filter((p: any) => p?.precioOculto !== true);
+  const out = conDatos.slice(0, desde);
+  const resto = conDatos.slice(desde);
+  const total = resto.length + sinDatos.length;
+  let r = 0; let s = 0;
+  for (let n = 0; n < total; n++) out.push(s < sinDatos.length && (r >= resto.length || (n + 1) * sinDatos.length >= (s + 0.5) * total) ? sinDatos[s++] : resto[r++]);
+  return out;
+}
 
 /**
  * Ordena una lista de productos según cualquiera de los 11 criterios soportados
@@ -137,7 +156,7 @@ export function sortCatalogProducts<T = any>(products: T[], sortKey: string): T[
       return list.sort((a: any, b: any) => (Number(b.price) || 0) - (Number(a.price) || 0));
 
     case 'precio_asc':
-      return list.sort((a: any, b: any) => (Number(a.price) || 0) - (Number(b.price) || 0));
+      return list.sort((a: any, b: any) => precioAsc(a) - precioAsc(b)); // sin importe publicado: al final, nunca como «el más barato»
 
     case 'valoracion':
       return list.sort((a: any, b: any) => ratingOfProduct(b) - ratingOfProduct(a));
@@ -154,9 +173,9 @@ export function sortCatalogProducts<T = any>(products: T[], sortKey: string): T[
           : Boolean(p.category_id || p.category)
             ? 0.5
             : 0;
-      return list.sort(
+      return intercalarSinDatos(list.sort(
         (a: any, b: any) => isPub(b) - isPub(a) || scoreOfProduct(b) - scoreOfProduct(a)
-      );
+      ));
     }
 
     case 'ranking': {
@@ -164,11 +183,12 @@ export function sortCatalogProducts<T = any>(products: T[], sortKey: string): T[
       let pos = new Map<string, number>();
       try { pos = estadoComercial().posicion; } catch { /* sin ranking: orden por puntuación */ }
       const posOf = (p: any) => pos.get(String(p.id)) ?? Number.MAX_SAFE_INTEGER;
-      return list.sort((a: any, b: any) => posOf(a) - posOf(b) || scoreOfProduct(b) - scoreOfProduct(a) || (String(a.id) < String(b.id) ? -1 : 1));
+      const ordenados = list.sort((a: any, b: any) => posOf(a) - posOf(b) || scoreOfProduct(b) - scoreOfProduct(a) || (String(a.id) < String(b.id) ? -1 : 1));
+      return intercalarSinDatos(ordenados, ordenados.filter((p: any) => pos.has(String(p.id)) && p.precioOculto !== true).length);
     }
 
     case 'score':
-      return list.sort((a: any, b: any) => scoreOfProduct(b) - scoreOfProduct(a));
+      return intercalarSinDatos(list.sort((a: any, b: any) => scoreOfProduct(b) - scoreOfProduct(a)));
 
     case 'nombre':
       return list.sort((a: any, b: any) =>
@@ -197,6 +217,6 @@ export function sortCatalogProducts<T = any>(products: T[], sortKey: string): T[
       return list;
 
     default:
-      return list.sort((a: any, b: any) => scoreOfProduct(b) - scoreOfProduct(a));
+      return intercalarSinDatos(list.sort((a: any, b: any) => scoreOfProduct(b) - scoreOfProduct(a)));
   }
 }

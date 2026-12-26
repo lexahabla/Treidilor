@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { getCatalogProducts } from '../../lib/catalog';
 import { getCategoryById } from '../../lib/categories';
 import type { Product } from '../../data/products';
+import { precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
 
 export const prerender = false;
 
@@ -46,7 +47,8 @@ interface SearchHit {
   slug: string;
   title: string;
   price: string;
-  priceValue: number;
+  /** null si el importe no se publica (Amazon). */
+  priceValue: number | null;
   originalPrice: string | null;
   discountPct: number | null;
   image: string;
@@ -67,8 +69,8 @@ const toHit = (product: Product): SearchHit => {
     id: String(product.id),
     slug: slugOrId,
     title: product.title,
-    price: euro.format(product.price),
-    priceValue: product.price,
+    price: textoPrecio(product, (n) => euro.format(n)),
+    priceValue: precioOculto(product) ? null : product.price,
     originalPrice: product.originalPrice ? euro.format(product.originalPrice) : null,
     discountPct: discountPctOf(product),
     image: product.image,

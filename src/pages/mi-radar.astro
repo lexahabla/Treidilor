@@ -1453,6 +1453,7 @@ if (!sessionUser) {
   } from '../utils/buyerProfileStore';
   import { openSharePanel } from '../utils/shareUi';
   import { RETURN_FLOW_MIN_AGE_MS } from '../types/radar';
+  import { esGuardadoDeAmazon, TEXTO_PRECIO_AMAZON } from '../lib/amazonCumplimiento';
   import { buyerProfileColor, hslString } from '../types/buyerProfile';
   import type { ProjectFolder, SavedProduct } from '../types/radar';
 
@@ -1590,7 +1591,7 @@ if (!sessionUser) {
   function renderSummary(projects: ProjectFolder[]): void {
     const active = projects.find((p) => p.id === activeProjectId) ?? projects[0];
     const products = active?.products ?? [];
-    const total = products.reduce((sum, p) => sum + (p.priceValue ?? 0), 0);
+    const total = products.reduce((sum, p) => sum + (esGuardadoDeAmazon(p) ? 0 : p.priceValue ?? 0), 0);
     if (els.summaryCount) els.summaryCount.textContent = `${products.length} producto${products.length === 1 ? '' : 's'}`;
     if (els.summaryTotal) els.summaryTotal.textContent = euro.format(total);
   }
@@ -1643,7 +1644,7 @@ if (!sessionUser) {
                   ? `<span class="radar-card-alert-pill" title="Alerta de precio activa">🎯 ${escapeHtml(euro.format(product.targetPrice))}</span>`
                   : ''
             }
-            <span class="radar-card-price">${escapeHtml(product.price)}</span>
+            <span class="radar-card-price">${escapeHtml(esGuardadoDeAmazon(product) ? TEXTO_PRECIO_AMAZON : product.price)}</span>
             <div class="radar-card-actions">
               ${renderReminderBtn(product)}
               ${renderAlertBtn(product)}
@@ -2008,7 +2009,7 @@ if (!sessionUser) {
     const stockInput = els.alertForm.querySelector<HTMLInputElement>('input[name="stock"]');
     if (els.alertProduct) {
       const current = typeof product.priceValue === 'number' ? euro.format(product.priceValue) : product.price;
-      els.alertProduct.textContent = `${product.title} · ahora ${current}`;
+      els.alertProduct.textContent = esGuardadoDeAmazon(product) ? `${product.title} · ${TEXTO_PRECIO_AMAZON}` : `${product.title} · ahora ${current}`;
     }
     if (els.alertError) els.alertError.hidden = true;
     if (targetInput) targetInput.value = product.targetPrice ? String(product.targetPrice) : '';

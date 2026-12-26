@@ -1,4 +1,4 @@
-import { findCatalogProduct } from './catalog';
+import { findCatalogProductInterno } from './catalog';
 import { sendGenericMailSmtp } from './mailer';
 import { findRadarUserById } from './radarAuth';
 import { claimDueReminders, deferReminder, finishReminder } from './radarStore';
@@ -138,7 +138,7 @@ async function sendOne(entry: { userId: string; reminder: Reminder }): Promise<v
   }
 
   const name = user.name || user.email.split('@')[0] || '';
-  const product = findCatalogProduct(reminder.productId);
+  const product = findCatalogProductInterno(reminder.productId);
   const imageUrl = product?.image ? String(product.image) : undefined;
   const html = buildReminderHtml(reminder, name, imageUrl);
   const subject = `⏰ Aviso de compra: ${reminder.title}`;

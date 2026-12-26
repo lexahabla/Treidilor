@@ -18,7 +18,7 @@
  * ==============================================================================
  */
 
-import { findCatalogProduct } from './catalog';
+import { findCatalogProductInterno } from './catalog';
 import { getAllRadarUsers } from './radarAuth';
 import { getRadar } from './radarStore';
 import type { PublicRadarUser } from './radarAuth';
@@ -152,7 +152,7 @@ function productValue(productId: string, savedById: Map<string, SavedProduct>): 
   if (saved && typeof saved.priceValue === 'number' && saved.priceValue > 0) {
     return saved.priceValue;
   }
-  const catalog = findCatalogProduct(productId);
+  const catalog = findCatalogProductInterno(productId);
   if (catalog && typeof catalog.price === 'number' && catalog.price > 0) {
     return catalog.price;
   }

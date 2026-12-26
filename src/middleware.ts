@@ -10,7 +10,7 @@
 import type { MiddlewareHandler } from 'astro';
 import { clientIpFrom, getAnalyticsEvents, trackProductVisit } from './lib/analytics';
 import { getSessionUser } from './lib/adminAuth';
-import { findCatalogProduct, getCatalogProducts } from './lib/catalog';
+import { findCatalogProductInterno, getCatalogProducts } from './lib/catalog';
 import { recordPricePoint } from './lib/priceHistory';
 import { startReminderScheduler } from './lib/reminders';
 import { getAllRadarUsers, getRadarSessionUser, recordRadarUserVisit, SESSION_COOKIE_NAME } from './lib/radarAuth';
@@ -140,7 +140,8 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
       if (match) {
         const slug = decodeURIComponent(match[2]);
         // Sólo fichas reales del catálogo; nunca lanza ni bloquea.
-        const product = findCatalogProduct(slug);
+        // Lectura interna: el registro de visitas y su punto de histórico no cambian con lo que se publica.
+        const product = findCatalogProductInterno(slug);
         if (product) {
           // La IP sólo se usa para descartar el ordenador de desarrollo.
           trackProductVisit(slug, context.url.pathname, clientIpFrom(context.request));

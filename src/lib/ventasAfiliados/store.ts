@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { dataFile } from '../paths';
-import { getCatalogProducts } from '../catalog';
+import { getCatalogProductsInterno } from '../catalog';
 import { getOffers, type P } from '../catalogOffers';
 import {
   MAX_IMPORTACIONES,
@@ -71,7 +71,7 @@ export function escribirAlmacen(almacen: AlmacenVentas): boolean {
 }
 
 /** Índice del catálogo para vincular ventas a fichas sólo por ids inequívocos. */
-export function construirIndiceCatalogo(productos: P[] = getCatalogProducts() as P[]): IndiceCatalogo {
+export function construirIndiceCatalogo(productos: P[] = getCatalogProductsInterno() as P[]): IndiceCatalogo {
   const porIdPlataforma = new Map<string, Set<string>>();
   const fichas = new Map<string, { id: string; titulo: string; categoria: string }>();
   const anadir = (plataforma: string, id: string | undefined, fichaId: string) => {

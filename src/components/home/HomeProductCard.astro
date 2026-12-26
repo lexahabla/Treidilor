@@ -10,6 +10,7 @@
 import { shownDiscount } from '../../lib/commercialClaims';
 import { stockOf } from '../../lib/stock';
 import { NETWORK_LABELS } from '../../utils/affiliate';
+import { precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
 
 interface Props {
   product: any;
@@ -24,6 +25,8 @@ const slug = String(product?.slug ?? '').trim() || String(product?.id ?? '');
 const href = `/producto/${encodeURIComponent(slug)}`;
 const eur = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(n);
 const price = Number(product?.price) > 0 ? Number(product.price) : null;
+const oculto = precioOculto(product);
+const precio = oculto || price !== null ? textoPrecio(product, eur) : '';
 const shown = (() => {
   try {
     return shownDiscount(product);
@@ -38,7 +41,7 @@ const image = typeof product?.image === 'string' ? product.image : '';
 const radarStore = /ali/i.test(String(product?.merchant ?? '')) ? 'aliexpress' : 'amazon';
 ---
 
-{price !== null && title && variant === 'card' && (
+{precio && title && variant === 'card' && (
   <article class="hp-card" id={`hp-${product.id}`}>
     <div class="hp-img">
       <a href={href} class="hp-img-link" tabindex="-1" aria-hidden="true">
@@ -51,8 +54,8 @@ const radarStore = /ali/i.test(String(product?.merchant ?? '')) ? 'aliexpress' :
         data-radar-toggle
         data-radar-id={slug}
         data-radar-title={String(product.title)}
-        data-radar-price={eur(price)}
-        data-radar-price-value={price}
+        data-radar-price={precio}
+        data-radar-price-value={oculto ? undefined : price}
         data-radar-image={image}
         data-radar-url={`/checkout/${slug}`}
         data-radar-store={radarStore}
@@ -65,7 +68,7 @@ const radarStore = /ali/i.test(String(product?.merchant ?? '')) ? 'aliexpress' :
     </div>
     <h3 class="hp-title"><a href={href}>{title}</a></h3>
     <p class="hp-price">
-      <strong>{eur(price)}</strong>
+      <strong>{precio}</strong>
       {shown && <s aria-label={`Precio anterior verificado ${eur(shown.previousPrice)}`}>{eur(shown.previousPrice)}</s>}
     </p>
     <p class="hp-meta" title={stock.hint}>
@@ -75,11 +78,11 @@ const radarStore = /ali/i.test(String(product?.merchant ?? '')) ? 'aliexpress' :
   </article>
 )}
 
-{price !== null && title && variant === 'row' && (
+{precio && title && variant === 'row' && (
   <li class="hp-row">
     <span class="hp-rank" aria-hidden="true">{rank}</span>
     <a href={href} class="hp-row-img" tabindex="-1" aria-hidden="true">{image ? <img src={image} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> : <span class="hp-noimg" aria-hidden="true">🖼</span>}</a>
     <a href={href} class="hp-row-title"><span class="hp-visually-hidden">{rank}. </span>{title}</a>
-    <span class="hp-row-price">{eur(price)}</span>
+    <span class="hp-row-price">{precio}</span>
   </li>
 )}

@@ -3,7 +3,7 @@
  * Alcance `catalog:read` (el mismo del v1), interruptor `AUTOMATION_READ_V2_ENABLED`. Solo GET. El v1 sigue intacto.
  */
 import type { APIRoute } from 'astro';
-import { getCatalogProducts } from '../../../../lib/catalog';
+import { getCatalogProductsInterno } from '../../../../lib/catalog';
 import { automationJson } from '../../../../lib/automationApi';
 import { buildCatalogPageV2, CATALOG_V2_SCHEMA } from '../../../../lib/automationCatalogV2';
 import { parseCatalogQuery } from '../../../../lib/automationCatalog';
@@ -17,7 +17,7 @@ export const GET: APIRoute = ({ request }) => {
   const parsed = parseCatalogQuery(new URL(request.url).searchParams);
   if (!parsed.ok) { audited(g.base, 400, { reason: 'parametros' }); return automationJson(400, { success: false, code: 'parametros_no_validos', message: parsed.message }); }
   try {
-    const page = buildCatalogPageV2(getCatalogProducts() as Array<Record<string, any>>, parsed.query);
+    const page = buildCatalogPageV2(getCatalogProductsInterno() as Array<Record<string, any>>, parsed.query);
     audited(g.base, 200, { items: page.products.length });
     return automationJson(200, { success: true, schema: CATALOG_V2_SCHEMA, compatibleWith: 'automation-catalog/1', generatedAt: new Date().toISOString(), ...page });
   } catch {

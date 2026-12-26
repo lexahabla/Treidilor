@@ -15,6 +15,7 @@
  */
 
 import { formatDateEs, NOT_INDICATED } from './commercialClaims';
+import { precioOculto } from './amazonCumplimiento';
 import { getComparableOffers, type ComparableOffer, type ComparableOffersResult, type OtherVersion } from './comparableOffers';
 import { networkLabel } from './productNetwork';
 import { productKey } from './catalog';
@@ -219,14 +220,14 @@ export function buildOffersView(product: Product, catalog: Product[], precompute
   const dates = result.offers.map((o) => Date.parse(o.shipping.asOf || o.capturedAt || '')).filter((n) => Number.isFinite(n));
   const newest = dates.length ? new Date(Math.max(...dates)).toISOString() : '';
   const footer = [
-    newest ? `Datos capturados el ${formatDateEs(newest)}` : 'Fecha de captura no disponible',
+    precioOculto(product) && !rows.length ? 'Sin importes publicados' : newest ? `Datos capturados el ${formatDateEs(newest)}` : 'Fecha de captura no disponible',
     result.verifiedCount > 0 ? `${result.verifiedCount} de ${rows.length} verificada${result.verifiedCount === 1 ? '' : 's'} con la tienda` : 'Sin verificar con la tienda',
   ].join(' · ');
 
   let message = '';
   let note = '';
   if (result.state === 'none') {
-    message = 'Todavía no hay ofertas confirmadas de este producto.';
+    message = precioOculto(product) ? 'El precio y la disponibilidad de este producto se consultan en Amazon.' : 'Todavía no hay ofertas confirmadas de este producto.';
   } else if (result.state === 'single') {
     message = 'Todavía no hay otras ofertas comparables registradas en Treidilor.';
   } else if (!result.cheapest) {

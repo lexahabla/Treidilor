@@ -27,7 +27,7 @@ const snapshotFiles = () => Object.fromEntries(DATA_FILES.map((n) => [n, sha(f(n
 const listing = () => fs.readdirSync(dir).sort().join('|');
 
 /* ───────── Fixtures ───────── */
-const prod = (id, over = {}) => ({ id, slug: id, title: `Producto ${id}`, price: 20, category: 'Sonido', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true, image: `/img/${id}.jpg`, affiliateUrl: `https://www.amazon.es/dp/${id.toUpperCase()}?tag=secreto-21`, sourceId: id.toUpperCase(), asin: id.toUpperCase(), extra: { comision: 'SECRETA-9%' }, ...over });
+const prod = (id, over = {}) => ({ id, slug: id, title: `Producto ${id}`, price: 20, category: 'Sonido', network: 'awin', merchant: 'Amazon', currency: 'EUR', inStock: true, image: `/img/${id}.jpg`, affiliateUrl: `https://www.awin1.com/dp/${id.toUpperCase()}?tag=secreto-21`, sourceId: id.toUpperCase(), asin: id.toUpperCase(), extra: { comision: 'SECRETA-9%' }, ...over });
 const writeProducts = (list) => { fs.writeFileSync(f('products.json'), JSON.stringify(list)); catalog.invalidateCatalogCache(); };
 const section = (id, productIds, over = {}) => ({ id, title: `Sección ${id}`, description: '', productIds, published: true, order: 0, position: 'below', speed: 'normal', createdAt: '2026-11-01T00:00:00.000Z', ...over });
 const writeSections = (list) => fs.writeFileSync(f('sections.json'), JSON.stringify(list, null, 2));
@@ -197,7 +197,7 @@ test('fuentes reales: leen catálogo, tombstones, categorías y secciones SIN es
   const src = Sources.loadSources();
   assert.deepEqual([...src.products.keys()].sort(), ['p1', 'p2'], 'p3 está retirado (tombstone)');
   assert.ok(src.retiredIds.has('p3'));
-  assert.equal(src.networks.get('amazon'), 1);
+  assert.equal(src.networks.get('awin'), 1);
   assert.equal(src.networks.get('ebay'), 1);
   assert.equal(src.networks.get('temu'), 0, 'plataforma conocida sin productos');
   assert.equal(src.categories.size, 5);
@@ -419,7 +419,7 @@ test('options: kind obligatorio, límites, paginación y búsqueda sin tildes; e
   assert.ok(secs.items.every((s) => typeof s.published === 'boolean' && typeof s.validProductCount === 'number'));
   assert.deepEqual(secs.items.map((s) => s.id).slice(0, 2), ['d-arriba', 'a-primera'], 'orden de «Crear sección»');
   const merch = await jsonOf(await get(optionsRoute, U + '?kind=merchant', adminC));
-  assert.deepEqual(merch.items.map((m) => m.id).sort(), ['aliexpress', 'amazon', 'ebay', 'temu']);
+  assert.deepEqual(merch.items.map((m) => m.id).sort(), ['aliexpress', 'amazon', 'awin', 'ebay', 'temu']);
 });
 
 test('options y resolve NO exponen enlaces de afiliado, comisiones ni datos internos', async () => {
@@ -471,7 +471,7 @@ test('la página sigue exigiendo admin, es de solo lectura y la portada pública
 
 /* ───────── Rendimiento ───────── */
 test('rendimiento con 2.000 productos, 60 secciones y bloques de 24 referencias', async () => {
-  const products = Array.from({ length: 2000 }, (_, i) => prod(`pp${i}`, { title: `Auricular número ${i}`, network: ['amazon', 'aliexpress', 'ebay', 'temu'][i % 4], price: 5 + (i % 90) }));
+  const products = Array.from({ length: 2000 }, (_, i) => prod(`pp${i}`, { title: `Auricular número ${i}`, network: ['awin', 'aliexpress', 'ebay', 'temu'][i % 4], price: 5 + (i % 90) }));
   writeProducts(products);
   fs.rmSync(f('deleted-product-ids.json'), { force: true });
   writeSections(Array.from({ length: 60 }, (_, i) => section(`sec-${i}`, Array.from({ length: 30 }, (_, k) => `pp${(i * 31 + k) % 2100}`), { order: i, position: i % 2 ? 'above' : 'below' })));

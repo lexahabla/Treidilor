@@ -14,8 +14,8 @@ const read = (p) => fs.readFileSync(new URL(`../../${p}`, import.meta.url), 'utf
 const code = (p) => read(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 fs.writeFileSync(`${dir}/products.json`, JSON.stringify([
-  { id: 'p1', slug: 'p1-slug', title: 'P1', price: 10, category: 'Sonido', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://afiliado.example/secreto', sourceId: 'P1', extra: {} },
-  { id: 'p2', slug: 'p2', title: 'P2', price: 20, category: 'Sonido', network: 'amazon', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://x/', sourceId: 'P2', extra: {} },
+  { id: 'p1', slug: 'p1-slug', title: 'P1', price: 10, category: 'Sonido', network: 'awin', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://afiliado.example/secreto', sourceId: 'P1', extra: {} },
+  { id: 'p2', slug: 'p2', title: 'P2', price: 20, category: 'Sonido', network: 'awin', merchant: 'Amazon', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://x/', sourceId: 'P2', extra: {} },
 ]));
 fs.writeFileSync(`${dir}/categories.json`, JSON.stringify([{ id: 'sonido', name: 'Sonido', slug: 'sonido', icon: '🎧', keywords: [] }]));
 fs.writeFileSync(`${dir}/sections.json`, '[]');

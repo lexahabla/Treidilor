@@ -28,7 +28,7 @@ const snapOther = () => Object.fromEntries(OTHER.map((n) => [n, sha(f(n))]));
 const B = 'http://localhost/api/admin/home-layout/';
 const NOW = new Date('2026-11-10T12:00:00.000Z');
 
-const prod = (i, over = {}) => ({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10 + i, category: 'Sonido', category_id: 'sonido', network: 'amazon', merchant: 'X', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://x/', sourceId: `S${i}`, extra: {}, ...over });
+const prod = (i, over = {}) => ({ id: `p${i}`, slug: `p${i}`, title: `Producto ${i}`, price: 10 + i, category: 'Sonido', category_id: 'sonido', network: 'awin', merchant: 'X', currency: 'EUR', inStock: true, image: '/i.jpg', affiliateUrl: 'https://x/', sourceId: `S${i}`, extra: {}, ...over });
 const seed = (over = {}) => {
   fs.writeFileSync(f('products.json'), JSON.stringify(Array.from({ length: 8 }, (_, i) => prod(i + 1, over[i + 1] ?? {}))));
   fs.writeFileSync(f('categories.json'), JSON.stringify([{ id: 'sonido', name: 'Sonido', slug: 'sonido', icon: '🎧', keywords: [] }]));
