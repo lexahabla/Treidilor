@@ -65,7 +65,7 @@ const siguiente = (f: FilaCobertura) =>
                 <th scope="row">{f.nombre}{f.nombrePedido && f.nombrePedido !== f.nombre && <small>{f.nombrePedido}</small>}</th>
                 <td>{ESTADO[f.estado]}</td>
                 <td>{f.validos} / {f.objetivo.validos}</td>
-                <td>{f.vendedores} / {f.objetivo.vendedores}</td>
+                <td>{f.vendedores} / {f.objetivo.vendedores}{f.validos > 0 && <small>{Object.entries(f.porRed).map(([red, n]) => `${red} ${n}`).join(' · ')}</small>}</td>
                 <td>{f.disponibilidad.confirmada} / {f.disponibilidad.noIndicada} / {f.disponibilidad.agotada}</td>
                 <td>{f.pendientesVerificacion}</td>
                 <td title={principal(f.motivosDescarte)}>{f.descartadas}</td>
@@ -113,5 +113,5 @@ const siguiente = (f: FilaCobertura) =>
   .co-tabla { overflow-x: auto; }
   .co table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
   .co th, .co td { padding: 0.3rem 0.45rem; text-align: left; border-bottom: 1px solid var(--color-border); vertical-align: top; }
-  .co th small { display: block; font-weight: 400; color: var(--color-text-muted); }
+  .co :is(th, td) small { display: block; font-weight: 400; color: var(--color-text-muted); }
 </style>

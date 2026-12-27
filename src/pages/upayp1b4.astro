@@ -2193,8 +2193,8 @@ const h = headerConfig[initialSection] || headerConfig.products;
   sólo expone funciones puras en `window`, no toca el DOM.
 -->
 <script>
-  import { filterAliCatalog, mountAliFilters, queryAliCatalog, storeTierOf } from '../utils/aliCatalogFilters';
-  window.tradylorAliFilters = { filterAliCatalog, mountAliFilters, queryAliCatalog, storeTierOf };
+  import { caducarTemporales, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, storeTierOf } from '../utils/aliCatalogFilters';
+  window.tradylorAliFilters = { caducarTemporales, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, storeTierOf };
 </script>
 
 <!-- Subpanel «Menú Top Selecciones» (fuera del condicional, como el script anterior; sólo actúa si existe #topSelectionsAdmin, que es exclusivo del admin). -->
@@ -6330,12 +6330,15 @@ function renderTableRows(products, resetPage = true) {
         ['ID externo', product.externalId],
         ['Categoría', product.category],
         ['Marca', product.brand || extraOf('Marca') || extraOf('Brand')],
-        ['Distribuidor (envío y pago)', product.fulfillmentProvider || extraOf('Distribuidor') || extraOf('Fulfillment') || extraOf('Vendedor')],
+        ['Plataforma', extraOf('Marketplace de origen')],
+        ['Vendedor', extraOf('Tienda') || (product.caducaEn ? 'No indicado por la red' : null)],
+        ['ID del vendedor', extraOf('ID tienda')],
+        ['Distribuidor (envío y pago)', product.caducaEn ? null : product.fulfillmentProvider || extraOf('Distribuidor') || extraOf('Fulfillment') || extraOf('Vendedor')],
         ['Descripción', product.description],
         ['Precio', product.price > 0 ? money(product.price, product.currency) : 'No indicado por la red'],
         ['Precio original', product.originalPrice != null ? money(product.originalPrice, product.currency) : null],
         ['Moneda', product.currency],
-        ['Comisión (%)', product.commissionRate != null ? `${product.commissionRate}%` : null],
+        ['Comisión (%)', product.commissionRate != null ? `${product.commissionRate}%` : 'No indicada por la red'],
         ['Comisión estimada', product.commissionAmount != null ? money(product.commissionAmount, product.currency) : null],
         ['Valoración (0–5)', product.rating != null ? `${product.rating} / 5` : null],
         ['Nº de opiniones', product.reviewsCount],
@@ -6356,8 +6359,9 @@ function renderTableRows(products, resetPage = true) {
         'Descripción', 'Precio', 'Moneda', 'Valoración', 'Reseñas', 'Ventas / alcance', 'Stock',
         'Enlace de afiliado', 'Enlace de afiliado final', 'Enlace de compra directa', 'Buy Now', 'Buy Now URL',
         'Envío', 'Texto de envío', 'Días de envío', 'Origen de datos', 'Alta en catálogo', 'URL del producto',
-        'Especificaciones', 'Specs',
+        'Especificaciones', 'Specs', 'Tienda', 'ID tienda', 'Marketplace de origen',
       ]);
+      if (product.ofertaCaducaEn) rows.push(['Precio, stock y vendedor válidos hasta', aliOfertaCaducada(product) ? 'Caducados: vuelve a pedirlos' : aliFmtDate(product.ofertaCaducaEn)?.split(' · ')[0]]);
       for (const [label, value] of Object.entries(product.extra || {})) {
         if (value == null || value === '') continue;
         // Las imágenes NO se pintan en su posición natural del extra:
@@ -6870,7 +6874,9 @@ function renderTableRows(products, resetPage = true) {
     const aliKey = (product) => `${product.network}:${product.externalId}`;
     /** Contenido que no se puede guardar (Amazon): sólo está en la memoria del servidor hasta `caducaEn`. */
     const aliTemporal = (product) => Boolean(product.caducaEn);
-    /** Última petición a las redes: { texto, q, catL1, catL2, red, pagina, hayMas, claves }. «Cargar más» la continúa. */
+    /** Temporal que sigue en la lista pero cuyo precio, disponibilidad y vendedor ya no valen (Amazon: 1 h). */
+    const aliOfertaCaducada = (product) => Boolean(window.tradylorAliFilters?.ofertaCaducada(product));
+    /** Última petición a las redes: { texto, query, destino, q, catL1, catL2, red, pagina, hayMas, claves }. «Cargar más» la continúa. */
     let aliBusqueda = null;
 
     // ✕ de la tabla: el producto se marca como DESCARTADO (estado `DISCARDED`)
@@ -7207,8 +7213,8 @@ function renderTableRows(products, resetPage = true) {
         btnAliMore.hidden = aliProducts.length === 0 || Boolean(aliBusqueda && !aliBusqueda.hayMas);
         btnAliMore.textContent = aliBusqueda && aliBusqueda.texto ? `+ Cargar más de «${aliBusqueda.texto.slice(0, 30)}»` : '+ Cargar más productos';
       }
-      // Lo temporal también caduca en una pestaña que se queda abierta.
-      if (aliProducts.some((p) => aliTemporal(p) && Date.parse(p.caducaEn) <= Date.now())) aliProducts = aliProducts.filter((p) => !aliTemporal(p) || Date.parse(p.caducaEn) > Date.now());
+      // Lo temporal también caduca en una pestaña que se queda abierta (ver aliCaducar).
+      aliProducts = window.tradylorAliFilters ? window.tradylorAliFilters.caducarTemporales(aliProducts) : aliProducts.filter((p) => !aliTemporal(p));
       if (!aliProducts.length) {
         aliVisible = [];
         aliCatalogHost.innerHTML = '<div class="empty-dashboard">Sin productos en la caché. Pulsa «Sincronizar» para descargar el catálogo de las redes conectadas por primera vez.</div>';
@@ -7261,6 +7267,8 @@ function renderTableRows(products, resetPage = true) {
                   const checked = aliSelected.has(aliKey(product)) ? ' checked' : '';
                   const estado = aliEstadoIndex().get(aliKey(product));
                   const yaAnadido = estado === 'IMPORTED';
+                  const tienda = aliExtra(product, 'Tienda');
+                  const vendedor = tienda && aliNormKey(tienda) !== aliNormKey(product.network) ? String(tienda) : aliTemporal(product) ? 'vendedor no indicado' : '';
                   const network = product.network ? String(product.network).replace(/^\w/, (c) => c.toUpperCase()) : '—';
                   const estadoPill = estado === 'IMPORTED'
                     ? ''  // Eliminado "✓ en catálogo" por diseño
@@ -7276,8 +7284,8 @@ function renderTableRows(products, resetPage = true) {
                     ${renderProductNameChip(product.title)}
                     <span>${escapeHtml(product.network)}${product.category ? ` · ${escapeHtml(product.category)}` : ''}${estadoPill}${aliTemporal(product) ? ` <span class="ac-state" title="El contenido de Amazon no se guarda: se borra solo a las 24 h de consultarlo">sin guardar · ${Math.max(1, Math.round((Date.parse(product.caducaEn) - Date.now()) / 3600000))} h</span>` : ''}</span>
                   </td>
-                  <td class="aff-num"><span class="aff-store">${escapeHtml(network)}</span></td>
-                  <td class="aff-num">${product.price > 0 ? money(product.price, product.currency) : '<span title="La red no ha dado el precio">—</span>'}</td>
+                  <td class="aff-num"><span class="aff-store">${escapeHtml(network)}</span>${vendedor ? `<small class="aff-vendedor" title="Vendedor que declara la red">${escapeHtml(vendedor)}</small>` : ''}</td>
+                  <td class="aff-num">${product.price > 0 ? money(product.price, product.currency) : aliOfertaCaducada(product) ? `<button type="button" class="btn-secondary btn-sm" data-ac-renovar="${index}" title="El precio de Amazon sólo vale una hora. Vuelve a pedir este y los demás caducados de la página, hasta 10 en una llamada">↻ Caducado</button>` : '<span title="La red no ha dado el precio">—</span>'}</td>
                   <td class="aff-num ac-discount">${discount ? escapeHtml(discount) : '—'}</td>
                   <td class="aff-num">${product.commissionRate != null ? `${escapeHtml(product.commissionRate)}%` : '—'}</td>
                   <td class="aff-num">${product.commissionAmount != null ? money(product.commissionAmount, product.currency) : '—'}</td>
@@ -7421,7 +7429,11 @@ function renderTableRows(products, resetPage = true) {
       const q = de('aliFQ');
       const catL1 = de('aliFCat1');
       const catL2 = de('aliFCat2');
-      return { texto: q || catL2 || catL1, q, catL1, catL2, red: aliSyncNetwork?.value || '', minPrice: de('aliFPriceMin'), maxPrice: de('aliFPriceMax') };
+      const query = q || catL2 || catL1;
+      // Con una subcategoría destino elegida y nada escrito, se buscan los términos ya preparados de esa subcategoría.
+      const elegida = aliChosenCategory();
+      const destino = elegida?.subcategoryId || '';
+      return { texto: query || (destino ? elegida.subName : ''), query, destino, q, catL1, catL2, red: aliSyncNetwork?.value || '', minPrice: de('aliFPriceMin'), maxPrice: de('aliFPriceMax') };
     }
     const aliRedLabel = (id) => (networksCache || []).find((n) => n.id === id)?.name || id;
 
@@ -7432,9 +7444,9 @@ function renderTableRows(products, resetPage = true) {
       const c = aliConsultaActual();
       const donde = c.red ? aliRedLabel(c.red) : 'todas las redes conectadas';
       hint.textContent = c.texto
-        ? `La tabla filtra lo ya descargado. «Sincronizar» buscará «${c.texto.slice(0, 60)}» en ${donde}.`
+        ? `La tabla filtra lo ya descargado. «Sincronizar» ${c.query ? `buscará «${c.texto.slice(0, 60)}»` : `buscará productos para la subcategoría destino «${c.texto}»`} en ${donde}${c.query && c.destino && (!c.red || c.red === 'amazon') ? '; en Amazon, sólo en el departamento de la subcategoría destino' : ''}.`
         : c.red === 'amazon'
-          ? 'Para buscar en Amazon, escribe palabras, un ASIN o una URL de Amazon.es en «Buscar» y pulsa «Sincronizar».'
+          ? 'Para buscar en Amazon, escribe palabras, un ASIN o una URL de Amazon.es en «Buscar», o elige una «Subcategoría destino», y pulsa «Sincronizar».'
           : `Sin texto, «Sincronizar» refresca las búsquedas generales en ${donde}.`;
     }
 
@@ -7445,7 +7457,7 @@ function renderTableRows(products, resetPage = true) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           networkId: consulta.red || undefined,
-          ...(consulta.texto ? { query: consulta.texto, minPrice: consulta.minPrice || undefined, maxPrice: consulta.maxPrice || undefined, page: pagina }
+          ...(consulta.texto ? { query: consulta.query || undefined, destino: consulta.destino || undefined, minPrice: consulta.minPrice || undefined, maxPrice: consulta.maxPrice || undefined, page: pagina }
             : pagina > 1 ? { append: true, page: pagina } : {}),
         }),
       });
@@ -7535,7 +7547,7 @@ function renderTableRows(products, resetPage = true) {
     /** «Cargar más»: la página siguiente de lo último que se pidió; si se ha cambiado el texto o la red, es una búsqueda nueva. */
     btnAliMore?.addEventListener('click', () => {
       const c = aliConsultaActual();
-      const sigue = aliBusqueda && aliBusqueda.red === c.red && aliBusqueda.texto === c.texto;
+      const sigue = aliBusqueda && aliBusqueda.red === c.red && aliBusqueda.texto === c.texto && (aliBusqueda.destino || '') === c.destino;
       // Sin nada pedido en esta sesión, la página 1 de las búsquedas generales es la que ya está en la tabla.
       const pagina = sigue ? aliBusqueda.pagina + 1 : c.texto || aliBusqueda ? 1 : 2;
       return syncAliCatalogUI(c.red, sigue ? aliBusqueda : c, pagina);
@@ -7543,10 +7555,60 @@ function renderTableRows(products, resetPage = true) {
 
     // La red del filtro es también la que se sincroniza: elegirla dos veces era la forma de no verla nunca en la tabla.
     document.getElementById('aliFNetwork')?.addEventListener('change', (event) => {
-      if (aliSyncNetwork && Array.from(aliSyncNetwork.options).some((o) => o.value === event.target.value)) aliSyncNetwork.value = event.target.value;
+      if (aliSyncNetwork) aliSyncNetwork.value = Array.from(aliSyncNetwork.options).some((o) => o.value === event.target.value) ? event.target.value : '';
       aliPintarAyuda();
     });
-    ['aliFQ', 'aliFCat1', 'aliFCat2', 'aliSyncNetwork'].forEach((id) => {
+    // Y al revés: con la tabla filtrada por una red, sincronizar OTRA traería resultados que no se ven.
+    aliSyncNetwork?.addEventListener('change', () => {
+      const filtro = document.getElementById('aliFNetwork');
+      if (!filtro || !filtro.value || filtro.value === aliSyncNetwork.value) return;
+      const red = aliSyncNetwork.value;
+      filtro.value = Array.from(filtro.options).some((o) => o.value === red) ? red : '';
+      filtro.dispatchEvent(new Event('change'));
+      aliSyncNetwork.value = red;
+      aliPintarAyuda();
+    });
+
+    /** Una pestaña abierta durante horas no conserva precios vencidos: se borran de la memoria y de la tabla en cuanto caducan. */
+    function aliCaducar() {
+      const vigentes = window.tradylorAliFilters?.caducarTemporales(aliProducts);
+      if (!vigentes || vigentes === aliProducts) return;
+      aliProducts = vigentes;
+      aliFilterPanel?.refresh();
+      renderAliCatalog();
+    }
+    setInterval(aliCaducar, 30_000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) aliCaducar(); });
+    window.addEventListener('pageshow', aliCaducar);
+
+    /** Vuelve a pedir un producto caducado y, en la misma llamada, los demás caducados que se están viendo (máx. 10). */
+    async function aliRenovar(product) {
+      if (aliSyncing) return;
+      aliSyncing = true;
+      const lote = [product, ...aliVisible.filter((p) => p !== product && p.network === product.network && aliOfertaCaducada(p))].slice(0, 10);
+      showAliStatus('loading', 'Actualizando', `Pidiendo de nuevo ${lote.length} producto${lote.length === 1 ? '' : 's'}...`);
+      try {
+        const res = await fetch('/api/admin/catalog', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ networkId: product.network, query: lote.map((p) => p.externalId).join(' ') }),
+        });
+        const data = await res.json();
+        if (Array.isArray(data.products)) aliProducts = data.products;
+        aliFilterPanel?.refresh();
+        renderAliCatalog();
+        const motivos = (data.estados || []).filter((e) => e.estado !== 'ok').map((e) => e.motivo);
+        const faltan = data.ok ? lote.length - (data.recibidos || 0) : 0;
+        showAliStatus(data.ok && !faltan ? 'success' : 'warning', data.ok ? 'Precios actualizados' : 'No se ha podido actualizar',
+          [data.message, ...motivos, faltan ? `${faltan} ya no los devuelve la red.` : ''].filter(Boolean).join(' '));
+      } catch {
+        showAliStatus('error', 'Fallo de red', 'No se pudo contactar con el servidor.');
+      } finally {
+        aliSyncing = false;
+      }
+    }
+
+    ['aliFQ', 'aliFCat1', 'aliFCat2', 'aliSyncNetwork', 'aliCatAssign', 'aliSubcatAssign'].forEach((id) => {
       document.getElementById(id)?.addEventListener(id === 'aliFQ' ? 'input' : 'change', aliPintarAyuda);
     });
 
@@ -7637,6 +7699,13 @@ function renderTableRows(products, resetPage = true) {
         aliInvalidateEstado();
         aliFilterPanel?.refresh(); // contador «n/total» y chips al día
         renderAliCatalog();
+        return;
+      }
+
+      const renovarBtn = event.target.closest('[data-ac-renovar]');
+      if (renovarBtn) {
+        const product = aliVisible[Number(renovarBtn.dataset.acRenovar)];
+        if (product) await aliRenovar(product);
         return;
       }
 
@@ -12561,8 +12630,9 @@ function renderTableRows(products, resetPage = true) {
   :global(.aff-row.is-open .aff-caret) { transform: rotate(90deg); }
   :global(.aff-detail td) { background: rgba(4, 10, 18, .55); }
   :global(.aff-detail-grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .5rem .8rem; margin: 0; }
+  :global(.aff-detail-item) { min-width: 0; }
   :global(.aff-detail-item dt) { color: var(--color-text-dim); font-size: .6rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-  :global(.aff-detail-item dd) { margin: .1rem 0 0; color: var(--color-text-main); font-size: .7rem; word-break: break-word; }
+  :global(.aff-detail-item dd) { margin: .1rem 0 0; color: var(--color-text-main); font-size: .7rem; white-space: normal; overflow-wrap: anywhere; }
   :global(.aff-detail-item a) { color: #93c5fd; }
   /* Miniaturas de imágenes: SIEMPRE el último aff-detail-item, a todo lo
      ancho del desplegable y en una sola fila horizontal (scroll si hay muchas). */
@@ -12697,6 +12767,7 @@ function renderTableRows(products, resetPage = true) {
   :global(.ali-chip-x) { font-size: .8rem; font-weight: 800; line-height: 1; }
 
   /* Estado de importación visible en cada fila */
+  :global(.aff-vendedor) { display: block; max-width: 9.5rem; margin: .15rem auto 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); font-size: .65rem; }
   :global(.ac-state) { display: inline-block; margin-left: .35rem; padding: .05rem .3rem; border-radius: 999px; font-size: .56rem; font-weight: 800; vertical-align: 1px; white-space: nowrap; }
   :global(.ac-state.is-discarded) { color: #fca5a5; background: rgba(239, 68, 68, .1); border: 1px solid rgba(239, 68, 68, .28); }
 
@@ -14857,6 +14928,12 @@ function renderTableRows(products, resetPage = true) {
     :global(.aff-detail-grid) {
       grid-template-columns: 1fr !important;
       min-width: auto;
+    }
+    /* La tabla es más ancha que la pantalla y se desplaza: el detalle se queda a la vista. */
+    :global(.aff-detail > td > .aff-detail-grid) {
+      position: sticky;
+      left: 0.5rem;
+      width: calc(100vw - 7.5rem);
     }
   }
 

@@ -114,3 +114,13 @@ export const PLAN_COBERTURA: ReadonlyArray<EntradaBusqueda> = Object.freeze([
 ]);
 
 export const PLAN_BUSQUEDAS: ReadonlyArray<EntradaBusqueda> = Object.freeze([...PLAN_HUECOS, ...PLAN_BASE, ...PLAN_COBERTURA]);
+
+/**
+ * Términos de una subcategoría para buscar A MANO en una red. Los de AliExpress son sólo suyos (donde faltan, es porque allí salen recambios u
+ * otros productos); las demás redes usan los de eBay y, si no hay, los generales.
+ */
+export function terminosPara(red: string, subcategoria: string): string[] {
+  const suyas = PLAN_BUSQUEDAS.filter((e) => e.sub === subcategoria);
+  const de = (k: 'aliexpress' | 'ebay') => [...new Set(suyas.flatMap((e) => e[k]))];
+  return red === 'aliexpress' || !de('ebay').length ? de('aliexpress') : de('ebay');
+}

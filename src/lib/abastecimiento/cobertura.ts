@@ -14,6 +14,7 @@
 import { evaluarElegibilidad } from '../comercial/elegibilidad';
 import { categoriasVisibles, idEnArbol, idEnCatalogo, resolverRaizComercial } from '../categoriasComerciales';
 import { getCategories, type Category } from '../categories';
+import { detectNetworkId } from '../productNetwork';
 import { readProductsFromFile } from '../productStore';
 import { anuncioDe as idAnuncio, tiendasDe, vendedorDe } from '../comercial/vendedor';
 import { RAICES_APROBADAS, TAXONOMIA, nodoPorId, rutaDe } from '../taxonomia/arbol';
@@ -63,6 +64,8 @@ export interface FilaCobertura {
   existe: boolean; visible: boolean;
   fichas: number; validos: number; vendedores: number;
   disponibilidad: { confirmada: number; noIndicada: number; agotada: number };
+  /** Productos válidos por red de origen: mide si la subcategoría depende de un solo proveedor. */
+  porRed: Record<string, number>;
   pendientesVerificacion: number; descartadas: number; motivosDescarte: Record<string, number>;
   candidatos: { admisibles: number; publicables: number; revision: number; rechazados: number; motivos: Record<string, number> };
   objetivo: Objetivo; estado: EstadoCobertura;
@@ -92,7 +95,7 @@ export function calcularCobertura({ politica, candidatos, productos, categorias 
   const filas = new Map<string, FilaCobertura & { anuncios: Set<string>; tiendas: Set<string> }>(nodos.map((n) => [n.id, {
     id: n.id, raizId: n.padre!, nombre: n.nombre, nombrePedido: nombrePedidoDe(n.id),
     existe: existentes.has(idEnCatalogo(n.id, categorias)), visible: visibles.has(idEnCatalogo(n.id, categorias)),
-    fichas: 0, validos: 0, vendedores: 0, disponibilidad: { confirmada: 0, noIndicada: 0, agotada: 0 },
+    fichas: 0, validos: 0, vendedores: 0, disponibilidad: { confirmada: 0, noIndicada: 0, agotada: 0 }, porRed: {},
     pendientesVerificacion: 0, descartadas: 0, motivosDescarte: {},
     candidatos: { admisibles: 0, publicables: 0, revision: 0, rechazados: 0, motivos: {} },
     objetivo: metas.porSubcategoria[n.id] ?? metas.porDefecto, estado: 'sin_productos', falta: 0, faltaBuscar: 0,
@@ -123,6 +126,7 @@ export function calcularCobertura({ politica, candidatos, productos, categorias 
     raiz?.anuncios.add(anuncio); if (tienda) raiz?.tiendas.add(tienda);
     if (!fila || fila.anuncios.has(anuncio)) continue;
     fila.anuncios.add(anuncio); if (tienda) fila.tiendas.add(tienda);
+    sumar(fila.porRed, detectNetworkId(p as never) || 'sin red');
     fila.disponibilidad[p.inStock === true ? 'confirmada' : 'noIndicada'] += 1;
   }
 

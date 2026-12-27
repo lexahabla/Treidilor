@@ -8,7 +8,8 @@
  *  - validate(): comprueba la conexión por fases (autenticación, elegibilidad, catálogo) sin tocar el catálogo de TREIDILOR.
  *  - searchCanonical()/search(): CERRADOS por defecto (`amazon/puertas.ts`), con un permiso por uso (`params.uso`): conectar la cuenta no
  *    importa nada. Nunca devuelven filas de respaldo; `search()` sólo da muestras si la UI las pide (`muestrasUI`).
- *  - uso «manual» (panel): palabras, ASIN o URL de Amazon.es. Lo recibido queda EN MEMORIA hasta que caduca (`temporales()`).
+ *  - uso «manual» (panel): palabras, ASIN o URL de Amazon.es. Lo recibido queda EN MEMORIA hasta que caduca (`temporales()`). Gasta el cupo
+ *    diario de lo manual (`amazon/cupo.ts`) y no repite una consulta idéntica hecha hace menos de 10 minutos o que siga en curso.
  *
  * MERCADO: TREIDILOR opera EXCLUSIVAMENTE Amazon.es; cualquier otro `params.mercado` devuelve `[]` con estado `mercado_no_soportado`.
  * ==============================================================================
@@ -19,16 +20,23 @@ import { MERCADO_POR_DEFECTO, mercadoAmazon, normalizarMercado } from '../mercad
 import { registrarEstado } from '../estado';
 import type { CanonicalAffiliateProduct, NetworkStatus, UnifiedProduct, UnifiedSearchParams } from '../types';
 import { AmazonProductAdapter } from './adapters/amazonProductAdapter';
-import { MAX_PAGINA, getItems, searchItems } from '../amazon/cliente';
+import { departamentoAmazon } from '../amazon/categorias';
+import { MAX_ASIN, MAX_PAGINA, getItems, searchItems } from '../amazon/cliente';
 import { comprobarConexion, type ComprobacionAmazon } from '../amazon/comprobacion';
 import { resolverCredencialesAmazon } from '../amazon/credenciales';
 import { AlmacenContenido, VIGENCIA_MS } from '../amazon/contenido';
+import { conCupoAmazon, motivoSinCupo } from '../amazon/cupo';
 import { AmazonCreatorsError } from '../amazon/errores';
 import { RECURSOS, type ItemAmazon } from '../amazon/items';
 import { puertaAmazon } from '../amazon/puertas';
+import { PresupuestoAgotado } from '../contadorPeticiones';
 import { leerEntradaAmazon } from '../../../utils/amazon';
 
 const RECURSOS_CANONICOS = [...new Set([...RECURSOS.ficha, ...RECURSOS.oferta])];
+
+/** ASIN que se admiten de una vez en el panel (se piden de 10 en 10). */
+const MAX_ASIN_PANEL = 50;
+const REPETIDA_MS = 10 * 60_000;
 
 const PERMISO = { manual: 'consulta_manual', descubrimiento: 'descubrimiento' } as const;
 
@@ -39,6 +47,8 @@ export class AmazonConnector implements NetworkConnector {
   readonly porPagina = 10; // máximo de SearchItems
   readonly maxPaginas = MAX_PAGINA;
   private readonly consultado = new AlmacenContenido();
+  /** Consultas manuales recientes o en curso → ASIN que devolvieron. */
+  private readonly recientes = new Map<string, { en: number; asins: Promise<string[]> }>();
 
   async validate(): Promise<{ ok: boolean; message: string; detalle: ComprobacionAmazon }> {
     const detalle = await comprobarConexion();
@@ -70,15 +80,24 @@ export class AmazonConnector implements NetworkConnector {
     try {
       const entrada = leerEntradaAmazon(params.query || params.category || 'mejores valorados');
       if ('asins' in entrada && pagina > 1) return [];
-      const { items } = 'asins' in entrada
-        ? await getItems(entrada.asins, { credenciales, recursos: RECURSOS_CANONICOS })
-        : await searchItems({ palabras: entrada.palabras, pagina, cuantos: params.limit, precioMin: params.minPrice, precioMax: params.maxPrice, recursos: RECURSOS_CANONICOS }, { credenciales });
-      const ahora = Date.now();
-      const productos = this.canonicos(items, credenciales.etiqueta, new Date(ahora + VIGENCIA_MS.ficha).toISOString());
-      if (manual) this.consultado.guardar(items.filter((i) => productos.some((p) => p.externalId === i.asin)), ahora);
+      if ('asins' in entrada && entrada.asins.length > MAX_ASIN_PANEL) throw new Error(`Máximo ${MAX_ASIN_PANEL} productos por consulta.`);
+      const indice = departamentoAmazon(params.subcategoria);
+      const pedir = async (): Promise<ItemAmazon[]> => {
+        if (!('asins' in entrada)) return (await searchItems({ palabras: entrada.palabras, pagina, indice, cuantos: params.limit, precioMin: params.minPrice, precioMax: params.maxPrice, recursos: RECURSOS_CANONICOS }, { credenciales })).items;
+        const items: ItemAmazon[] = [];
+        for (let i = 0; i < entrada.asins.length; i += MAX_ASIN) items.push(...(await getItems(entrada.asins.slice(i, i + MAX_ASIN), { credenciales, recursos: RECURSOS_CANONICOS })).items);
+        return items;
+      };
+      const productos = manual
+        ? await this.sinRepetir(JSON.stringify([entrada, pagina, indice, params.limit, params.minPrice, params.maxPrice]), pedir, credenciales.etiqueta)
+        : this.canonicos(await pedir(), credenciales.etiqueta, Date.now());
       registrarEstado(this.networkId, productos.length ? 'ok' : 'sin_resultados', `${productos.length} productos de ${tienda.marketplace}.`, { mercado: pais, total: productos.length });
       return productos;
     } catch (error) {
+      if (error instanceof PresupuestoAgotado) {
+        registrarEstado(this.networkId, 'error', motivoSinCupo(), { mercado: pais });
+        return [];
+      }
       if (!(error instanceof AmazonCreatorsError)) throw error;
       const claves = ['credenciales_incorrectas', 'token_invalido', 'partner_tag', 'marketplace', 'acceso_denegado'].includes(error.codigo);
       registrarEstado(this.networkId, claves ? 'credenciales_rechazadas' : error.codigo === 'no_elegible' ? 'no_elegible' : 'error', error.message, { mercado: pais });
@@ -88,18 +107,39 @@ export class AmazonConnector implements NetworkConnector {
     }
   }
 
-  private canonicos(items: ItemAmazon[], etiqueta: string, caducaEn: string): CanonicalAffiliateProduct[] {
-    return new AmazonProductAdapter(etiqueta).adapt(items).map((p) => ({ ...p, mercado: MERCADO_POR_DEFECTO, marketplaceOrigen: mercadoAmazon(MERCADO_POR_DEFECTO)?.marketplace, envioAMercado: null, syncedAt: new Date(Date.parse(caducaEn) - VIGENCIA_MS.ficha).toISOString(), caducaEn }));
+  /** Consulta manual: la misma pregunta, reciente o en curso, se responde con lo que ya está en memoria. */
+  private async sinRepetir(clave: string, pedir: () => Promise<ItemAmazon[]>, etiqueta: string): Promise<CanonicalAffiliateProduct[]> {
+    const ahora = Date.now();
+    for (const [k, r] of this.recientes) if (ahora - r.en >= REPETIDA_MS) this.recientes.delete(k);
+    const previa = this.recientes.get(clave);
+    let asins = previa ? await previa.asins : undefined;
+    if (!asins || !this.consultado.ofertaVigente(asins, ahora)) {
+      const nueva = conCupoAmazon('panel', 8, pedir).then((items) => {
+        const propios = items.filter((i) => this.canonicos([i], etiqueta, ahora).length);
+        this.consultado.guardar(propios, Date.now());
+        return propios.map((i) => i.asin);
+      });
+      this.recientes.set(clave, { en: ahora, asins: nueva });
+      try { asins = await nueva; } catch (error) { this.recientes.delete(clave); throw error; }
+    }
+    const productos = new Map(this.temporales().map((p) => [p.externalId, p]));
+    return asins.flatMap((a) => productos.get(a) ?? []);
+  }
+
+  private canonicos(items: ItemAmazon[], etiqueta: string, consultadoEn: number): CanonicalAffiliateProduct[] {
+    const en = (ms: number) => new Date(consultadoEn + ms).toISOString();
+    return new AmazonProductAdapter(etiqueta).adapt(items).map((p) => ({ ...p, mercado: MERCADO_POR_DEFECTO, marketplaceOrigen: mercadoAmazon(MERCADO_POR_DEFECTO)?.marketplace, envioAMercado: null, syncedAt: en(0), caducaEn: en(VIGENCIA_MS.ficha), ofertaCaducaEn: en(VIGENCIA_MS.oferta) }));
   }
 
   /** Cerrar la consulta manual también borra lo que hubiera en memoria. */
   temporales(): CanonicalAffiliateProduct[] {
     const etiqueta = puertaAmazon('consulta_manual').abierta ? resolverCredencialesAmazon().credenciales?.etiqueta : undefined;
-    if (!etiqueta) { this.consultado.olvidar(); return []; }
-    return this.consultado.vigentes(Date.now()).flatMap(({ item, caducaEn }) => this.canonicos([item], etiqueta, caducaEn));
+    if (!etiqueta) { this.olvidar(); return []; }
+    return this.consultado.vigentes(Date.now()).flatMap(({ item, caducaEn }) => this.canonicos([item], etiqueta, Date.parse(caducaEn) - VIGENCIA_MS.ficha));
   }
 
   olvidar(ids?: string[]): number {
+    if (!ids) this.recientes.clear();
     return this.consultado.olvidar(ids);
   }
 
