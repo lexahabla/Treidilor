@@ -179,6 +179,17 @@ export class EbayConnector implements NetworkConnector {
     };
   }
 
+  /** Lo que `getItem` dice de UN anuncio para comprobarlo antes de publicarlo. null = eBay ya no lo encuentra. */
+  async getItemFacts(itemId: string, pais: string = MERCADO_POR_DEFECTO): Promise<import('../../abastecimiento/comprobacion').ArticuloEbay | null> {
+    const token = await this.getAccessToken();
+    const response = await fetchWithTimeout(
+      /^v1\|\d+\|\d+$/.test(itemId) ? `https://api.ebay.com/buy/browse/v1/item/${encodeURIComponent(itemId)}` : `https://api.ebay.com/buy/browse/v1/item/get_item_by_legacy_id?legacy_item_id=${encodeURIComponent(itemId)}`,
+      { headers: cabecerasEbay(token, mercadoEbay(pais) ?? mercadoEbay(MERCADO_POR_DEFECTO)!) }, 15000);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new ConnectorError(this.networkId, `Browse API HTTP ${response.status}: ${(await response.text().catch(() => '')).slice(0, 200)}`);
+    return hechosDeArticulo((await response.json()) as Record<string, any>);
+  }
+
   /** Consulta la Browse API y devuelve los itemSummaries crudos de eBay. */
   private async fetchItemSummaries(params: UnifiedSearchParams, mercado: MercadoEbay): Promise<EbayItemSummary[]> {
     const creds = credencialesEbay(this.networkId);
@@ -286,6 +297,23 @@ export class EbayConnector implements NetworkConnector {
     return productos;
   }
 }
+/** Traduce la respuesta de `getItem` sin suponer nada: lo que no viene queda en null. */
+export function hechosDeArticulo(d: Record<string, any>): import('../../abastecimiento/comprobacion').ArticuloEbay {
+  const n = (v: unknown) => { const x = String(v ?? '').trim(); const y = Number(x.replace(',', '.')); return x && Number.isFinite(y) ? y : null; };
+  const incluye: Array<Record<string, any>> | undefined = d.shipToLocations?.regionIncluded; const excluye: Array<Record<string, any>> = d.shipToLocations?.regionExcluded ?? [];
+  const paises = incluye?.filter((r) => r.regionType === 'COUNTRY').map((r) => String(r.regionId ?? '').toUpperCase()).filter(Boolean) ?? [];
+  const fuera = new Set(excluye.filter((r) => r.regionType === 'COUNTRY').map((r) => String(r.regionId ?? '').toUpperCase()));
+  const variante = String(d.itemId ?? '').split('|')[2] ?? null;
+  return {
+    precio: n(d.price?.value), moneda: d.price?.currency ?? null, existencias: d.estimatedAvailabilities?.[0]?.estimatedAvailabilityStatus ?? null,
+    condicionId: d.conditionId ? String(d.conditionId) : null, condicion: d.condition ?? null,
+    conVariantes: Boolean(d.primaryItemGroup || d.itemGroupHref) || Boolean(variante && variante !== '0'), idVariante: variante,
+    // Sólo los aspectos que distinguen la variante; si eBay no los señala, no se elige ninguno.
+    aspectos: (['color', 'size', 'pattern', 'material'] as const).map((k) => d[k]).filter((x): x is string => typeof x === 'string' && Boolean(x.trim())),
+    paisesDeEnvio: incluye ? paises.filter((p) => !fuera.has(p)) : null, costeEnvio: n(d.shippingOptions?.[0]?.shippingCost?.value),
+  };
+}
+
 /**
  * Añade mercado y origen a un producto canónico de eBay. Con el filtro
  * `deliveryCountry` aplicado, eBay sólo devuelve anuncios que envían al país

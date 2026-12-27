@@ -15,8 +15,10 @@
  * Interrupciones: punto de control tras cada búsqueda; el siguiente tick continúa la ronda sin repetir lo hecho.
  * ==============================================================================
  */
-import { DIAS_EVIDENCIA_ENVIO, readAffiliateCatalog, fusionarEnCatalogoAfiliados, renovarEnCatalogoAfiliados, type RenovacionAnuncio } from '../affiliateCatalog';
-import { agruparMismoProducto } from './triaje';
+import { DIAS_EVIDENCIA_ENVIO, readAffiliateCatalog, anotarVerificacionEnCatalogo, fusionarEnCatalogoAfiliados, renovarEnCatalogoAfiliados, type RenovacionAnuncio } from '../affiliateCatalog';
+import { agruparMismoProducto, soloFaltaVerificar } from './triaje';
+import { priorizar } from './bandeja';
+import { comprobacionVigente, comprobarAliExpress, comprobarEbay, type ArticuloEbay, type Comprobacion, type VarianteAliExpress } from './comprobacion';
 import { readProductsFromFile } from '../productStore';
 import { getCategories } from '../categories';
 import { conteosPorRaiz } from '../categoriasComerciales';
@@ -39,7 +41,7 @@ import { conOrigen, consumoApiDelDia, leerEstado, registrarConsumoApi, restanteP
 import { calcularCandidatos, guardarCandidatos, leerCandidatosGuardados } from './lotes';
 import { anotarHallazgos, leerHistorial, leerRechazados } from './memoria';
 import { cargarPolitica, evaluarCandidato, motivosPublicacion } from './politica';
-import { DIAS_DESCANSO, capacidadesDe, disponible, paginaSiguiente, rendimientoUtil, sinReserva, trasPagina, type EstadoConsulta, type Reserva } from './rotacion';
+import { capacidadesDe, disponible, paginaSiguiente, rendimientoUtil, sinReserva, trasPagina, type EstadoConsulta, type Reserva } from './rotacion';
 import { aplicarPlanTaxonomia, planTaxonomia } from './taxonomiaDinamica';
 import { calcularCobertura } from './cobertura';
 import { veredictoDe } from './veredicto';
@@ -60,6 +62,7 @@ export interface Ronda {
   /** Qué dio cada búsqueda. «Nuevos» = no estaban en la caché; «nunca vistos» = tampoco en el historial. */
   rendimiento?: RendimientoConsulta[];
   refresco?: { peticiones: number; pedidos: number; renovados: number; precioCambiado: number; sinRespuesta: number };
+  comprobacion?: { peticiones: number; pedidos: number; comprobados: number; sinRespuesta: number };
   veredictos?: Record<string, number>; categoriasCreadas?: string[]; motivosRechazo?: Record<string, number>; error?: string;
 }
 export interface RendimientoConsulta { clave: string; pagina: number; encontrados: number; nuevos: number; nuncaVistos: number; admisibles: number; publicables: number; descanso?: string; /** claves de caché nuevas, sólo mientras la ronda está abierta */ claves?: string[] }
@@ -300,14 +303,15 @@ async function ejecutarRondaInterna(ctx: ContextoDescubrimiento): Promise<Result
     const d = politica.descubrimiento;
     const estado = leerEstadoDescubrimiento();
     const previos = leerCandidatosGuardados()?.candidatos ?? [];
+    const filasCobertura = calcularCobertura({ politica, candidatos: previos, ahora }).subcategorias;
     if (estado.ronda?.clave !== cond.clave) {
       const filas = coberturaPorRaiz(previos, politica, ahora);
       const cobertura = Object.fromEntries(Object.entries(filas).map(([id, f]) => [id, f.publicados + f.admisibles]));
-      const filasCobertura = calcularCobertura({ politica, candidatos: previos, ahora }).subcategorias;
       const carencias = Object.fromEntries(filasCobertura.map((s) => [s.id, s.faltaBuscar]));
       const existentes = new Set(filasCobertura.filter((s) => s.existe).map((s) => s.id));
       const refrescos = gruposDeRefresco(previos, politica, ahora);
-      const reservadas = refrescos.reduce<Record<string, number>>((m, g) => { m[g.red] = (m[g.red] ?? 0) + 1; return m; }, {});
+      const porComprobar = candidatosPorComprobar(previos, filasCobertura, politica, ahora);
+      const reservadas = [...refrescos, ...porComprobar].reduce<Record<string, number>>((m, g) => { m[g.red] = (m[g.red] ?? 0) + 1; return m; }, {});
       estado.ronda = { clave: cond.clave, dia: cond.dia, empezada: ahora.toISOString(), terminada: null, plan: planificarRonda(politica, estado, cobertura, ahora, carencias, existentes, reservaPorSubcategoria(previos, filasCobertura, politica, ahora), reservadas), hechas: [], metricas: metricasVacias() };
       guardar(estado);
     }
@@ -316,6 +320,7 @@ async function ejecutarRondaInterna(ctx: ContextoDescubrimiento): Promise<Result
     const conservar = publicadosEnCache();
     const oficiales = d.filtrosProveedor ? categoriasOficiales(previos, politica, ahora) : new Map<string, string>();
     if (!ronda.refresco) { await renovarCandidatos(ctx, politica, estado, ronda, gruposDeRefresco(previos, politica, ahora), ahora); guardar(estado); }
+    if (!ronda.comprobacion) { await comprobarCandidatos(ctx, politica, estado, ronda, candidatosPorComprobar(previos, filasCobertura, politica, ahora), ahora); guardar(estado); }
     for (const q of ronda.plan) {
       if (ronda.hechas.includes(q.clave)) continue;
       if (leerEstado().estado.parada.activa) return { ejecutada: true, mensaje: 'Ronda interrumpida por la parada automática.', motivos: ['parada_automatica_activa'], ronda };
@@ -393,6 +398,51 @@ async function renovarCandidatos(ctx: ContextoDescubrimiento, politica: Politica
     if (contador.enviadas) {
       r.peticiones += contador.enviadas; ronda.metricas.peticiones += contador.enviadas;
       registrarConsumoApi(g.red, contador.enviadas, { global: politica.presupuestoApiDiario, porRed: { [g.red]: quedan.limiteRed } }, ahora, 'descubrimiento');
+    }
+  }
+}
+
+const COMPRUEBA: Record<string, 'getSkuDetails' | 'getItemFacts'> = { aliexpress: 'getSkuDetails', ebay: 'getItemFacts' };
+
+/** Los primeros del lote prioritario que aún no tienen una comprobación vigente ni verificación. Uno por petición, dentro del cupo de su red. */
+export function candidatosPorComprobar(candidatos: Candidato[], filas: ReturnType<typeof calcularCobertura>['subcategorias'], politica: Politica, ahora = new Date()): Candidato[] {
+  const d = politica.descubrimiento;
+  if (!d.comprobacionesPorRonda) return [];
+  const { sel, T } = priorizar({ filas, candidatos, productos: readProductsFromFile() as Array<Record<string, any>>, politica, ahora });
+  const porClave = new Map(candidatos.map((c) => [c.clave, c]));
+  const porRed: Record<string, number> = {};
+  return sel.elegidos.map((x) => porClave.get(x.clave)!).filter((c) => d.redes[c.red] && COMPRUEBA[c.red] && T.get(c.clave)!.clase !== 'verificado' && soloFaltaVerificar(T.get(c.clave)!) && !comprobacionVigente(c, ahora))
+    .filter((c) => (porRed[c.red] = (porRed[c.red] ?? 0) + 1) <= Math.floor((d.consultasPorRonda[c.red] ?? 0) / 2)).slice(0, d.comprobacionesPorRonda);
+}
+
+/** Pregunta a la API por los candidatos prioritarios y guarda lo que ha dicho. No publica, no retira y no sustituye la verificación de una persona. */
+async function comprobarCandidatos(ctx: ContextoDescubrimiento, politica: Politica, estado: EstadoDescubrimiento, ronda: Ronda, lista: Candidato[], ahora: Date): Promise<void> {
+  const r = { peticiones: 0, pedidos: 0, comprobados: 0, sinRespuesta: 0 };
+  ronda.comprobacion = r;
+  const cotizado = new Map((readAffiliateCatalog()?.products ?? []).filter((p: any) => p.skuCotizado).map((p: any) => [`${p.network}:${normalizeSourceId(String(p.externalId ?? ''))}`, String(p.skuCotizado)]));
+  for (const c of lista) {
+    const red = (estado.redes[c.red] ??= { erroresSeguidos: 0, pausadaHasta: null });
+    if (red.erroresSeguidos || (red.pausadaHasta && Date.parse(red.pausadaHasta) > ahora.getTime())) continue;
+    const quedan = restanteDe(politica, c.red, ahora);
+    if (quedan.red <= 0) { ronda.metricas.sinPresupuesto = true; break; }
+    const conector = (ctx.conector ? ctx.conector(c.red) : getConnector(c.red)) as unknown as Partial<Record<'getSkuDetails' | 'getItemFacts', (id: string, pais: string) => Promise<unknown>>> | undefined;
+    const metodo = COMPRUEBA[c.red];
+    if (typeof conector?.[metodo] !== 'function') continue;
+    const contador = nuevoContador(quedan.red);
+    r.pedidos += 1;
+    try {
+      const datos = await conContador(contador, () => conector[metodo]!(c.sourceId, c.mercado ?? 'ES'));
+      const dicho: Comprobacion | null = !datos ? null : c.red === 'ebay' ? comprobarEbay(c, datos as ArticuloEbay, ahora) : comprobarAliExpress(c, datos as VarianteAliExpress[], cotizado.get(`${c.red}:${normalizeSourceId(c.sourceId)}`) ?? null, ahora);
+      if (dicho && [dicho.variante, dicho.existencias, dicho.condicion].some((h) => h.estado !== 'sin_respuesta') && anotarVerificacionEnCatalogo(c.red, c.sourceId, dicho as unknown as Record<string, unknown>, 'comprobacion').ok) r.comprobados += 1;
+      else r.sinRespuesta += 1;
+    } catch (error) {
+      const motivo = String((error as Error)?.message ?? error).slice(0, 200);
+      if (contador.bloqueadas) ronda.metricas.sinPresupuesto = true;
+      else { ronda.metricas.errores.push({ red: c.red, termino: '(comprobación)', motivo }); red.erroresSeguidos += 1; red.motivo = motivo; }
+    }
+    if (contador.enviadas) {
+      r.peticiones += contador.enviadas; ronda.metricas.peticiones += contador.enviadas;
+      registrarConsumoApi(c.red, contador.enviadas, { global: politica.presupuestoApiDiario, porRed: { [c.red]: quedan.limiteRed } }, ahora, 'descubrimiento');
     }
   }
 }

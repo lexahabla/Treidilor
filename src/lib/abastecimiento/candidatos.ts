@@ -322,6 +322,7 @@ export function construirCandidato(p: Any, opts: OpcionesCandidatos, ctx: { cata
     envioAMercado,
     disponible,
     verificacion: p.verificacion && typeof p.verificacion === 'object' ? p.verificacion : null,
+    ...(p.comprobacion && typeof p.comprobacion === 'object' ? { comprobacion: p.comprobacion } : {}),
     origen: { archivo: opts.archivo ?? 'affiliate-catalog.json', sincronizadoEn },
     estado,
     motivos: motivos.map((m) => m.replace(/^revision:/, '')),

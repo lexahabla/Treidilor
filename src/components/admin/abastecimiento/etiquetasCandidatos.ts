@@ -14,7 +14,7 @@ export const ETIQUETA_CANDIDATO: Record<string, string> = {
   sincronizacion_antigua: 'información antigua', revision_marca_premium: 'marca de riesgo de falsificación', revision_afirma_original: 'dice ser «original»',
   condicion_no_verificable: 'estado del artículo sin comprobar', segunda_mano_o_abierto: 'usado o abierto', posible_duplicado_de_una_ficha: 'se parece a una ficha publicada',
   duplicado_en_cache: 'repetido en la descarga', rechazado_por_el_administrador: 'rechazado por una persona', eliminado_por_el_administrador: 'eliminado del catálogo por una persona',
-  agotado_comprobado: 'agotado al comprobarlo', sin_stock: 'sin existencias', fuera_de_taxonomia: 'tema que la tienda no vende', mercado_no_admitido: 'de un país no admitido',
+  agotado_comprobado: 'agotado al comprobarlo', condicion_no_nueva: 'no es nuevo según la API', sin_stock: 'sin existencias', fuera_de_taxonomia: 'tema que la tienda no vende', mercado_no_admitido: 'de un país no admitido',
   mercado_no_determinado: 'país de venta desconocido', anunciante_excluido: 'vendedor excluido', ambito_no_permitido: 'red o categoría no permitida', moneda_no_corresponde_al_mercado: 'moneda de otro país',
 };
 export const etiquetaCandidato = (codigo: string): string => ETIQUETA_CANDIDATO[codigo] ?? ETIQUETA_CANDIDATO[codigo.split(':')[0]] ?? codigo.split(':')[0].replace(/_/g, ' ');

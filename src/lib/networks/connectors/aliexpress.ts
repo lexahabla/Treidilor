@@ -124,7 +124,8 @@ function hostOf(url: string): string {
 
 function safeParse(raw: string): Record<string, unknown> | null {
   try {
-    return JSON.parse(raw) as Record<string, unknown>;
+    // Los identificadores largos se leen como texto SÓLO en la consulta de variantes: el resto compara `sku_id` ya redondeado (reverificación).
+    return JSON.parse(raw.includes('product_sku_detail_get_response') ? raw.replace(/("sku_id"\s*:\s*)(\d+)/g, '$1"$2"') : raw) as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -471,6 +472,25 @@ async function queryCanonicalProducts(
     .filter((item): item is CanonicalAffiliateProduct => item !== null);
 }
 
+/** Primera lista de objetos con `sku_id` que haya en la respuesta, esté donde esté. */
+function listaDeSkus(nodo: unknown, nivel = 0): Array<Record<string, unknown>> {
+  if (!nodo || typeof nodo !== 'object' || nivel > 6) return [];
+  if (Array.isArray(nodo) && nodo.some((x) => x && typeof x === 'object' && 'sku_id' in x)) return nodo.filter((x) => x && typeof x === 'object' && 'sku_id' in x) as Array<Record<string, unknown>>;
+  for (const v of Object.values(nodo)) { const l = listaDeSkus(v, nivel + 1); if (l.length) return l; }
+  return [];
+}
+export function variantesDeRespuesta(nodo: Record<string, unknown>): import('../../abastecimiento/comprobacion').VarianteAliExpress[] {
+  return listaDeSkus(nodo).map((s) => {
+    const partes = [s.color, s.size, s.sku_properties].filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.trim());
+    const dias = [text(s.min_delivery_days), text(s.max_delivery_days)].filter(Boolean);
+    return {
+      id: text(s.sku_id), nombre: [...new Set(partes)].join(' · ').slice(0, 200),
+      precio: num(s.sale_price_with_tax) ?? num(s.target_sale_price) ?? num(s.sale_price) ?? null, moneda: text(s.currency) || text(s.target_sale_price_currency) || null,
+      envio: num(s.shipping_fees) ?? num(s.shipping_fee) ?? null, diasEntrega: dias.length ? [...new Set(dias)].join('-') : text(s.delivery_days) || null,
+    };
+  }).filter((v) => v.id);
+}
+
 export interface DetalleAliExpress {
   price: number; currency: string; skuId: string; hostAfiliado: string;
   /** Lo demás que trae la misma respuesta (renovación de candidatos). */
@@ -541,6 +561,19 @@ export class AliExpressConnector implements NetworkConnector {
       return [String(i.product_id), { price: num(i.target_sale_price) ?? 0, currency: text(i.target_sale_price_currency) || 'EUR', skuId: text(i.sku_id), hostAfiliado: host,
         originalPrice: num(i.target_original_price), descuento: num(i.discount), comision: num(i.commission_rate), enlaceAfiliado: text(i.promotion_link) || undefined, ventas: num(i.lastest_volume) }];
     }));
+  }
+
+  /**
+   * Variantes de UN anuncio (`affiliate.product.sku.detail.get`): precio, propiedades y envío de cada una. NO da existencias.
+   * Forma de la respuesta sin confirmar con la API real (27/12/2026): se busca la lista cuyos elementos traen `sku_id` y, si no aparece, se
+   * devuelve vacía. `sku_id` se lee como TEXTO: supera la precisión entera de JavaScript.
+   */
+  async getSkuDetails(productId: string, mercado: string = MERCADO_POR_DEFECTO): Promise<import('../../abastecimiento/comprobacion').VarianteAliExpress[]> {
+    const creds = resolveCreds();
+    if (!creds?.appKey || !creds?.appSecret) throw new ConnectorError(this.networkId, 'Faltan ALIEXPRESS_APP_KEY o ALIEXPRESS_APP_SECRET.');
+    const m = mercadoAliExpress(mercado);
+    const method = 'aliexpress.affiliate.product.sku.detail.get';
+    return variantesDeRespuesta(responseNode(await callApi(method, creds, { product_id: String(productId), ship_to_country: m.pais, target_currency: m.moneda, target_language: 'ES', need_deliver_info: 'Yes' }), method));
   }
 
   async search(params: UnifiedSearchParams): Promise<UnifiedProduct[]> {

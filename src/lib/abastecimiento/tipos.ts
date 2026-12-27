@@ -59,6 +59,8 @@ export interface VerificacionComercial {
 
 export interface Candidato {
   verificacion?: VerificacionComercial | null;
+  /** Hechos que ha dado una API oficial sobre este anuncio (`comprobacion.ts`). No equivale a la verificación de una persona. */
+  comprobacion?: import('./comprobacion').Comprobacion | null;
   /** `red:sourceId:mercado` (sourceId normalizado con `normalizeSourceId`). */
   clave: string;
   red: string;
@@ -186,6 +188,8 @@ export interface PoliticaDescubrimiento {
   paginasMaximas: number;
   /** Peticiones por ronda (dentro de `consultasPorRonda`, nunca aparte) para renovar por identificador candidatos ya encontrados. */
   refrescosPorRonda: number;
+  /** candidatos prioritarios que se comprueban por API en cada ronda, dentro de `consultasPorRonda` (0 = apagado) */
+  comprobacionesPorRonda: number;
   /** Pide a la red precio mínimo y categoría oficial. Apagado: está sin comprobar con las API reales. */
   filtrosProveedor: boolean;
 }

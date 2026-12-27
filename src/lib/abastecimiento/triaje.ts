@@ -13,6 +13,7 @@
  */
 import { modelosDeTitulo, motivosPublicacion, normalizarTitulo } from './politica';
 import { veredictoDe } from './veredicto';
+import { comprobacionVigente, type Hecho } from './comprobacion';
 import type { Candidato, Politica } from './tipos';
 
 export type Clase = 'verificado' | 'revision_humana' | 'rechazado' | 'pendiente_actualizacion';
@@ -25,7 +26,9 @@ export const ETIQUETA_CLASE: Record<Clase, string> = {
 export type EstadoRequisito = 'probado' | 'sin_dato' | 'dudoso' | 'caducado' | 'incumple';
 /** Quién puede resolver lo que falta: el sistema con las fuentes que ya usa, o una persona que abra el anuncio. */
 export type Resuelve = 'automatico' | 'persona';
-export interface Requisito { id: string; nombre: string; estado: EstadoRequisito; obligatorio: boolean; evidencia: string; resuelve: Resuelve | null }
+export interface Requisito { id: string; nombre: string; estado: EstadoRequisito; obligatorio: boolean; evidencia: string; resuelve: Resuelve | null;
+  /** quién lo dice (API, persona o reglas propias) y cuándo */
+  procedencia: string; en: string | null }
 
 export interface Triaje {
   /** null = ya es una ficha del catálogo: no se clasifica. */
@@ -37,6 +40,8 @@ export interface Triaje {
 
 /** Falta una comprobación externa: no hay nada ambiguo que decidir. */
 const COMPROBACION_EXTERNA = /^(envio_al_mercado_no_verificado|disponibilidad_en_mercado_no_verificada|fuente_sin_fecha_de_sincronizacion|fuente_no_verificable|atribucion_afiliada_no_verificada)/;
+/** Requisitos que aporta la persona que verifica. */
+const DE_PERSONA = new Set(['variante', 'disponibilidad', 'descripcion', 'condicion']);
 const esManual = (c: Pick<Candidato, 'verificacion'>) => String(c.verificacion?.fuente ?? '').startsWith('revision_manual:');
 
 export function requisitosDe(c: Candidato, politica: Politica, ahora = new Date(), posibleDuplicado: string | null = null): Requisito[] {
@@ -46,9 +51,16 @@ export function requisitosDe(c: Candidato, politica: Politica, ahora = new Date(
   const v = c.verificacion ?? null;
   const vigente = Boolean(v) && !pub.has('verificacion_caducada_o_sin_fuente');
   const fecha = String(c.origen?.sincronizadoEn ?? '').slice(0, 10);
+  const k = comprobacionVigente(c, ahora);
+  const api = `API de ${c.red}`; const cuando = c.origen?.sincronizadoEn ?? null;
+  const propias = new Set(['categoria', 'duplicado', 'retirado']); const deLaApi = new Set<string>();
   const out: Requisito[] = [];
   const add = (id: string, nombre: string, obligatorio: boolean, estado: EstadoRequisito, evidencia: string, resuelve: Resuelve) =>
-    out.push({ id, nombre, estado, obligatorio, evidencia, resuelve: estado === 'probado' || estado === 'incumple' ? null : resuelve });
+    out.push({ id, nombre, estado, obligatorio, evidencia, resuelve: estado === 'probado' || estado === 'incumple' ? null : resuelve,
+      ...(k && deLaApi.has(id) ? { procedencia: k.procedencia, en: k.en } : DE_PERSONA.has(id) && vigente ? { procedencia: v!.fuente, en: v!.verificadoEn } : propias.has(id) ? { procedencia: 'reglas de TREIDILOR', en: ahora.toISOString() } : { procedencia: api, en: cuando }) });
+  /** Lo que ha dicho expresamente una API sobre este anuncio. Sólo cuenta si nadie lo ha verificado a mano. */
+  const deApi = (id: string, h: Hecho | undefined): [EstadoRequisito, string] | null => (vigente || !h || h.estado === 'sin_respuesta' ? null
+    : (deLaApi.add(id), [h.estado === 'probado' ? 'probado' : h.estado === 'en_contra' ? 'incumple' : 'dudoso', [h.valor, h.motivo].filter(Boolean).join(' · ')]));
   /** Requisito que sólo aporta la verificación comercial del anuncio. */
   const deVerificacion = (falta: string, valor: string): [EstadoRequisito, string] =>
     !v ? ['sin_dato', 'La fuente no lo informa'] : !vigente ? ['caducado', `Comprobado el ${v.verificadoEn.slice(0, 10)}`] : pub.has(falta) ? ['dudoso', falta] : ['probado', valor];
@@ -60,14 +72,14 @@ export function requisitosDe(c: Candidato, politica: Politica, ahora = new Date(
   const modelos = modelosDeTitulo(c.titulo);
   add('modelo', 'Modelo', false, 'sin_dato', modelos.length ? `El título menciona: ${modelos.slice(0, 3).join(', ')}` : 'La fuente no lo informa', 'persona');
   add('gtin', 'Código GTIN/EAN', false, ...(c.gtin ? ['probado', c.gtin] : duda(/gtin/i) ?? ['sin_dato', 'La fuente no lo informa']) as [EstadoRequisito, string], 'persona');
-  add('variante', 'Variante concreta', true, ...(duda(/^(revision_variantes_ambiguas|anuncio_con_variantes)/) ?? deVerificacion('variante_no_identificada', v?.varianteNombre ?? '')), 'persona');
-  add('condicion', 'Artículo nuevo', false, ...(mal(/^segunda_mano/) ?? duda(/^condicion_no_verificable/) ?? (c.atributos?.condicion ? ['probado', c.atributos.condicion] : v?.condicion && vigente ? ['probado', v.condicion] : ['sin_dato', 'La fuente no lo informa'])) as [EstadoRequisito, string], 'persona');
+  add('variante', 'Variante concreta', true, ...(duda(/^(revision_variantes_ambiguas|anuncio_con_variantes)/) ?? deApi('variante', k?.variante) ?? deVerificacion('variante_no_identificada', v?.varianteNombre ?? '')), 'persona');
+  add('condicion', 'Artículo nuevo', false, ...(mal(/^segunda_mano/) ?? duda(/^condicion_no_verificable/) ?? (c.atributos?.condicion ? ['probado', c.atributos.condicion] : deApi('condicion', k?.condicion) ? deApi('condicion', k?.condicion) : v?.condicion && vigente ? ['probado', v.condicion] : ['sin_dato', 'La fuente no lo informa'])) as [EstadoRequisito, string], 'persona');
   add('vendedor', 'Vendedor identificado', false, ...(mal(/^anunciante_excluido/) ?? (c.comercio && c.comercio.toLowerCase() !== c.red ? ['probado', c.comercio] : ['sin_dato', 'Sólo consta la plataforma'])) as [EstadoRequisito, string], 'automatico');
   add('enlace', 'Enlace de afiliado reconocido', true, ...(mal(/^(sin_enlace|enlace_(?!sin_seguimiento))/) ?? duda(/^(enlace_sin_seguimiento|atribucion_)/) ?? ['probado', c.red]) as [EstadoRequisito, string], 'automatico');
   add('precio', 'Precio', true, ...(mal(/^precio_(no_valido|bajo_minimo)/) ?? duda(/^precio_no_fiable/) ?? (hay(/^sincronizacion_antigua/) ? ['caducado', `Leído el ${fecha}`] : v && vigente && pub.has('precio_no_corresponde_a_la_variante') ? ['dudoso', 'Ha cambiado desde la verificación'] : ['probado', `${c.precio} ${c.moneda} · API ${fecha}`])) as [EstadoRequisito, string], 'automatico');
   add('moneda', 'Moneda del mercado', true, ...(mal(/^sin_moneda/) ?? duda(/^(moneda_|precio_minimo_no_comparable)/) ?? ['probado', String(c.moneda)]) as [EstadoRequisito, string], 'automatico');
-  add('disponibilidad', 'Existencias', true, ...(mal(/^sin_stock/) ?? (v && vigente && v.disponibilidad === 'out_of_stock' ? ['incumple', `Agotado el ${v.verificadoEn.slice(0, 10)}`] : deVerificacion('disponibilidad_no_confirmada', 'Con existencias'))) as [EstadoRequisito, string], 'persona');
-  add('envio', 'Se envía a su mercado', true, ...(c.envioAMercado === true ? ['probado', String(c.mercado)] : ['sin_dato', hay(/^envio_/) ?? 'La fuente no lo informa']) as [EstadoRequisito, string], 'automatico');
+  add('disponibilidad', 'Existencias', true, ...(mal(/^sin_stock/) ?? (v && vigente && v.disponibilidad === 'out_of_stock' ? ['incumple', `Agotado el ${v.verificadoEn.slice(0, 10)}`] : deApi('disponibilidad', k?.existencias) ?? deVerificacion('disponibilidad_no_confirmada', 'Con existencias'))) as [EstadoRequisito, string], 'persona');
+  add('envio', 'Se envía a su mercado', true, ...(k?.envio.estado === 'probado' ? (deLaApi.add('envio'), ['probado', k.envio.valor]) : c.envioAMercado === true ? ['probado', String(c.mercado)] : ['sin_dato', hay(/^envio_/) ?? 'La fuente no lo informa']) as [EstadoRequisito, string], 'automatico');
   const conf = c.clasificacion?.confianza ?? 'sin_clasificar';
   add('categoria', 'Subcategoría', true, ...(mal(/^fuera_de_taxonomia/) ?? (conf === 'segura' ? ['probado', String(c.clasificacion?.subcategoriaId ?? c.clasificacion?.categoriaId)] : conf === 'probable' && vigente && esManual(c) ? ['probado', 'Confirmada al verificar'] : ['dudoso', `${conf}: ${String(c.clasificacion?.motivo ?? '').slice(0, 120)}`])) as [EstadoRequisito, string], 'persona');
   add('descripcion', 'Descripción propia en español', true, ...(v && pub.has('descripcion_no_esta_en_espanol') ? ['dudoso', 'No está en español'] as [EstadoRequisito, string] : deVerificacion('informacion_comercial_insuficiente', `${String(v?.descripcion ?? '').length} caracteres`)), 'persona');
@@ -88,10 +100,42 @@ export function triar(c: Candidato, politica: Politica, ahora = new Date(), posi
   // Admisible: lo que falte lo dice la puerta de publicación.
   const estado = (id: string) => requisitos.find((x) => x.id === id)!.estado;
   if (estado('disponibilidad') === 'incumple') return r('rechazado', ['agotado_comprobado']);
+  if (estado('condicion') === 'incumple') return r('rechazado', ['condicion_no_nueva']);
   const dudas = [...(estado('duplicado') === 'dudoso' ? ['posible_duplicado_de_una_ficha'] : []), ...(estado('categoria') === 'dudoso' ? ['clasificacion_probable'] : [])];
   if (dudas.length) return r('revision_humana', dudas);
   const faltan = motivosPublicacion(politica, c, ahora);
   return faltan.length ? r('pendiente_actualizacion', faltan) : r('verificado', []);
+}
+
+/* ───────────────────────── nivel de comprobación ───────────────────────── */
+
+export type Nivel = 'publicado' | 'verificado_por_persona' | 'automatica_completa' | 'automatica_parcial' | 'pendiente_humana' | 'informacion_insuficiente' | 'caducada' | 'incompatible' | 'duplicado' | 'rechazado';
+export const ETIQUETA_NIVEL: Record<Nivel, string> = {
+  publicado: 'Ya es una ficha', verificado_por_persona: 'Verificado por una persona', automatica_completa: 'Datos comprobados: falta tu descripción y confirmar', automatica_parcial: 'Comprobado en parte por la API',
+  pendiente_humana: 'Pendiente de una persona', informacion_insuficiente: 'Faltan datos de la fuente', caducada: 'Datos caducados', incompatible: 'No encaja en la tienda', duplicado: 'Repetido', rechazado: 'Rechazado',
+};
+/** Hechos del anuncio que la búsqueda no trae y que una API o una persona tienen que demostrar. */
+const HECHOS = ['variante', 'disponibilidad', 'condicion'] as const;
+
+/** Resume un triaje en un solo nivel. «Automática completa» NO es publicable: faltan siempre la descripción propia y la confirmación de una persona. */
+export function nivelDe(t: Triaje): { nivel: Nivel; motivo: string } {
+  const r = (nivel: Nivel, motivo: string) => ({ nivel, motivo });
+  const req = (id: string) => t.requisitos.find((x) => x.id === id)!;
+  const primero = t.motivos[0] ?? '';
+  if (t.clase === null) return r('publicado', primero);
+  if (t.motivos.some((m) => m.startsWith('duplicado_en_cache')) || req('duplicado').estado === 'dudoso') return r('duplicado', req('duplicado').evidencia);
+  if (t.clase === 'rechazado') return /^(fuera_de_taxonomia|segunda_mano|condicion_no_nueva|mercado_|moneda_)/.test(primero) ? r('incompatible', primero) : r('rechazado', primero);
+  if (t.clase === 'verificado') return r('verificado_por_persona', '');
+  const caduco = t.requisitos.find((x) => x.estado === 'caducado');
+  if (caduco) return r('caducada', `${caduco.nombre}: ${caduco.evidencia}`);
+  const ajenos = t.requisitos.filter((x) => x.obligatorio && x.estado !== 'probado' && x.id !== 'descripcion' && !(HECHOS as readonly string[]).includes(x.id));
+  const deFuente = ajenos.find((x) => x.resuelve === 'automatico');
+  if (deFuente) return r('informacion_insuficiente', `${deFuente.nombre}: ${deFuente.evidencia}`);
+  const probados = HECHOS.filter((id) => req(id).estado === 'probado');
+  // Lo dudoso que sólo decide una persona (p. ej. la subcategoría) también falta: impide llamarlo completo.
+  const faltan = [...ajenos.map((x) => x.nombre), ...HECHOS.filter((id) => req(id).estado !== 'probado').map((id) => req(id).nombre)].map((x) => x.toLowerCase());
+  if (!faltan.length) return r('automatica_completa', 'Variante, existencias y estado los ha dado la API');
+  return probados.length ? r('automatica_parcial', `Falta: ${faltan.join(', ')}`) : r('pendiente_humana', `Falta: ${faltan.join(', ')}`);
 }
 
 const LO_RESUELVE_LA_VERIFICACION = new Set(['sin_verificacion_comercial', 'verificacion_caducada_o_sin_fuente', 'precio_no_corresponde_a_la_variante', 'clasificacion_probable']);

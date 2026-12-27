@@ -6,8 +6,8 @@
  * POST /api/admin/abastecimiento/verificar-candidato. No importa ni publica: eso lo hace el lote diario.
  */
 import BloquePlegable from '../BloquePlegable.astro';
-import { MAXIMO_POR_LOTE, MOTIVOS_RECHAZO, type bandeja } from '../../../lib/abastecimiento/bandeja';
-import { ETIQUETA_CLASE, LETRA, type Clase, type EstadoRequisito, type Requisito } from '../../../lib/abastecimiento/triaje';
+import { MAXIMO_POR_LOTE, MOTIVOS_RECHAZO, NIVELES_VISIBLES, type bandeja } from '../../../lib/abastecimiento/bandeja';
+import { ETIQUETA_CLASE, ETIQUETA_NIVEL, LETRA, type Clase, type EstadoRequisito, type Requisito } from '../../../lib/abastecimiento/triaje';
 import { etiquetaCandidato } from './etiquetasCandidatos';
 
 export interface Props { vista: ReturnType<typeof bandeja> | null; error?: string; loteActivo?: boolean }
@@ -27,7 +27,7 @@ const f = v?.filtros;
 /** Enlace al mismo panel con otros filtros (siempre vuelve a la primera página salvo que se diga). */
 const ir = (cambios: Record<string, string>) => {
   const q = new URLSearchParams();
-  const base: Record<string, string> = f ? { vvista: f.vista, vclase: f.clase, vmotivo: f.motivo, vsub: f.sub, vtexto: f.texto } : {};
+  const base: Record<string, string> = f ? { vvista: f.vista, vclase: f.clase, vnivel: f.nivel ?? '', vmotivo: f.motivo, vsub: f.sub, vtexto: f.texto } : {};
   for (const [k, x] of Object.entries({ ...base, ...cambios })) if (x) q.set(k, x);
   return `?${q}#ab-verificacion`;
 };
@@ -48,9 +48,9 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
       </p>
 
       <nav class="vf-clases" aria-label="Candidatos por estado">
-        <a href={ir({ vvista: 'prioritarios', vclase: '', vmotivo: '', vsub: '', vtexto: '' })} aria-current={f.vista === 'prioritarios' ? 'true' : undefined}>Lote prioritario <b>{v.apertura.necesarios + v.apertura.suplentes}</b></a>
-        {CLASES.map((c) => <a href={ir({ vvista: 'todos', vclase: c, vmotivo: '' })} aria-current={f.vista === 'todos' && f.clase === c ? 'true' : undefined}>{ETIQUETA_CLASE[c]} <b>{v.porClase[c]}</b></a>)}
-        <a href={ir({ vvista: 'todos', vclase: '', vmotivo: '', vsub: '', vtexto: '' })} aria-current={f.vista === 'todos' && !f.clase && !f.motivo && !f.sub && !f.texto ? 'true' : undefined}>Todos</a>
+        <a href={ir({ vvista: 'prioritarios', vclase: '', vnivel: '', vmotivo: '', vsub: '', vtexto: '' })} aria-current={f.vista === 'prioritarios' ? 'true' : undefined}>Lote prioritario <b>{v.apertura.necesarios + v.apertura.suplentes}</b></a>
+        {CLASES.map((c) => <a href={ir({ vvista: 'todos', vclase: c, vnivel: '', vmotivo: '' })} aria-current={f.vista === 'todos' && f.clase === c ? 'true' : undefined}>{ETIQUETA_CLASE[c]} <b>{v.porClase[c]}</b></a>)}
+        <a href={ir({ vvista: 'todos', vclase: '', vnivel: '', vmotivo: '', vsub: '', vtexto: '' })} aria-current={f.vista === 'todos' && !f.clase && !f.nivel && !f.motivo && !f.sub && !f.texto ? 'true' : undefined}>Todos</a>
       </nav>
 
       <form class="vf-filtros" method="get" action="#ab-verificacion" role="search" aria-label="Filtrar candidatos">
@@ -58,6 +58,8 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
         {f.clase && <input type="hidden" name="vclase" value={f.clase} />}
         <label>Qué lo bloquea
           <select name="vmotivo"><option value="">Cualquier motivo</option>{v.motivos.map((m) => <option value={m.motivo} selected={m.motivo === f.motivo}>{etiquetaCandidato(m.motivo)} ({m.n})</option>)}</select></label>
+        <label>Comprobación
+          <select name="vnivel"><option value="">Cualquiera</option>{NIVELES_VISIBLES.filter((n) => v.porNivel[n]).map((n) => <option value={n} selected={n === f.nivel}>{ETIQUETA_NIVEL[n]} ({v.porNivel[n]})</option>)}</select></label>
         <label>Subcategoría
           <select name="vsub"><option value="">Todas</option>{v.subcategorias.map((s) => <option value={s.id} selected={s.id === f.sub}>{s.raiz} › {s.nombre} ({s.n})</option>)}</select></label>
         <label>Título, vendedor o clave <input type="search" name="vtexto" value={f.texto} maxlength="80" /></label>
@@ -98,6 +100,7 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
                     {c.enlace && <a href={c.enlace} target="_blank" rel="noopener noreferrer nofollow">Abrir el anuncio ↗</a>}
                   </div>
                   <div class="vf-meta">{c.subcategoria ?? 'Sin subcategoría'}{c.correccion ? ` (corregida por ${c.correccion.actor})` : c.confianza !== 'segura' ? ` (${c.confianza === 'probable' ? 'probable' : 'dudosa'})` : ''}{c.subcategoria && !c.destinoExiste && ' · no existe en administración'}</div>
+                  <div class="vf-meta"><strong>{ETIQUETA_NIVEL[c.nivel]}</strong>{c.nivelMotivo && <span>{etiquetaCandidato(c.nivelMotivo) === c.nivelMotivo.split(':')[0].replace(/_/g, ' ') ? c.nivelMotivo : etiquetaCandidato(c.nivelMotivo)}</span>}</div>
                   {c.motivos.length > 0 && <div class="vf-porque">{[...new Set(c.motivos.map(etiquetaCandidato))].join(' · ')}</div>}
                   {c.duplicado && <div class="vf-porque">Se parece a la ficha publicada «{c.duplicado.titulo.slice(0, 100)}».</div>}
                   {c.copias > 0 && <div class="vf-meta">Otros {c.copias} anuncio(s) parecen el mismo producto.</div>}
@@ -117,7 +120,7 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
                   return suyos.length > 0 && (
                     <div><h4>{nombre}</h4><ul>{suyos.map((r) => (
                       <li class={`vf-req--${r.estado}`}><span aria-hidden="true">{ESTADO[r.estado][0]}</span><span>{r.nombre}{!r.obligatorio && ' (opcional)'}
-                        <small>{r.estado === 'probado' ? evidencia(r) : `${ESTADO[r.estado][1]} · ${evidencia(r)}`}</small></span></li>
+                        <small>{r.estado === 'probado' ? evidencia(r) : `${ESTADO[r.estado][1]} · ${evidencia(r)}`} · {r.procedencia}{r.en && `, ${fecha(r.en)}`}</small></span></li>
                     ))}</ul></div>
                   );
                 })}</div>
@@ -127,13 +130,13 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
                   <summary>{c.verificadoEn ? 'Volver a verificar' : 'Verificar este producto'}</summary>
                   <form class="vf-form" data-vf-form>
                     <input type="hidden" name="clave" value={c.clave} />
-                    <p class="vf-guia">Abre el anuncio y elige la variante que cuesta <strong>{precio(c.precio, c.moneda)}</strong>. {c.anterior && 'He recuperado lo que se escribió la última vez: compruébalo.'}</p>
+                    <p class="vf-guia">Abre el anuncio y elige la variante que cuesta <strong>{precio(c.precio, c.moneda)}</strong>. {c.sugerido ? 'La API ya ha dado algunos datos: compruébalos en el anuncio.' : c.anterior && 'He recuperado lo que se escribió la última vez: compruébalo.'}</p>
                     <div class="vf-campos">
-                      <label>Variante que has visto <input name="varianteNombre" required maxlength="200" value={c.anterior?.varianteNombre} placeholder="p. ej. Negro · 128 GB, o Única" /></label>
-                      <label>SKU (opcional) <input name="sku" maxlength="80" pattern="[\w.:\/\-]*" value={c.anterior?.sku} /></label>
+                      <label>Variante que has visto <input name="varianteNombre" required maxlength="200" value={c.sugerido?.varianteNombre || c.anterior?.varianteNombre} placeholder="p. ej. Negro · 128 GB, o Única" /></label>
+                      <label>SKU (opcional) <input name="sku" maxlength="80" pattern="[\w.:\/\-]*" value={c.sugerido?.sku || c.anterior?.sku} /></label>
                       <label>Precio en la página <input name="precio" required inputmode="decimal" placeholder={typeof c.precio === 'number' ? c.precio.toFixed(2).replace('.', ',') : ''} /></label>
                       <fieldset><legend>Existencias</legend>
-                        <label><input type="radio" name="disponibilidad" value="in_stock" required /> Hay</label>
+                        <label><input type="radio" name="disponibilidad" value="in_stock" required checked={c.sugerido?.existencias} /> Hay</label>
                         <label><input type="radio" name="disponibilidad" value="out_of_stock" /> Agotado</label>
                       </fieldset>
                     </div>

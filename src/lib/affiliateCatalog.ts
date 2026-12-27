@@ -151,7 +151,7 @@ export function renovarEnCatalogoAfiliados(network: string, datos: ReadonlyMap<s
  * Guarda (o quita, con `null`) la verificación comercial de UN anuncio de la caché. Relee en el momento de escribir y escribe de forma
  * atómica con copia `.bak`, como `fusionarEnCatalogoAfiliados`, que la conserva mientras el precio y la moneda no cambien.
  */
-export function anotarVerificacionEnCatalogo(network: string, externalId: string, verificacion: Record<string, unknown> | null): { ok: boolean; mensaje: string } {
+export function anotarVerificacionEnCatalogo(network: string, externalId: string, verificacion: Record<string, unknown> | null, campo: 'verificacion' | 'comprobacion' = 'verificacion'): { ok: boolean; mensaje: string } {
   const previo = readAffiliateCatalog();
   if (!previo) return { ok: false, mensaje: 'No se puede leer la caché de afiliados.' };
   const objetivo = normalizeSourceId(externalId);
@@ -159,8 +159,8 @@ export function anotarVerificacionEnCatalogo(network: string, externalId: string
   const lista = previo.products.map((p: any) => {
     if (String(p.network) !== network || !objetivo || normalizeSourceId(String(p.externalId ?? '')) !== objetivo) return p;
     encontrados += 1;
-    if (verificacion) return { ...p, verificacion };
-    const { verificacion: _quitada, ...resto } = p;
+    if (verificacion) return { ...p, [campo]: verificacion };
+    const { [campo]: _quitada, ...resto } = p;
     return resto;
   });
   if (!encontrados) return { ok: false, mensaje: 'El anuncio ya no está en la caché de afiliados (la próxima ronda puede haberlo retirado).' };
