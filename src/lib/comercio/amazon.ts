@@ -44,7 +44,7 @@ export const olvidarToken = olvidarTokens;
 const producto = (i: ItemAmazon, ahora: Date): Record<string, unknown> => ({
   network: 'amazon', externalId: i.asin, title: i.titulo, affiliateUrl: i.enlace, directUrl: `https://www.amazon.es/dp/${i.asin}`, price: i.precio ?? 0,
   currency: i.moneda ?? 'EUR', availability: i.disponibilidad, condition: i.condicion ?? null, brand: i.marca, description: i.caracteristicas.join(' ').slice(0, 1500) || undefined,
-  mainImage: i.imagen ?? '', merchantName: i.vendedor ?? 'Amazon.es', mercado: 'ES', posicionVentas: i.posicionVentas ?? null, syncedAt: ahora.toISOString(),
+  mainImage: i.imagen ?? '', merchantName: i.vendedor ?? '', mercado: 'ES', posicionVentas: i.posicionVentas ?? null, syncedAt: ahora.toISOString(),
 });
 
 /** Producto canónico desde un resultado oficial. Un dato ausente queda ausente. */

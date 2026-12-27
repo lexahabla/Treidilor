@@ -147,7 +147,7 @@ export async function getItems(asins: string[], o: OpcionesCliente & { recursos?
   return { items, ausentes: ids.filter((a) => !items.some((x) => x.asin === a)) };
 }
 
-export interface BusquedaAmazon { palabras: string; pagina?: number; cuantos?: number; indice?: string; precioMin?: number; precioMax?: number; recursos?: readonly string[] }
+export interface BusquedaAmazon { palabras: string; pagina?: number; cuantos?: number; /** `SearchIndex` oficial (`categorias.ts`). */ indice?: string; precioMin?: number; precioMax?: number; recursos?: readonly string[] }
 export interface ResultadoBusqueda { items: ItemAmazon[]; total: number | null; pagina: number }
 
 /** SearchItems. `precioMin`/`precioMax` en euros (la API los quiere en céntimos). */

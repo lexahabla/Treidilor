@@ -55,6 +55,8 @@ declare global {
       mountAliFilters: typeof mountAliFilters;
       queryAliCatalog: typeof queryAliCatalog;
       storeTierOf: typeof storeTierOf;
+      caducarTemporales: typeof caducarTemporales;
+      ofertaCaducada: typeof ofertaCaducada;
     };
   }
 }
@@ -180,6 +182,29 @@ export interface AliBusquedaApi {
   q: string;
   catL1?: string;
   catL2?: string;
+}
+
+/** Claves de `extra` que dependen de la oferta de un contenido temporal: caducan con el precio. */
+export const EXTRA_DE_OFERTA = ['Estado', 'Distribuidor', 'Tienda', 'ID tienda', 'Descuento', 'Oferta destacada', 'Oferta mostrada', 'Nueva más barata recibida', 'Usada más barata recibida', 'Ofertas recibidas', 'Envío y operador logístico'];
+
+/** ¿Es un contenido temporal cuya oferta (precio, disponibilidad, vendedor) ya no vale? */
+export const ofertaCaducada = (p: UnifiedProduct, ahora = Date.now()): boolean => Boolean(p.ofertaCaducaEn) && !(Date.parse(p.ofertaCaducaEn!) > ahora);
+
+/**
+ * Lo mismo que hace el servidor (`networks/amazon/contenido.ts`), en una pestaña que se queda abierta: a la hora se borran precio,
+ * disponibilidad y vendedor; a las 24 h, el producto. Devuelve la MISMA lista si no ha caducado nada.
+ */
+export function caducarTemporales(products: UnifiedProduct[], ahora = Date.now()): UnifiedProduct[] {
+  let cambios = false;
+  const vigentes = products.flatMap((p): UnifiedProduct[] => {
+    if (!p.caducaEn) return [p];
+    if (!(Date.parse(p.caducaEn) > ahora)) { cambios = true; return []; }
+    if (!ofertaCaducada(p, ahora) || (p.availability === 'unknown' && !p.price && !EXTRA_DE_OFERTA.some((k) => k in (p.extra ?? {})))) return [p];
+    cambios = true;
+    const resto = Object.fromEntries(Object.entries(p.extra ?? {}).filter(([k]) => !EXTRA_DE_OFERTA.includes(k)));
+    return [{ ...p, price: 0, originalPrice: undefined, commissionAmount: undefined, inStock: false, availability: 'unknown', extra: { ...resto, Disponibilidad: 'desconocida' } }];
+  });
+  return cambios ? vigentes : products;
 }
 
 /** Contexto opcional de la consulta. */
@@ -325,19 +350,19 @@ export function visits(product: UnifiedProduct): number | null {
   );
 }
 
-/** Comisión estimada en € (la calcula el conector; si falta, la derivamos). */
+/** Comisión estimada en € (la calcula el conector; si falta, la derivamos). Sin precio o sin porcentaje conocidos, no hay comisión que estimar. */
 export function commissionEur(product: UnifiedProduct): number | null {
-  return (
-    toNumber(product.commissionAmount) ??
-    (toNumber(product.price) != null && toNumber(product.commissionRate) != null
-      ? Math.round((toNumber(product.price) as number) * ((toNumber(product.commissionRate) as number) / 100) * 100) / 100
-      : null)
-  );
+  const declarada = toNumber(product.commissionAmount);
+  if (declarada != null) return declarada;
+  const precio = knownPrice(product);
+  const pct = commissionPct(product);
+  return precio != null && pct != null ? Math.round(precio * pct) / 100 : null;
 }
 
-/** Comisión en %. */
+/** Comisión en %; 0 significa que la red no la ha dado (nunca «0 % confirmado»). */
 export function commissionPct(product: UnifiedProduct): number | null {
-  return toNumber(product.commissionRate) ?? toNumber(extra(product, 'Comisión (%)'));
+  const pct = toNumber(product.commissionRate) ?? toNumber(extra(product, 'Comisión (%)'));
+  return pct != null && pct > 0 ? pct : null;
 }
 
 /** Comisión Hot en % (> 0 ⇒ producto en campaña Hot). */
@@ -552,7 +577,7 @@ const SORTERS: Record<Exclude<AliSortKey, 'nombre'>, (product: UnifiedProduct) =
   comision_pct: commissionPct,
   valoracion: (product) => toNumber(product.rating),
   descuento: discountPct,
-  precio: (product) => toNumber(product.price),
+  precio: knownPrice,
   fecha: firstSeenTime,
 };
 
@@ -653,7 +678,8 @@ export function filterAliCatalog(
     if (params.hotCommissionOnly && (hotCommissionPct(product) ?? 0) <= 0) return false;
     if (params.secondHandOnly && !isSecondHand(product)) return false;
     if (params.newOnly && isSecondHand(product)) return false;
-    if (params.inStockOnly && product.inStock === false) return false;
+    // Sin dato de existencias no es «agotado»: sólo sale lo que la red declara sin stock.
+    if (params.inStockOnly && (product.availability ? product.availability === 'out_of_stock' : product.inStock === false)) return false;
 
     // Texto libre: TODAS las palabras, en cualquier orden, en título + descripción + categoría + tienda (o el id exacto)
     if (palabras.length && !deLaApi) {

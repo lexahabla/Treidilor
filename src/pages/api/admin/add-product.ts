@@ -78,7 +78,7 @@ function detectMerchant(url?: string, explicit?: string): string {
 }
 
 function resolveFulfillment(merchant: string): string {
-  return merchant === 'Amazon' ? 'Amazon Logistics' : merchant;
+  return merchant; // El operador logístico no se deduce del comercio.
 }
 
 function jsonResponse(body: unknown, status: number): Response {

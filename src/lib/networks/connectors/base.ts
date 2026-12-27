@@ -65,7 +65,7 @@ export function canonicalToUnified(product: CanonicalAffiliateProduct): UnifiedP
   const discountPct = product.discountPercentage
     || (product.price > 0 && product.originalPrice > product.price
       ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 10000) / 100
-      : 0);
+      : null);
 
   // Comisión estimada en EUR: la de la red o la derivada del % x precio
   const commissionAmount = product.estimatedCommission > 0
@@ -95,7 +95,8 @@ export function canonicalToUnified(product: CanonicalAffiliateProduct): UnifiedP
     'Categoría nivel 1': product.category || null,
     'Categoría nivel 2': product.subCategory || null,
     'Descuento': discountPct != null ? `${discountPct}%` : null,
-    'Comisión (%)': product.commissionRate != null ? product.commissionRate : null,
+    // Las redes que no informan de la comisión la dejan a 0: eso no es «0 % confirmado».
+    'Comisión (%)': product.commissionRate || null,
     'Comisión hot (%)': product.hotCommissionRate || null,
     'Comisión estimada': commissionAmount ?? null,
     'EPC': product.epc ?? null,
@@ -172,7 +173,7 @@ export function canonicalToUnified(product: CanonicalAffiliateProduct): UnifiedP
       ?? undefined,
     inStock: product.inStock,
     ...(product.availability ? { availability: product.availability } : {}),
-    ...(product.caducaEn ? { caducaEn: product.caducaEn } : {}),
+    ...(product.caducaEn ? { caducaEn: product.caducaEn, ofertaCaducaEn: product.ofertaCaducaEn } : {}),
     shippingInfo,
     shippingDays: shipDays,
     firstSeenAt: product.firstSeenAt,

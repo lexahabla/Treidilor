@@ -11,6 +11,8 @@
  * ==============================================================================
  */
 
+import { sellerRejection } from './comparableOffers';
+
 /** Deduce el nombre del comercio a partir de la URL del producto. */
 export function detectMerchantFromHost(urlStr: string | null | undefined): string {
   const raw = String(urlStr ?? '').trim();
@@ -37,7 +39,21 @@ export function detectMerchantFromHost(urlStr: string | null | undefined): strin
   }
 }
 
-/** Distribuidor (envío/pago/garantía) por defecto cuando no se declara uno propio. */
+/** Distribuidor (envío/pago/garantía) por defecto cuando no se declara uno propio. En Amazon no se deduce el operador logístico: no consta. */
 export function defaultFulfillmentFor(merchant: string): string {
-  return merchant === 'Amazon' ? 'Amazon Logistics' : merchant;
+  return merchant;
+}
+
+/**
+ * Comercio y gestor de la compra que se ENSEÑAN (los datos guardados no se tocan). Una empresa de transporte no cobra ni factura, y
+ * «[object Object]» (defecto C3 del importador antiguo) no es un comercio: en esos casos se nombra la plataforma.
+ */
+export function comercioPublico(p: { merchant?: string; fulfillmentProvider?: string; network?: string }): { comercio: string; gestor: string } {
+  const plataforma = String(p.network ?? '').toLowerCase() === 'amazon' ? 'Amazon' : '';
+  const utilizable = (v: unknown): string => {
+    const t = String(v ?? '').trim();
+    return ['malformado', 'logistica', 'vacio'].includes(sellerRejection(t) ?? '') ? '' : t;
+  };
+  const comercio = utilizable(p.merchant) || plataforma || 'la tienda vendedora';
+  return { comercio, gestor: utilizable(p.fulfillmentProvider) || comercio };
 }

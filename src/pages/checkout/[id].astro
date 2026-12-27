@@ -19,6 +19,7 @@ export const prerender = false;
 
 import Layout from '../../layouts/Layout.astro';
 import { findCatalogProduct, productKey, canonicaDeDuplicado } from '../../lib/catalog';
+import { comercioPublico } from '../../lib/merchant';
 import { resolveProductShipping } from '../../lib/shipping';
 import { captureDateOf, formatDateEs, ratingSupport, shownDiscount, verifiedAtOf } from '../../lib/commercialClaims';
 import { getComparableOffers } from '../../lib/comparableOffers';
@@ -52,7 +53,7 @@ const stockStatus: 'En stock' | 'Pocas unidades' | 'Agotado' | 'Disponibilidad n
 // muestren plazo/tarifa reales en la pantalla puente.
 const shippingResolved = resolveProductShipping(product);
 const freeShipping = shippingResolved.freeShipping ?? product.freeShipping ?? pricing?.freeShipping ?? false;
-const provider = product.fulfillmentProvider ?? product.merchant;
+const provider = comercioPublico(product as any).gestor;
 // La política de devolución NO es un dato del catálogo: `returnPolicyDays` es un valor por defecto (30) del esquema, no una promesa de la tienda.
 const ratingInfo = ratingSupport(product);
 const verifiedDate = formatDateEs(verifiedAtOf(product));
@@ -278,8 +279,9 @@ const isSoldOut = stockStatus === 'Agotado';
             <span class="summary-block-label">Tienda vendedora</span>
             <p class="provider-name">{provider}</p>
             <p class="provider-role">
-              Gestiona el cobro, el envío y las condiciones de este pedido
-              (plazos, devoluciones y garantía, según indique la tienda).
+              {provider === 'Amazon'
+                ? 'Gestiona el cobro. Quién vende y envía, y sus condiciones, se indican en la página del producto en Amazon.'
+                : 'Gestiona el cobro, el envío y las condiciones de este pedido (plazos, devoluciones y garantía, según indique la tienda).'}
             </p>
             <span class:list={['stock-pill', { 'is-low': stockStatus === 'Pocas unidades', 'is-out': isSoldOut, 'is-consulta': oculto }]}>
               <span class="stock-dot" aria-hidden="true"></span>

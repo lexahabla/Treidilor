@@ -12,31 +12,46 @@ export const VIGENCIA_MS = { ficha: 24 * HORA, oferta: HORA } as const;
 /** Tope de productos en memoria; al superarlo salen los consultados hace más tiempo. */
 const MAXIMO = 500;
 
-interface Entrada { item: ItemAmazon; en: number }
-export interface ItemVigente { item: ItemAmazon; caducaEn: string }
+interface Entrada { item: ItemAmazon; en: number; /** Su oferta ya se ha borrado. */ sinOferta?: boolean }
+export interface ItemVigente { item: ItemAmazon; caducaEn: string; /** Hasta cuándo valen precio, disponibilidad y vendedor. */ ofertaCaducaEn: string }
+
+const presentar = (e: Entrada): ItemVigente => ({ item: e.item, caducaEn: new Date(e.en + VIGENCIA_MS.ficha).toISOString(), ofertaCaducaEn: new Date(e.en + VIGENCIA_MS.oferta).toISOString() });
 
 export class AlmacenContenido {
   private readonly datos = new Map<string, Entrada>();
+  constructor(private readonly maximo = MAXIMO) {}
 
   guardar(items: ItemAmazon[], ahora: number): void {
     for (const item of items) {
       this.datos.delete(item.asin); // vuelve al final: el orden del mapa es el de consulta
       this.datos.set(item.asin, { item: { ...item }, en: ahora });
     }
-    for (const asin of this.datos.keys()) { if (this.datos.size <= MAXIMO) break; this.datos.delete(asin); }
+    for (const asin of this.datos.keys()) { if (this.datos.size <= this.maximo) break; this.datos.delete(asin); }
+  }
+
+  /** ¿Siguen vigentes las ofertas de TODOS estos ASIN? */
+  ofertaVigente(asins: string[], ahora: number): boolean {
+    return asins.every((a) => { const e = this.datos.get(a); return e !== undefined && ahora - e.en < VIGENCIA_MS.oferta; });
   }
 
   /** Lo que todavía se puede enseñar. Pasada una hora, sin precio, disponibilidad ni vendedor. */
   vigentes(ahora: number): ItemVigente[] {
     this.purgar(ahora);
-    return [...this.datos.values()].map((e) => ({ item: e.item, caducaEn: new Date(e.en + VIGENCIA_MS.ficha).toISOString() }));
+    return [...this.datos.values()].map(presentar);
+  }
+
+  /** Uno solo, si todavía se puede enseñar. */
+  vigente(asin: string, ahora: number): ItemVigente | undefined {
+    this.purgar(ahora);
+    const e = this.datos.get(asin);
+    return e && presentar(e);
   }
 
   /** Borra de verdad lo vencido (no sólo lo oculta). */
   purgar(ahora: number): void {
     for (const [asin, e] of this.datos) {
       if (ahora - e.en >= VIGENCIA_MS.ficha) this.datos.delete(asin);
-      else if (ahora - e.en >= VIGENCIA_MS.oferta) Object.assign(e.item, { precio: undefined, precioAnterior: undefined, moneda: undefined, disponibilidad: 'unknown', condicion: undefined, vendedor: undefined, vendedorId: undefined });
+      else if (ahora - e.en >= VIGENCIA_MS.oferta && !e.sinOferta) { e.sinOferta = true; Object.assign(e.item, { precio: undefined, precioAnterior: undefined, moneda: undefined, disponibilidad: 'unknown', condicion: undefined, vendedor: undefined, vendedorId: undefined, posicionVentas: undefined, ofertas: [] }); }
     }
   }
 

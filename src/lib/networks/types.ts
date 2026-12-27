@@ -72,6 +72,8 @@ export interface UnifiedProduct {
   availability?: 'in_stock' | 'out_of_stock' | 'unknown';
   /** Contenido temporal (ver `CanonicalAffiliateProduct.caducaEn`): sólo para enseñarlo en el panel, nunca se guarda. */
   caducaEn?: string;
+  /** Hasta cuándo valen el precio, la disponibilidad y el vendedor de un contenido temporal (Amazon: 1 h). */
+  ofertaCaducaEn?: string;
   shippingInfo?: string;
   /** Días de envío declarados por la red (cuando no vienen en `extra`). */
   shippingDays?: number;
@@ -173,6 +175,7 @@ export interface CanonicalAffiliateProduct {
   syncedAt: string;
   /** Fecha ISO a partir de la cual el contenido NO se puede conservar (Amazon Creators API: 24 h). La caché de afiliados lo descarta. */
   caducaEn?: string;
+  ofertaCaducaEn?: string;
 }
 
 /** Parámetros de búsqueda unificada */
@@ -191,6 +194,8 @@ export interface UnifiedSearchParams {
   page?: number;
   /** Quién pide la búsqueda. Amazon exige un permiso distinto para cada uso (`amazon/puertas.ts`); sin valor = sincronización masiva. */
   uso?: 'manual' | 'descubrimiento';
+  /** Subcategoría de TREIDILOR (id de `taxonomia/arbol.ts`) para la que se busca: cada red la traduce a su departamento, si lo conoce. */
+  subcategoria?: string;
   /**
    * País ISO-3166 alfa-2 del comprador/mercado de venta. Sin valor = `ES`
    * (comportamiento histórico). Cada conector lo traduce a su parámetro
