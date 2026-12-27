@@ -253,7 +253,7 @@ test('caducidad: 6 horas oculta precio, existencias, envío e historial; 24 hora
 });
 
 test('caducidad con el motor caído: la web oculta sola, sin que se ejecute nada', async () => {
-  preparar([ficha(1)]); await pasar(ebay()); const e = estado(); const poner = (h) => { e.items['eb-1'].ultimaConsultaOk = new Date(Date.now() - h * H).toISOString(); fs.writeFileSync(ESTADO, JSON.stringify(e)); };
+  preparar([ficha(1)]); await pasar(ebay()); const e = estado(); const poner = (h) => { e.items['eb-1'].ultimaConsultaOk = new Date(Date.now() - h * H).toISOString(); fs.writeFileSync(ESTADO, JSON.stringify(e)); const m = new Date(Date.now() + h * 1000); fs.utimesSync(ESTADO, m, m); /* fecha distinta aunque el reloj no avance entre escrituras */ };
   const ver = () => catalogo.getCatalogProducts().find((p) => p.id === 'eb-1'); poner(1); assert.equal(ver().price, 20); poner(7.5); assert.equal(ver().precioOculto, true); poner(25.25); assert.equal(ver(), undefined); assert.equal(catalogo.findCatalogProduct('eb-1'), undefined);
   assert.equal(X.comprobacionEbay(de('eb-1')), null, 'no puede disparar alertas');
   delete process.env.EBAY_REFRESH_ENABLED; assert.equal(ver().price, 20, 'apagar lo deja como estaba');
