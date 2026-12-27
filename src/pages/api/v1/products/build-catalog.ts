@@ -235,6 +235,8 @@ export async function ingestAllNetworks(): Promise<{
     connected.map(async (networkId) => {
       try {
         const connector = getConnector(networkId) as NetworkConnector | null;
+        // Contenido con caducidad (Amazon): ni se consulta ni se guarda aquí; sus fichas nacen del alta oculta (lib/altaOculta.ts).
+        if (connector?.temporales) { byNetwork[networkId] = 0; return { canonicalProducts: [] as CanonicalWithMeta[], networkId, errors: [] }; }
         if (!connector || typeof connector.searchCanonical !== 'function') {
           // Fallback: unifiedSearch CON query por keyword
           const allCanonical: CanonicalWithMeta[] = [];

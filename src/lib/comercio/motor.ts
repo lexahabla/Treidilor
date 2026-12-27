@@ -20,14 +20,13 @@ import { idEnCatalogo } from '../categoriasComerciales';
 import { hayTrabajoVivo, iniciarTrabajo, recogerCortados } from '../abastecimiento/actividad';
 import { hayRelevo } from '../abastecimiento/relevo';
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
-import { construirCandidatos, registroDeImportacion, resumirCandidatos } from '../abastecimiento/candidatos';
+import { construirCandidatos, resumirCandidatos } from '../abastecimiento/candidatos';
 import { ejecutarCircuito, soltarCerrojo, tomarCerrojo } from '../abastecimiento/circuito';
 import { conOrigen, hayPresupuestoPara, leerEstado, registrarConsumoApi } from '../abastecimiento/estado';
 import { calcularCandidatos, ejecutarLote, type Contexto } from '../abastecimiento/lotes';
-import { processChunk } from '../jsonImport/service';
 import type { DetalleAliExpress } from '../networks/connectors/aliexpress';
-import { asinsDeInvestigacion, buscarAmazon, registroDeAsin } from './amazon';
-import { puertaCatalogo } from '../networks/amazon/puertas';
+import { asinsDeInvestigacion, registroDeAsin } from './amazon';
+import { rondaAmazon } from '../networks/amazon/descubrimiento';
 import { descubrirFuentes, leerFuentes, listaDeFuentes, motivoDesactivada, observar } from './fuentes';
 import { actualizarPortada, leerEstadoPortada } from './portada';
 import type { TipoIncidencia } from './incidencias';
@@ -154,7 +153,7 @@ export interface ContextoMotor extends OpcionesInvestigacion {
   /** Fuerza simulación aunque el modo sea auto. */
   simular?: boolean;
   detalleAliExpress?: (ids: string[]) => Promise<Map<string, DetalleAliExpress>>;
-  amazon?: typeof buscarAmazon;
+  amazon?: typeof rondaAmazon;
   /** Sólo manual: permite búsquedas nuevas de investigación (consumen los créditos diarios). */
   permitirBusquedas?: boolean;
 }
@@ -355,9 +354,8 @@ export const leerBorradores = (): Record<string, Borrador> => leerJson<{ items?:
 
 /**
  * Descubiertos admisibles que aún no pueden publicarse → borradores fuera de products.json, con la procedencia de cada dato.
- * Los ASIN hallados en la investigación entran igual, comprobados contra el importador JSON universal en simulación.
  */
-export async function importarBorradores(politica: Politica, inv: ReturnType<typeof leerInvestigacion>, extra: Array<Record<string, unknown>>, ahora: Date): Promise<{ borradores: number; asin: number }> {
+export async function importarBorradores(politica: Politica, inv: ReturnType<typeof leerInvestigacion>, ahora: Date): Promise<{ borradores: number; asin: number }> {
   const items = leerBorradores();
   const poner = (b: Omit<Borrador, 'descubiertoEn' | 'actualizadoEn'>) => { items[b.clave] = { ...b, descubiertoEn: items[b.clave]?.descubiertoEn ?? ahora.toISOString(), actualizadoEn: ahora.toISOString() }; };
   const { candidatos } = await calcularCandidatos({ ahora });
@@ -378,21 +376,8 @@ export async function importarBorradores(politica: Politica, inv: ReturnType<typ
   const previos = leerJson<{ items?: Record<string, unknown> }>(ARCHIVO_ASIN, {}).items ?? {};
   for (const a of asins) previos[a.asin] ??= { ...a, registro: registroDeAsin(a), faltan: ['precio', 'disponibilidad', 'enlace_de_afiliado_verificado'], descubiertoEn: ahora.toISOString() };
   escribirJson(ARCHIVO_ASIN, { actualizadoEn: ahora.toISOString(), items: previos });
-  for (const [k, b] of Object.entries(items)) if (b.red === 'amazon' && b.faltan.includes('sin_precio')) delete items[k];
-  const registros = [...extra.map((p) => ({ a: null, r: registroDeImportacion({ red: 'amazon', sourceId: String(p.externalId), titulo: String(p.title), precio: Number(p.price) || null, moneda: String(p.currency), comercio: String(p.merchantName), imagen: String(p.mainImage), enlaceAfiliado: String(p.affiliateUrl), disponible: p.availability === 'in_stock' ? true : null, origen: { archivo: 'creators-api', sincronizadoEn: String(p.syncedAt) } } as never, p as never), fuente: 'Amazon Creators API', fecha: String(p.syncedAt) }))];
-  if (registros.length) {
-    await ceder();
-    const sim = processChunk({ batchId: `amazon-${ahora.toISOString().slice(0, 10)}-borradores`, records: registros.slice(0, 40).map((x) => x.r), defaults: {}, dryRun: true, indexOffset: 0, onlyNew: true });
-    registros.slice(0, 40).forEach((x, i) => {
-      const id = String(x.r.externalId);
-      const res = sim.results[i];
-      if (res?.outcome === 'unchanged') return;
-      const origen = { fuente: x.fuente, fecha: x.fecha };
-      poner({ clave: `amazon:${id}:ES`, red: 'amazon', titulo: String(x.r.title ?? id), precio: typeof x.r.price === 'number' ? x.r.price : null, categoria: null,
-        faltan: ['sin_verificacion_comercial'], importador: `${res?.outcome ?? 'sin_resultado'}${res?.reasons?.length ? `: ${res.reasons.slice(0, 3).join(', ')}` : ''}`,
-        procedencia: { identificador: origen, titulo: origen, url: origen } });
-    });
-  }
+  // De Amazon no se guarda ningún borrador: su título y su precio caducan (Licencia §2(h)). Lo descubierto son sólo ASIN (`networks/amazon/descubrimiento.ts`).
+  for (const [k, b] of Object.entries(items)) if (b.red === 'amazon') delete items[k];
   const orden = Object.values(items).sort((a, b) => b.actualizadoEn.localeCompare(a.actualizadoEn)).slice(0, MAX_BORRADORES);
   escribirJson(ARCHIVO_BORRADORES, { actualizadoEn: ahora.toISOString(), items: Object.fromEntries(orden.map((b) => [b.clave, b])) });
   return { borradores: n, asin: asins.length };
@@ -527,8 +512,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
     observar('google_trends', inv.tendencias.error ? 'DEGRADADA' : 'OPERATIVA', inv.tendencias.error ?? '', ahora);
 
     fase('amazon_y_borradores');
-    /* 1b · Amazon por su vía oficial (una búsqueda por ciclo, sólo con el descubrimiento abierto) y borradores de todas las fuentes */
-    let deAmazon: Array<Record<string, unknown>> = [];
+    /* 1b · Amazon por su vía oficial (búsqueda rotatoria, sólo con el descubrimiento abierto: guarda ASIN, no contenido) y borradores de las demás fuentes */
     try {
       const previo = leerFuentes().observaciones.amazon, cerrada = motivoDesactivada('amazon');
       // Permiso cerrado: ni token ni búsqueda ni cuota. No es un fallo ni dice nada de la conexión, así que tampoco se anota observación.
@@ -536,15 +520,14 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
       // «No elegible» (10 ventas cualificadas en 30 días) no cambia de un día para otro: se vuelve a preguntar a la semana.
       else if (previo?.estado === 'LIMITADA' && /AssociateNotEligible/.test(previo.incidencia ?? '') && ahora.getTime() - Date.parse(previo.en) < 7 * 86_400_000) ej.amazon = `Sin nueva consulta: ${previo.incidencia}`;
       else if (presupuesto(politica, ahora)) {
-        const r = await (ctx.amazon ?? buscarAmazon)('más vendidos hogar', { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora });
-        if (r.estado !== 'sin_credenciales') anotar(politica, ahora, 'amazon');
-        // Segunda protección, independiente de la anterior: sin la puerta del catálogo no se guarda contenido de Amazon (Licencia §2(e) y §2(h): 24 h y aprobación escrita).
-        deAmazon = puertaCatalogo().abierta ? r.productos : []; ej.amazon = r.mensaje;
+        const gastar = () => { if (!presupuesto(politica, ahora)) return false; anotar(politica, ahora, 'amazon'); return true; };
+        const r = await (ctx.amazon ?? rondaAmazon)({ ahora, fetchImpl: ctx.fetchImpl, gastar });
+        ej.amazon = r.mensaje;
         observar('amazon', r.estado === 'ok' ? 'OPERATIVA' : r.estado === 'no_elegible' ? 'LIMITADA' : r.estado === 'sin_credenciales' ? 'PENDIENTE_DE_CONFIGURACION' : 'SIN_SERVICIO', r.mensaje, ahora);
       }
     } catch (error) { fallo(`amazon:${(error as Error).message}`); }
     try {
-      const b = await importarBorradores(politica, inv, deAmazon, ahora);
+      const b = await importarBorradores(politica, inv, ahora);
       ej.metricas.borradoresImportados = b.borradores; ej.metricas.asinDetectados = b.asin;
     } catch (error) { fallo(`borradores:${(error as Error).message}`); }
 

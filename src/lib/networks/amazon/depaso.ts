@@ -1,7 +1,7 @@
 /**
- * TREIDILOR — AMAZON CREATORS API · CONTENIDO OFICIAL «DE PASO» PARA LA TIENDA (fotos y ofertas)
+ * TREIDILOR — AMAZON CREATORS API · CONTENIDO OFICIAL «DE PASO» PARA LA TIENDA (enlaces, fotos y ofertas)
  *
- * Todo vive en memoria (`contenido.ts`), con la caducidad de la Licencia §2(h): enlaces de imagen 24 h, ofertas 1 h. Se pide cuando alguien
+ * Todo vive en memoria (`contenido.ts`), con la caducidad de la Licencia §2(h): enlaces del producto y de sus imágenes 24 h, ofertas 1 h. Se pide cuando alguien
  * mira el producto y nunca se escribe en disco ni en el HTML. Cada uso tiene su permiso; con varios abiertos, UNA llamada sirve a todos:
  * dos visitas a la vez, o la foto y el precio de la misma ficha, comparten la misma petición a Amazon.
  */
@@ -13,9 +13,11 @@ import { RECURSOS, type ItemAmazon } from './items';
 import { puertaAmazon } from './puertas';
 
 const HORA = 3_600_000;
-export type UsoTienda = 'imagenes' | 'ofertas';
+export type UsoTienda = 'enlaces' | 'imagenes' | 'ofertas';
+const RECURSOS_DE: Record<UsoTienda, readonly string[]> = { enlaces: RECURSOS.comprobacion, imagenes: RECURSOS.imagenes, ofertas: RECURSOS.oferta };
 /** `margen`: con menos vida que esto se vuelve a pedir, y mientras tanto se sigue enseñando. `relleno`: lo que caduque antes puede ir en el hueco de una llamada que sale de todos modos. */
 const USOS: Record<UsoTienda, { margen: number; relleno: number; caduca: (v: ItemVigente) => string | undefined; sirve: (i: ItemAmazon) => boolean }> = {
+  enlaces: { margen: HORA, relleno: 12 * HORA, caduca: (v) => v.caducaEn, sirve: (i) => Boolean(i.enlace) },
   imagenes: { margen: HORA, relleno: 12 * HORA, caduca: (v) => (v.item.imagen ? v.caducaEn : undefined), sirve: (i) => Boolean(i.imagen) },
   ofertas: { margen: 5 * 60_000, relleno: 20 * 60_000, caduca: (v) => (v.item.ofertas.length ? v.ofertaCaducaEn : undefined), sirve: (i) => i.ofertas.length > 0 },
 };
@@ -31,7 +33,7 @@ let abiertosAntes = '';
 
 export const usosAbiertos = (): UsoTienda[] => (Object.keys(USOS) as UsoTienda[]).filter((u) => puertaAmazon(u).abierta);
 /** Recursos que hacen falta para los permisos abiertos, sin repetir. */
-export const recursosDeTienda = (usos = usosAbiertos()): string[] => [...new Set(usos.flatMap((u) => RECURSOS[u === 'ofertas' ? 'oferta' : 'imagenes'] as readonly string[]))];
+export const recursosDeTienda = (usos = usosAbiertos()): string[] => [...new Set(usos.flatMap((u) => RECURSOS_DE[u]))];
 
 /** Si se cierra (o abre) un permiso, lo recibido con los anteriores se borra de verdad. */
 function revisarPermisos(): UsoTienda[] {

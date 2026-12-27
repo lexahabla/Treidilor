@@ -156,7 +156,8 @@ function cargarCatalogo(): NonNullable<typeof catalogCache> {
 
   const mergedRaw: unknown[] = [];
   const liveIds = new Set<string>();
-  const enDuda = new Map<string, unknown>(); // marca de la reverificación; la validación descarta los campos que no conoce
+  // Marcas internas que la validación descarta por no conocerlas: la de la reverificación y la de las fichas de Amazon nacidas del alta oculta.
+  const marcas = new Map<string, { ofertaEnDuda?: unknown; altaOculta?: true }>();
 
   const deletedIds = new Set(readDeletedIds());
 
@@ -173,7 +174,8 @@ function cargarCatalogo(): NonNullable<typeof catalogCache> {
     // asignados a categorías). El filtro de rechazo queda desactivado.
     // if (String((entry as Product).audit_status || '').trim() === 'rejected') continue;
 
-    if ((entry as { ofertaEnDuda?: unknown }).ofertaEnDuda) enDuda.set(probe.id, (entry as { ofertaEnDuda?: unknown }).ofertaEnDuda);
+    const { ofertaEnDuda, altaOculta } = entry as { ofertaEnDuda?: unknown; altaOculta?: unknown };
+    if (ofertaEnDuda || altaOculta === true) marcas.set(probe.id, { ...(ofertaEnDuda ? { ofertaEnDuda } : {}), ...(altaOculta === true ? { altaOculta } : {}) });
     const live = entry as Product;
     const curated = staticProducts.find((sp) => sp.id === probe.id);
 
@@ -193,7 +195,7 @@ function cargarCatalogo(): NonNullable<typeof catalogCache> {
   );
 
   const separados = separarDuplicados(merged);
-  const visibles = enDuda.size ? separados.visibles.map((p) => (enDuda.has(p.id) ? { ...p, ofertaEnDuda: enDuda.get(p.id) } : p)) : separados.visibles;
+  const visibles = marcas.size ? separados.visibles.map((p) => (marcas.has(p.id) ? { ...p, ...marcas.get(p.id) } : p)) : separados.visibles;
   const { duplicados } = separados;
   const publicos = visibles.map((p) => vistaPublica(dudaDe(p) ? vistaEnDuda(p) : p));
   const ocultas = new Set(publicos.filter((p) => (p as { precioOculto?: boolean }).precioOculto).map((p) => p.id));

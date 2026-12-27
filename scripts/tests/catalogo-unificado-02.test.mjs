@@ -245,10 +245,11 @@ test('fotos: cerradas por defecto (404, sin atributo y sin llamar)', async () =>
 test('fotos con el permiso abierto: sólo fichas publicadas, un enlace con caducidad, sin repetir y sin tocar la ficha', async () => {
   fs.rmSync(path.join(dir, 'abastecimiento-estado.json'), { force: true });
   for (const f of fs.readdirSync(dir)) if (/estado/.test(f) && /abastecimiento/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
-  abrir('IMAGENES'); abrir('APROBACION_ESCRITA');
+  abrir('IMAGENES'); abrir('HEREDADAS'); // estas fichas no nacieron del alta oculta
   const antes = fs.readFileSync(path.join(dir, 'products.json'), 'utf8');
   const s = amazon();
-  const pedir = async (a) => rutaImagenes.GET({ url: new URL(`http://x/api/amazon/imagenes?asins=${a}`) });
+  const pedir = async (a) => rutaImagenes.GET({ url: new URL(`http://x/api/amazon/imagenes?asins=${a}`), request: new Request('http://x/', { headers: { 'User-Agent': ua } }) });
+  const PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0'; let ua = PC;
   try {
     const r = await pedir('B0PUB00001,B0PUB00002,B0AJENO001');
     assert.equal(r.headers.get('cache-control'), 'no-store');
@@ -263,9 +264,10 @@ test('fotos con el permiso abierto: sólo fichas publicadas, un enlace con caduc
     assert.equal(s.vistas.length, 1);
     assert.deepEqual(atributosImagenOficial({ ...ficha(1), image: '/ilustraciones/producto-general.svg' }), { 'data-imagen-oficial': 'B0PUB00001' });
     assert.deepEqual(atributosImagenOficial({ ...ficha(1), image: '/ilustraciones/producto-general.svg' }, true), {}, 'en listados, la tarjeta lleva a nuestra ficha: interruptor propio');
-    abrir('APROBACION_ESCRITA', false); assert.equal((await pedir('B0PUB00001')).status, 404, 'la web se ve en móvil: hace falta la aprobación escrita'); abrir('APROBACION_ESCRITA');
+    ua = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) Chrome/140.0 Mobile'; assert.deepEqual(await (await pedir('B0PUB00001')).json(), { imagenes: {} }, 'en el móvil hace falta la aprobación de Amazon'); ua = PC;
+    abrir('HEREDADAS', false); assert.deepEqual(await (await pedir('B0PUB00001')).json(), { imagenes: {} }, 'sin su permiso, las fichas anteriores no usan la API'); abrir('HEREDADAS');
     assert.deepEqual(atributosImagenOficial({ network: 'ebay', sourceId: 'B0PUB00001', image: '/ilustraciones/producto-general.svg' }), {});
-    abrir('IMAGENES', false); abrir('APROBACION_ESCRITA', false);
+    abrir('IMAGENES', false); abrir('HEREDADAS', false);
     assert.equal((await pedir('B0PUB00001')).status, 404);
     const { imagenesOficiales } = await import('../../src/lib/networks/amazon/imagenes.ts');
     assert.deepEqual(await imagenesOficiales(['B0PUB00001']), {}, 'cerrar el permiso las olvida');

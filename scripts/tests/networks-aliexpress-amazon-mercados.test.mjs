@@ -16,6 +16,8 @@ fs.writeFileSync(path.join(dir, 'credentials.json'), JSON.stringify({
   networks: { amazon: { values: { accessKey: 'amzn1.prueba', secretKey: SECRETO_AMZ, trackingId: 'prueba-21' }, status: 'connected' } },
 }));
 
+fs.writeFileSync(path.join(dir, 'abastecimiento-politica.json'), JSON.stringify({ presupuestoApiDiario: 100 })); // lo que se pide a Amazon gasta el cupo del panel
+
 const { AliExpressConnector, parametrosMercadoAliExpress } = await import('../../src/lib/networks/connectors/aliexpress.ts');
 const { AmazonConnector } = await import('../../src/lib/networks/connectors/amazon.ts');
 const { mercadoAliExpress, mercadoAmazon, MERCADOS_AMAZON } = await import('../../src/lib/networks/mercados.ts');

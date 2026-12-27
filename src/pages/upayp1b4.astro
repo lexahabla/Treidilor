@@ -6069,6 +6069,7 @@ function renderTableRows(products, resetPage = true) {
       fila('Autenticación', d.autenticacion.texto, d.autenticacion.estado);
       fila('Elegibilidad', d.elegibilidad.texto, d.elegibilidad.estado);
       fila('Catálogo', d.catalogo.texto, d.catalogo.estado);
+      if (d.datos) fila('Datos del producto de prueba', Object.entries(d.datos).map(([k, v]) => `${v ? '✓' : '–'} ${k}`).join(' · '));
       fila('Credenciales usadas', d.version ? `${d.origen} · versión ${d.version} · ${d.region}` : d.origen);
       for (const aviso of d.avisos || []) fila('Aviso', aviso);
       if (d.tecnico?.peticionId) fila('Petición de Amazon', d.tecnico.peticionId);
@@ -7484,8 +7485,8 @@ function renderTableRows(products, resetPage = true) {
       // La sincronización general re-trae el catálogo completo: se levantan los descartes locales. Una búsqueda, no.
       if (data.ok && !consulta.texto && pagina === 1) acRemovedSave(new Set());
       const previas = pagina > 1 && aliBusqueda ? [...aliBusqueda.claves] : [];
-      // Con «Todas», una red que nunca se ha configurado no es un problema de esta consulta.
-      const problemas = (data.estados || []).filter((e) => e.estado !== 'ok' && e.estado !== 'sin_resultados' && (consulta.red || e.estado !== 'sin_configurar'));
+      // Con «Todas», una red sin configurar no es un problema de esta consulta; tampoco una que sólo se busca (Amazon) cuando no hay nada escrito.
+      const problemas = (data.estados || []).filter((e) => e.estado !== 'ok' && e.estado !== 'sin_resultados' && (consulta.red || (e.estado !== 'sin_configurar' && (consulta.texto || e.estado !== 'desactivada'))));
       const motivos = problemas.map((e) => `${aliRedLabel(e.red)}: ${e.motivo}`);
       aliBusqueda = { ...consulta, pagina, hayMas: Boolean(data.paginacion && data.paginacion.hayMas), claves: new Set([...previas, ...(data.claves || [])]), aviso: data.recibidos ? '' : motivos.join(' ') || data.message };
       aliProducts = data.products;
@@ -7499,7 +7500,7 @@ function renderTableRows(products, resetPage = true) {
       const ocultos = (data.claves || []).filter((k) => !visibles.has(k)).length;
       showAliStatus(
         data.ok ? (problemas.length || ocultos || !data.recibidos ? 'warning' : 'success') : problemas.some((e) => e.estado !== 'desactivada') ? 'error' : 'warning',
-        !data.ok ? 'No se ha podido consultar' : !data.recibidos ? 'Sin resultados' : consulta.texto ? 'Resultados de la red' : pagina > 1 ? 'Catálogo ampliado' : 'Catálogo sincronizado',
+        !data.ok && !consulta.texto && problemas.length && problemas.every((e) => e.estado === 'desactivada') ? 'Escribe qué quieres buscar' : !data.ok ? 'No se ha podido consultar' : !data.recibidos ? 'Sin resultados' : consulta.texto ? 'Resultados de la red' : pagina > 1 ? 'Catálogo ampliado' : 'Catálogo sincronizado',
         [
           data.message,
           ...motivos,

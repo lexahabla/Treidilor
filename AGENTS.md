@@ -170,7 +170,7 @@ una persona, uno a uno. La afiliación de una ficha se juzga con `falloDeSalida`
     `config.ts` umbrales · `metrics.ts` contadores · `job.ts` reproceso en
     segundo plano)
   - `networks/` - Conectores con las redes de afiliación (registry, connectors, credentials, types)
-  - `networks/amazon/` - Cliente ÚNICO de Amazon Creators API (sustituye a PA-API 5.0): `cliente` (token, GetItems, SearchItems), `credenciales` (precedencia panel → entorno, sin mezclar), `tokens` (memoria, por credencial), `errores` (nunca afirma un bloqueo de IP), `comprobacion` (autenticación, elegibilidad y catálogo por separado) y `puertas` (importar desde la API está CERRADO: exige `AMAZON_CREATORS_CATALOGO` y `AMAZON_CREATORS_APROBACION_ESCRITA`). Lo usan el panel y `comercio/amazon.ts`
+  - `networks/amazon/` - Cliente ÚNICO de Amazon Creators API (sustituye a PA-API 5.0): `cliente` (token, GetItems, SearchItems), `credenciales` (precedencia panel → entorno, sin mezclar), `tokens` (memoria, por credencial), `errores` (nunca afirma un bloqueo de IP), `comprobacion` (autenticación, elegibilidad y catálogo por separado) `depaso`/`enlaces`/`imagenes`/`ofertas` (contenido oficial en memoria para la tienda), `vigilancia`, `descubrimiento` (búsqueda nocturna rotatoria: sólo guarda ASIN) y `puertas`. Lo usan el panel, la tienda y el ciclo comercial
   - Catálogo unificado (27/12/2026): `api/admin/catalog` busca en la API de la red elegida lo escrito en «Buscar» (`query`, `page`) o hace la sincronización general; DELETE `{claves:['red:id']}` quita candidatos de cualquier red. Un conector con `temporales()` (hoy Amazon) enseña resultados que NO se escriben en disco. Estado por red en `estados`: una puerta cerrada se explica, nunca se devuelve «ok» vacío
   - `networks/amazon/puertas.ts` (un permiso por uso, todos cerrados) y `networks/amazon/contenido.ts` (contenido en memoria: 1 h la oferta, 24 h la ficha)
   - `altaOculta.ts` + `api/admin/catalog/alta-oculta` - Fichas RETIRADAS del escaparate a partir de resultados de Amazon: sólo ASIN, enlace propio y categoría; con el permiso cerrado, simulación
@@ -238,9 +238,11 @@ una persona, uno a uno. La afiliación de una ficha se juzga con `falloDeSalida`
   la consola de IA del backend (`/api/admin/ai-console`, panel admin) como el
   Asistente IA del frontend (`/api/asistente-ia`, widget flotante).
 - **Amazon Creators API, permisos** (sólo `true` abre; todos cerrados por defecto e independientes; ver `networks/amazon/puertas.ts`):
-  `AMAZON_CREATORS_CONSULTA_MANUAL` (buscar desde el Catálogo de Afiliados; resultados en memoria), `AMAZON_CREATORS_ALTA_OCULTA` (crear fichas
-  ocultas), `AMAZON_CREATORS_CATALOGO` + `AMAZON_CREATORS_APROBACION_ESCRITA` (sincronización general y acumulación: exigen la aprobación escrita de
-  Amazon), `AMAZON_CREATORS_DESCUBRIMIENTO` (además de las dos anteriores; cerrado, el ciclo comercial no pide token ni busca en Amazon y la fuente figura DESACTIVADA). `AMAZON_CREATORS_ACTUALIZACION` y `AMAZON_CREATORS_PUBLICACION` están reservadas: nada las usa.
+  INTERRUPTORES nuestros: `AMAZON_CREATORS_CONSULTA_MANUAL` (buscar desde el Catálogo de Afiliados; en memoria), `_ALTA_OCULTA` (fichas ocultas: ASIN, enlace propio y
+  categoría), `_PUBLICACION` (una persona las publica con contenido propio), `_ACTUALIZACION` (vigilar que existan), `_ENLACES` (salir por el enlace oficial sin modificar),
+  `_IMAGENES`, `_IMAGENES_LISTADOS` y `_OFERTAS` (foto y precio oficiales, sólo en ordenadores), `_HEREDADAS` (aplicar todo ello también a las fichas anteriores a la API).
+  APROBACIONES de Amazon, nunca en `true` sin tenerlas por escrito: `_APROBACION_MOVIL` (Licencia §2(d)) y `_APROBACION_ESCRITA` (§2(e)), que sólo afecta a
+  `_CATALOGO` (sincronización general) y `_DESCUBRIMIENTO` (cerrado, el ciclo no pide token ni busca y la fuente figura DESACTIVADA). Nada de Amazon se escribe en disco salvo el ASIN.
 - Claves de cada red de afiliación (opcional; activa los conectores correspondientes).
   ScraperAPI (importación/«Obtener JSON» de Amazon por ASIN): `SCRAPER_API_KEY`;
   `SCRAPER_API_TLD` (opcional, por defecto `es`) fija la tienda de Amazon y se envía

@@ -19,7 +19,7 @@ const { AlmacenContenido } = await import('../../src/lib/networks/amazon/conteni
 const { leerEntradaAmazon } = await import('../../src/utils/amazon.ts');
 const { getConnector } = await import('../../src/lib/networks/index.ts');
 const { buscarConEstado } = await import('../../src/lib/networks/estado.ts');
-const { enlaceConservable, esAltaOculta } = await import('../../src/lib/altaOculta.ts');
+const { esAltaOculta } = await import('../../src/lib/altaOculta.ts');
 const { getCatalogProducts } = await import('../../src/lib/catalog.ts');
 const ruta = await import('../../src/pages/api/admin/catalog/index.ts');
 const rutaAlta = await import('../../src/pages/api/admin/catalog/alta-oculta.ts');
@@ -55,16 +55,20 @@ const abrir = (...v) => v.forEach((k) => { process.env[`AMAZON_CREATORS_${k}`] =
 const cerrar = () => ['CONSULTA_MANUAL', 'ALTA_OCULTA', 'CATALOGO', 'APROBACION_ESCRITA', 'DESCUBRIMIENTO'].forEach((k) => delete process.env[`AMAZON_CREATORS_${k}`]);
 const amazonDe = (r) => r.products.filter((p) => p.network === 'amazon');
 
-test('permisos: los nueve cerrados por defecto, sólo «true» abre y ninguno abre otro', () => {
+test('permisos: los doce cerrados por defecto, sólo «true» abre y ninguno abre otro', () => {
   assert.deepEqual(Object.entries(permisosAmazon({})).filter(([, p]) => p.abierta), []);
-  assert.equal(Object.keys(permisosAmazon({})).length, 9);
+  assert.equal(Object.keys(permisosAmazon({})).length, 12);
   assert.equal(puertaAmazon('consulta_manual', { AMAZON_CREATORS_CONSULTA_MANUAL: '1' }).abierta, false);
   const abiertos = (env) => Object.entries(permisosAmazon(env)).filter(([, p]) => p.abierta).map(([k]) => k);
   assert.deepEqual(abiertos({ AMAZON_CREATORS_CONSULTA_MANUAL: 'true' }), ['consulta_manual']);
   assert.deepEqual(abiertos({ AMAZON_CREATORS_ALTA_OCULTA: 'true' }), ['alta_oculta']);
   assert.deepEqual(abiertos({ AMAZON_CREATORS_CATALOGO: 'true' }), []);
-  assert.deepEqual(abiertos({ AMAZON_CREATORS_OFERTAS: 'true' }), []);
-  assert.deepEqual(abiertos({ AMAZON_CREATORS_OFERTAS: 'true', AMAZON_CREATORS_APROBACION_ESCRITA: 'true' }), ['acumulacion', 'ofertas']);
+  for (const [v, p] of [['OFERTAS', 'ofertas'], ['IMAGENES', 'imagenes'], ['PUBLICACION', 'publicacion'], ['ACTUALIZACION', 'actualizacion'], ['ENLACES', 'enlaces'], ['HEREDADAS', 'heredadas']]) assert.deepEqual(abiertos({ [`AMAZON_CREATORS_${v}`]: 'true' }), [p]);
+  assert.deepEqual(abiertos({ AMAZON_CREATORS_IMAGENES_LISTADOS: 'true' }), [], 'los listados necesitan además las fotos');
+  // La aprobación escrita no es un interruptor general: por sí sola no abre nada y sólo la piden los dos usos que acumulan.
+  assert.deepEqual(abiertos({ AMAZON_CREATORS_APROBACION_ESCRITA: 'true' }), []);
+  const todoSinAprobacion = Object.fromEntries(['CONSULTA_MANUAL', 'ALTA_OCULTA', 'PUBLICACION', 'ACTUALIZACION', 'ENLACES', 'IMAGENES', 'IMAGENES_LISTADOS', 'OFERTAS', 'HEREDADAS', 'CATALOGO', 'DESCUBRIMIENTO'].map((k) => [`AMAZON_CREATORS_${k}`, 'true']));
+  assert.deepEqual(Object.entries(permisosAmazon(todoSinAprobacion)).filter(([, p]) => !p.abierta).map(([k]) => k), ['movil', 'sincronizacion_masiva', 'descubrimiento']);
 });
 
 test('entrada: palabras, ASIN y URL de amazon.es; otros países y enlaces cortos se rechazan', () => {
@@ -96,6 +100,9 @@ test('G10 · permiso cerrado: explica qué falta, no llama a Amazon y no finge �
     assert.equal(r.recibidos, 0);
     assert.equal(r.estados[0].estado, 'desactivada');
     assert.match(r.estados[0].motivo, /AMAZON_CREATORS_CONSULTA_MANUAL=true/);
+    const sinTexto = await post({ networkId: 'amazon' });
+    assert.match(sinTexto.estados[0].motivo, /Escribe palabras, un ASIN o una URL/);
+    for (const x of [r, sinTexto]) assert.doesNotMatch(JSON.stringify([x.estados, x.message]), /AMAZON_CREATORS_CATALOGO|APROBACION_ESCRITA/, 'buscar a mano no exige la importación masiva');
     assert.equal(s.vistas.length, 0);
   } finally { s.restore(); }
 });
@@ -159,7 +166,7 @@ test('G07-G08 · alta oculta abierta: ficha retirada, sin contenido de Amazon, c
   const u = new URL(f.affiliateUrl);
   assert.equal(u.pathname, `/dp/${asin(1)}`);
   assert.equal(u.searchParams.get('tag'), 'tradylor-21');
-  assert.equal(u.searchParams.get('linkCode'), 'osi');
+  assert.equal(u.search, '?tag=tradylor-21', 'enlace propio: el de la API caduca a las 24 h y no se guarda');
   assert.equal(getCatalogProducts().length, 0, 'no se sirve en la tienda');
   const otra = await alta({ externalIds: [asin(1)] });
   assert.equal(otra.duplicados.length, 1);
@@ -178,10 +185,6 @@ test('el mantenimiento diario no publica ni vigila una ficha oculta, y la IA no 
   const s = mockFetch(async () => { throw new Error('no se debe llamar a ninguna IA'); });
   try { await POST({ request: apiRequest('/api/admin/enrich-bulk', { cookie, body: { ids: f.map((p) => p.id), productIds: f.map((p) => p.id), confirm: true } }) }); } finally { s(); }
   assert.ok(readCatalog(dir).filter((p) => p.asin).every((p) => esAltaOculta(p) && p.description === ''));
-});
-
-test('enlaceConservable quita el título de la ruta y conserva todos los parámetros', () => {
-  assert.equal(enlaceConservable('https://www.amazon.es/Un-Titulo/dp/B0SIM00001?tag=tradylor-21&linkCode=ogi&ascsubtag=z', 'B0SIM00001'), 'https://www.amazon.es/dp/B0SIM00001?tag=tradylor-21&linkCode=ogi&ascsubtag=z');
 });
 
 test('quitar: por clave en cualquier red; una lista mal formada no vacía el catálogo', async () => {

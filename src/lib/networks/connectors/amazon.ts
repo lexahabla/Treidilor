@@ -6,8 +6,8 @@
  * compartido con el ciclo comercial.
  *
  *  - validate(): comprueba la conexión por fases (autenticación, elegibilidad, catálogo) sin tocar el catálogo de TREIDILOR.
- *  - searchCanonical()/search(): CERRADOS por defecto (`amazon/puertas.ts`), con un permiso por uso (`params.uso`): conectar la cuenta no
- *    importa nada. Nunca devuelven filas de respaldo; `search()` sólo da muestras si la UI las pide (`muestrasUI`).
+ *  - searchCanonical()/search(): CERRADOS por defecto (`amazon/puertas.ts`), con un permiso por uso (`params.uso`): buscar a mano sólo
+ *    necesita el suyo, y conectar la cuenta no importa nada. Nunca devuelven filas de respaldo; `search()` sólo da muestras si la UI las pide (`muestrasUI`).
  *  - uso «manual» (panel): palabras, ASIN o URL de Amazon.es. Lo recibido queda EN MEMORIA hasta que caduca (`temporales()`). Gasta el cupo
  *    diario de lo manual (`amazon/cupo.ts`) y no repite una consulta idéntica hecha hace menos de 10 minutos o que siga en curso.
  *
@@ -67,7 +67,7 @@ export class AmazonConnector implements NetworkConnector {
     const manual = params.uso === 'manual';
     const puerta = puertaAmazon(params.uso ? PERMISO[params.uso] : 'sincronizacion_masiva');
     if (!puerta.abierta) {
-      registrarEstado(this.networkId, 'desactivada', `Amazon no se consulta: ${puerta.motivos.join('; ')}. Se abre en el servidor con ${puerta.variables.map((v) => `${v}=true`).join(' y ')}.`, { mercado: pais });
+      registrarEstado(this.networkId, 'desactivada', params.uso ? `Amazon no se consulta: ${puerta.motivos.join('; ')}. Se abre en el servidor con ${puerta.variables.map((v) => `${v}=true`).join(' y ')}.` : `Amazon no se sincroniza entero: se busca. Escribe palabras, un ASIN o una URL de Amazon.es en «Buscar», o elige una «Subcategoría destino», y pulsa «Sincronizar».${puertaAmazon('consulta_manual').abierta ? '' : ' Antes hay que activar la consulta manual en el servidor (AMAZON_CREATORS_CONSULTA_MANUAL=true).'}`, { mercado: pais });
       return [];
     }
     const { credenciales, motivo } = resolverCredencialesAmazon();
@@ -88,7 +88,8 @@ export class AmazonConnector implements NetworkConnector {
         for (let i = 0; i < entrada.asins.length; i += MAX_ASIN) items.push(...(await getItems(entrada.asins.slice(i, i + MAX_ASIN), { credenciales, recursos: RECURSOS_CANONICOS })).items);
         return items;
       };
-      const productos = manual
+      // Todo lo recibido queda sólo en memoria y con su caducidad, también la sincronización general.
+      const productos = params.uso !== 'descubrimiento'
         ? await this.sinRepetir(JSON.stringify([entrada, pagina, indice, params.limit, params.minPrice, params.maxPrice]), pedir, credenciales.etiqueta)
         : this.canonicos(await pedir(), credenciales.etiqueta, Date.now());
       registrarEstado(this.networkId, productos.length ? 'ok' : 'sin_resultados', `${productos.length} productos de ${tienda.marketplace}.`, { mercado: pais, total: productos.length });
@@ -107,7 +108,7 @@ export class AmazonConnector implements NetworkConnector {
     }
   }
 
-  /** Consulta manual: la misma pregunta, reciente o en curso, se responde con lo que ya está en memoria. */
+  /** La misma pregunta, reciente o en curso, se responde con lo que ya está en memoria. */
   private async sinRepetir(clave: string, pedir: () => Promise<ItemAmazon[]>, etiqueta: string): Promise<CanonicalAffiliateProduct[]> {
     const ahora = Date.now();
     for (const [k, r] of this.recientes) if (ahora - r.en >= REPETIDA_MS) this.recientes.delete(k);
@@ -131,9 +132,9 @@ export class AmazonConnector implements NetworkConnector {
     return new AmazonProductAdapter(etiqueta).adapt(items).map((p) => ({ ...p, mercado: MERCADO_POR_DEFECTO, marketplaceOrigen: mercadoAmazon(MERCADO_POR_DEFECTO)?.marketplace, envioAMercado: null, syncedAt: en(0), caducaEn: en(VIGENCIA_MS.ficha), ofertaCaducaEn: en(VIGENCIA_MS.oferta) }));
   }
 
-  /** Cerrar la consulta manual también borra lo que hubiera en memoria. */
+  /** Cerrar la consulta también borra lo que hubiera en memoria. */
   temporales(): CanonicalAffiliateProduct[] {
-    const etiqueta = puertaAmazon('consulta_manual').abierta ? resolverCredencialesAmazon().credenciales?.etiqueta : undefined;
+    const etiqueta = puertaAmazon('consulta_manual').abierta || puertaAmazon('sincronizacion_masiva').abierta ? resolverCredencialesAmazon().credenciales?.etiqueta : undefined;
     if (!etiqueta) { this.olvidar(); return []; }
     return this.consultado.vigentes(Date.now()).flatMap(({ item, caducaEn }) => this.canonicos([item], etiqueta, Date.parse(caducaEn) - VIGENCIA_MS.ficha));
   }

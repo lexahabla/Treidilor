@@ -11,7 +11,7 @@
  */
 
 import { esAmazonRestringido, esIlustracion, esImagenDeAmazon, ilustracionDeCategoria } from './amazonCumplimiento';
-import { puertaAmazon } from './networks/amazon/puertas';
+import { puertaAmazon, usaApi } from './networks/amazon/puertas';
 
 export const imagenesAmazonOcultas = (): boolean => /^(?:true|1|on|si|sí)$/i.test(String(process.env.AMAZON_IMAGENES_OCULTAS ?? '').trim());
 
@@ -22,18 +22,17 @@ export function asinDe(product: unknown): string | undefined {
 
 /**
  * Atributos del `<img>` de una ficha de Amazon que enseña su ilustración: el navegador pedirá la foto oficial. Vacío con el permiso cerrado.
- * `listado`: la tarjeta enlaza a nuestra ficha y la Licencia §2(c)iii pide que el contenido de Amazon enlace sólo a Amazon; tiene interruptor propio.
+ * `listado`: en las tarjetas la foto enlaza sólo a Amazon (Licencia §2(c)iii) y el título, a nuestra ficha; tiene permiso propio.
  */
 export function atributosImagenOficial(product: unknown, listado = false): Record<string, string> {
-  if (listado && String(process.env.AMAZON_CREATORS_IMAGENES_LISTADOS ?? '').trim() !== 'true') return {};
-  if (!puertaAmazon('imagenes').abierta || !esAmazonRestringido(product) || !esIlustracion((product as { image?: unknown }).image)) return {};
+  if (!puertaAmazon(listado ? 'imagenes_listados' : 'imagenes').abierta || !esAmazonRestringido(product) || !usaApi(product) || !esIlustracion((product as { image?: unknown }).image)) return {};
   const asin = asinDe(product);
   return asin ? { 'data-imagen-oficial': asin } : {};
 }
 
 /** Atributos del bloque de precio de una ficha de Amazon: el navegador pedirá la oferta oficial. Vacío con el permiso cerrado. */
 export function atributosOfertaOficial(product: unknown): Record<string, string> {
-  const asin = puertaAmazon('ofertas').abierta && esAmazonRestringido(product) ? asinDe(product) : undefined;
+  const asin = puertaAmazon('ofertas').abierta && esAmazonRestringido(product) && usaApi(product) ? asinDe(product) : undefined;
   return asin ? { 'data-oferta-oficial': asin } : {};
 }
 

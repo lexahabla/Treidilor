@@ -261,15 +261,16 @@ export function comparisonHeading(reference: Any): string {
   return catName ? `Comparar modelos: ${catName}` : 'Comparar modelos';
 }
 
-export function buildModelComparison(reference: Any, catalog: Any[]): ModelComparison {
+/** `sinImportes`: junto a un precio oficial de Amazon no se comparan importes (exigiría su precio mínimo, que la API no da); lo demás sí. */
+export function buildModelComparison(reference: Any, catalog: Any[], { sinImportes = false } = {}): ModelComparison {
   const { rivals, hiddenTwins, excluded } = selectRivals(reference, catalog);
   const products = [reference, ...rivals];
   const columns: ModelColumn[] = products.map((p, i) => ({
     id: p.id, key: productKey(p as never), title: p.title, brand: p.brand ?? '', href: `/producto/${encodeURIComponent(productKey(p as never))}`,
     image: p.image ?? '', isReference: i === 0,
-    priceText: precioOculto(p) || Number(p.price) > 0 ? textoPrecio(p, eur) : null,
-    discountPct: shownDiscount(p)?.pct ?? null,
-    previousPriceText: shownDiscount(p) ? eur(shownDiscount(p)!.previousPrice) : null,
+    priceText: sinImportes ? 'Precio en su ficha' : precioOculto(p) || Number(p.price) > 0 ? textoPrecio(p, eur) : null,
+    discountPct: sinImportes ? null : shownDiscount(p)?.pct ?? null,
+    previousPriceText: !sinImportes && shownDiscount(p) ? eur(shownDiscount(p)!.previousPrice) : null,
     ratingText: cardRating(p),
     ratingOrigin: ratingSupport(p).rating !== null ? ratingSupport(p).origin : null,
     satisfaction: precioOculto(p) ? null : satisfactionPercent(p), // sin valoración ni precio publicables no hay indicador
@@ -284,7 +285,7 @@ export function buildModelComparison(reference: Any, catalog: Any[]): ModelCompa
     rows.push({ label, cells, differs: new Set(known).size > 1 });
   };
 
-  addRow('Precio publicado', products.map((p) => (precioOculto(p) || Number(p.price) > 0 ? textoPrecio(p, eur) : NO_DATA)));
+  if (!sinImportes) addRow('Precio publicado', products.map((p) => (precioOculto(p) || Number(p.price) > 0 ? textoPrecio(p, eur) : NO_DATA)));
   addRow('Valoración', products.map((p) => {
     const s = ratingSupport(p);
     if (s.rating === null) return NO_DATA;

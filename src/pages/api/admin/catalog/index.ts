@@ -40,7 +40,7 @@ import { getConnectedNetworkIds } from '../../../../lib/networks/credentials';
 import { getConnector } from '../../../../lib/networks';
 import { canonicalToUnified } from '../../../../lib/networks/connectors/base';
 import { buscarConEstado, type EstadoConector } from '../../../../lib/networks/estado';
-import { puertaAmazon } from '../../../../lib/networks/amazon/puertas';
+import { propuestosPara } from '../../../../lib/networks/amazon/descubrimiento';
 import { cupoAmazon } from '../../../../lib/networks/amazon/cupo';
 import { DEPARTAMENTOS, departamentoAmazon } from '../../../../lib/networks/amazon/categorias';
 import { idEnArbol } from '../../../../lib/categoriasComerciales';
@@ -261,6 +261,8 @@ async function buscarEnRed(networkId: string, params: UnifiedSearchParams): Prom
 /** Busca los términos ya preparados de una subcategoría: cada «Cargar más» pide el siguiente y, al acabarlos, su página 2. */
 async function buscarSubcategoria(networkId: string, params: UnifiedSearchParams & { subcategoria: string }): Promise<ResultadoRed> {
   const terminos = terminosPara(networkId, params.subcategoria);
+  // Amazon: lo primero, los ASIN que la búsqueda nocturna dejó propuestos (sólo identificadores; los datos se piden ahora).
+  if (networkId === 'amazon') terminos.unshift(...[propuestosPara(params.subcategoria).join(' ')].filter(Boolean));
   if (!terminos.length) {
     return { estado: { red: networkId, estado: 'sin_resultados', motivo: 'Esta subcategoría no tiene términos preparados para la red: escribe palabras en «Buscar».', en: new Date().toISOString() }, productos: [], hayMas: false, temporal: false };
   }
@@ -293,7 +295,7 @@ async function sincronizarRed(networkId: string, append: boolean, page?: number)
       if (r.estado.estado === 'error') fallo = r.estado; else if (r.productos.length) estado = r.estado;
     }
   }
-  return { estado: productos.length ? estadoDe('ok', `${productos.length} productos.`) : fallo ?? estado, productos, hayMas: productos.length > 0, temporal: false };
+  return { estado: productos.length ? estadoDe('ok', `${productos.length} productos.`) : fallo ?? estado, productos, hayMas: productos.length > 0, temporal: Boolean(connector?.temporales) };
 }
 
 const numero = (v: unknown): number | undefined => { const n = Number(v); return v != null && v !== '' && Number.isFinite(n) && n >= 0 ? n : undefined; };
@@ -323,14 +325,9 @@ export const POST: APIRoute = async ({ request }) => {
   if (objetivo && !redes.length) {
     resultados.push({ estado: { red: objetivo, estado: 'sin_configurar', motivo: 'La red no está conectada o no tiene credenciales válidas.', en: new Date().toISOString() }, productos: [], hayMas: false, temporal: false });
   }
-  // Amazon sin texto necesita el permiso de sincronización masiva; si la consulta a mano sí está abierta, se dice cómo usarla.
-  const temporal = resultados.find((r) => r.estado.estado === 'desactivada' && getConnector(r.estado.red)?.temporales);
-  if (temporal && !busca && puertaAmazon('consulta_manual').abierta) {
-    temporal.estado = { ...temporal.estado, motivo: 'La sincronización general está cerrada para Amazon. Escribe palabras, un ASIN o una URL de Amazon.es en «Buscar» y pulsa «Sincronizar».' };
-  }
 
   for (const r of resultados) r.productos = filterProductsByStore(r.productos, body?.storeTier, body?.storeOfficial);
-  const guardables = resultados.filter((r) => !r.temporal || !busca).flatMap((r) => r.productos);
+  const guardables = resultados.filter((r) => !r.temporal).flatMap((r) => r.productos);
   const fusion = guardables.length ? fusionarEnCatalogoAfiliados(guardables) : null;
   invalidateCatalogMemoryCache();
 
@@ -338,7 +335,7 @@ export const POST: APIRoute = async ({ request }) => {
   const fallidas = resultados.filter((r) => r.estado.estado !== 'ok' && r.estado.estado !== 'sin_resultados');
   const guardado = !fusion || fusion.guardado;
   const ok = guardado && resultados.length > 0 && fallidas.length < resultados.length;
-  const noGuardados = resultados.filter((r) => r.temporal && busca).reduce((n, r) => n + r.productos.length, 0);
+  const noGuardados = resultados.filter((r) => r.temporal).reduce((n, r) => n + r.productos.length, 0);
   const consultaAmazon = busca && resultados.some((r) => r.temporal && r.estado.estado === 'ok');
   const departamento = departamentoAmazon(destino?.id);
   const message = !guardado ? fusion?.mensaje ?? 'No se pudo guardar la caché en el volumen.'

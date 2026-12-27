@@ -32,14 +32,13 @@ export function copiaTexto(propio: string, ajeno: string): boolean {
 }
 const textos = (p: Any): string[] => [p.title, p.title_short, p.description, p.verdict, p.techSheet, ...(p.pros ?? []), ...(p.cons ?? []), ...Object.entries(p.specs ?? {}).flat()].filter((x): x is string => typeof x === 'string' && Boolean(x.trim()));
 
-/** Enlace a Amazon.es del mismo ASIN, con la etiqueta de TREIDILOR y los parámetros de atribución que puso la API. */
+/** Enlace permanente a Amazon.es del mismo ASIN con la etiqueta de TREIDILOR. El oficial de la API no se guarda: se pide al salir (`enlaces.ts`). */
 export function revisarEnlace(enlace: unknown, asin: string | undefined): string {
   let u: URL; try { u = new URL(String(enlace)); } catch { return 'No es un enlace válido.'; }
   if (u.protocol !== 'https:' || u.hostname !== 'www.amazon.es') return 'No lleva a www.amazon.es.';
   if (!asin || u.pathname !== `/dp/${asin}`) return 'No lleva al mismo producto (ASIN).';
   const etiqueta = getAmazonAssociateTag();
   if (u.searchParams.getAll('tag').join() !== etiqueta) return `No lleva la etiqueta ${etiqueta}.`;
-  if (!u.searchParams.get('linkCode')) return 'Le faltan los parámetros de atribución de la API (linkCode).';
   return '';
 }
 
@@ -60,7 +59,7 @@ export function requisitosDe(p: Product, productos: Product[]): Requisito[] {
     R('sin_datos', 'Sin precios, ofertas ni valoraciones escritas', afirma.length ? `Quita: «${afirma[0].slice(0, 80)}».` : ''),
     R('categoria', 'Categoría y subcategoría', !cat ? 'Falta la categoría.' : !sub ? 'Falta la subcategoría.' : '', cat && sub ? `${cat.name} › ${sub.name}` : ''),
     R('imagen', 'Imagen permitida', ajena ? 'La imagen guardada es de Amazon: sólo puede ser propia o la ilustración de la categoría.' : '', !fotos.length || esIlustracion(x.image) ? 'Se verá la ilustración de la categoría (y la foto oficial, si su permiso está abierto).' : 'Imagen propia.'),
-    R('enlace', 'Enlace de afiliado completo', enlace, `Etiqueta ${getAmazonAssociateTag()} y atribución de la API.`),
+    R('enlace', 'Enlace de afiliado propio', enlace, `Etiqueta ${getAmazonAssociateTag()}.${puertaAmazon('enlaces').abierta ? ' Al salir se usa el enlace oficial de Amazon.' : ''}`),
     R('tienda', 'Tienda correcta', esAmazonRestringido(p) && x.network === 'amazon' && x.merchant === 'Amazon' ? '' : 'La tienda debe ser Amazon.', 'Amazon. Quién vende cada unidad lo dice Amazon en su página.'),
     R('unica', 'Sin otra ficha del mismo producto', repetida ? `Ya existe: «${repetida.title.slice(0, 60)}».` : ''),
     R('existe', 'Sigue existiendo en Amazon', vigilada?.incidencia?.tipo.startsWith('ausente') ? 'Amazon ya no lo devuelve.' : ''),

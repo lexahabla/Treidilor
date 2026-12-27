@@ -26,7 +26,10 @@ export const prerender = false;
 
 import type { APIRoute } from 'astro';
 import { findCatalogProductInterno, getCatalogProductsInterno, productKey } from '../../lib/catalog';
-import { precioOculto } from '../../lib/amazonCumplimiento';
+import { esAmazonRestringido, precioOculto } from '../../lib/amazonCumplimiento';
+import { asinDe } from '../../lib/imagenesAmazon';
+import { enlaceOficial } from '../../lib/networks/amazon/enlaces';
+import { puertaAmazon, usaApi } from '../../lib/networks/amazon/puertas';
 import { dudaDe } from '../../lib/comercio/ofertaEnDuda';
 import { resolveOfferDestination } from '../../lib/offerRedirect';
 import { trackEvent } from '../../lib/analytics';
@@ -117,7 +120,9 @@ export const GET: APIRoute = async ({ url, request }) => {
     }
   }
 
-  const destination = offerInfo?.destination || crossMerchantUrl || buildPurchaseUrl(product) || product.affiliateUrl;
+  // Amazon: el enlace oficial de la API, tal cual y vigente; si no lo hay, el propio de la ficha. Un rastreador no gasta llamadas.
+  const asin = !offerInfo && !crossMerchantUrl && puertaAmazon('enlaces').abierta && esAmazonRestringido(product) && usaApi(product) && !esAgenteAutomatico(request?.headers?.get?.('user-agent')) ? asinDe(product) : undefined;
+  const destination = offerInfo?.destination || crossMerchantUrl || (asin && await enlaceOficial(asin)) || buildPurchaseUrl(product) || product.affiliateUrl;
 
   // 1. Registro del clic de salida (cola en memoria, se persiste en segundo plano). Medición corregida (27/11/2026, lib/analyticsFiltros.ts):
   //    · rastreadores, vistas previas y comprobadores de enlaces no cuentan como clics (la redirección se hace igual);

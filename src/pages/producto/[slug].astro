@@ -78,6 +78,9 @@ displayDescription = cleanMarketplaceSuffix(product.description);
 // Amazon: sin importe, disponibilidad ni valoraciones (lib/amazonCumplimiento.ts). El precio se consulta en la tienda.
 const oculto = precioOculto(product);
 const ofertaOficial = atributosOfertaOficial(product);
+// Con el precio oficial de Amazon a la vista, los demás productos se comparan sin importes (ver lib/modelComparison.ts).
+const conOfertaOficial = Boolean(ofertaOficial['data-oferta-oficial']);
+const importeAjeno = (p: any) => (conOfertaOficial ? 'Precio en su ficha' : textoPrecio(p, formatCurrency));
 const visibleCustomFields = getVisibleCustomFieldEntries(product);
 
 // Pantalla puente de Compra Delegada: resumen (envío, transportista, vendedor)
@@ -153,7 +156,7 @@ const ownListing = listingKeyOf(product as any);
 const isTwinOfCurrent = (p: any) => Boolean(ownListing) && p.id !== product.id && listingKeyOf(p) === ownListing;
 const sameCategory = allProducts.filter((p) => p.id === product.id || (areSameProductType(product as any, p as any) && !isTwinOfCurrent(p)));
 // Comparador de MODELOS (#comparativa): sólo lectura; excluye accesorios y fichas gemelas del mismo anuncio.
-const modelComparison = buildModelComparison(product as any, allProducts as any);
+const modelComparison = buildModelComparison(product as any, allProducts as any, { sinImportes: conOfertaOficial });
 // Alternativas vinculadas desde el panel admin (cross-matching bidireccional).
 const linkedAlternativeProducts = (product.alternative_product_ids ?? [])
   .map((altId) => allProducts.find((p) => p.id === altId))
@@ -455,7 +458,7 @@ const productSchema = {
             <StockBadge product={product as any} size="md" />
           </div>
           <StockAlert product={product as any} />
-          {ofertaOficial['data-oferta-oficial'] && <OfertaOficial />}
+          {conOfertaOficial && <OfertaOficial />}
           <p class="price-disclaimer">
             {oculto ? (
               `El precio y la disponibilidad son los que muestre ${tiendaDelPrecio(product)} en el momento de la compra.`
@@ -530,7 +533,7 @@ const productSchema = {
               {crossMerchantOffers.map((offer) => (
                 <li class:list={['cross-merchant-item', { 'is-current': offer.isCurrent }]}>
                   <span class="cm-merchant">{offer.merchant}</span>
-                  {typeof offer.price === 'number' && <span class="cm-price">{formatCurrency(offer.price)}</span>}
+                  {typeof offer.price === 'number' && !conOfertaOficial && <span class="cm-price">{formatCurrency(offer.price)}</span>}
                   {offer.isCurrent ? (
                     <span class="cm-current-tag">Precio mostrado arriba</span>
                   ) : (
@@ -1032,7 +1035,7 @@ const productSchema = {
                 class="alt-image"
               />
               <h3 class="alt-title">{cleanMarketplaceSuffix(p.title)}</h3>
-              <span class="alt-price">{textoPrecio(p, formatCurrency)}</span>
+              <span class="alt-price">{importeAjeno(p)}</span>
               {p.rating && (
                 <span class="alt-rating">
                   <svg width="12" height="12" viewBox="0 0 20 20" fill="#f59e0b">
@@ -1062,7 +1065,7 @@ const productSchema = {
                 class="alt-image"
               />
               <h3 class="alt-title">{cleanMarketplaceSuffix(p.title)}</h3>
-              <span class="alt-price">{textoPrecio(p, formatCurrency)}</span>
+              <span class="alt-price">{importeAjeno(p)}</span>
               {p.rating && (
                 <span class="alt-rating">
                   <svg width="12" height="12" viewBox="0 0 20 20" fill="#f59e0b">
@@ -1092,7 +1095,7 @@ const productSchema = {
                 class="alt-image"
               />
               <h3 class="alt-title">{cleanMarketplaceSuffix(p.title)}</h3>
-              <span class="alt-price">{textoPrecio(p, formatCurrency)}</span>
+              <span class="alt-price">{importeAjeno(p)}</span>
               {p.rating && (
                 <span class="alt-rating">
                   <svg width="12" height="12" viewBox="0 0 20 20" fill="#f59e0b">
@@ -1122,7 +1125,7 @@ const productSchema = {
                 class="alt-image"
               />
               <h3 class="alt-title">{cleanMarketplaceSuffix(p.title)}</h3>
-              <span class="alt-price">{textoPrecio(p, formatCurrency)}</span>
+              <span class="alt-price">{importeAjeno(p)}</span>
               {p.rating && (
                 <span class="alt-rating">
                   <svg width="12" height="12" viewBox="0 0 20 20" fill="#f59e0b">

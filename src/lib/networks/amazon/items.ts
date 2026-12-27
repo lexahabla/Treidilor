@@ -32,6 +32,8 @@ export interface ItemAmazon {
   /** `detailPageURL` tal cual: Amazon atribuye las ventas a la API por sus parámetros. */
   enlace: string;
   marca?: string;
+  /** Color y talla de ESTE ASIN, tal como los da Amazon. */
+  variante?: string;
   caracteristicas: string[];
   grupo?: string;
   imagen?: string;
@@ -51,13 +53,15 @@ export interface ItemAmazon {
 /** Recursos mínimos por uso (pedir menos es más rápido y evita guardar lo que no hace falta). */
 export const RECURSOS = {
   comprobacion: ['itemInfo.title'],
+  /** Comprobar la conexión: además de responder, ¿llegan los datos que usa la tienda? */
+  diagnostico: ['itemInfo.title', 'itemInfo.productInfo', 'parentASIN', 'images.primary.large', 'offersV2.listings.price', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner', 'offersV2.listings.merchantInfo'],
   /** Ficha SIN precio (política M1). */
   ficha: ['itemInfo.title', 'itemInfo.byLineInfo', 'itemInfo.features', 'itemInfo.classifications', 'images.primary.large', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner', 'offersV2.listings.merchantInfo'],
-  oferta: ['itemInfo.title', 'offersV2.listings.price', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner', 'offersV2.listings.merchantInfo', 'offersV2.listings.type', 'offersV2.listings.dealDetails'],
+  oferta: ['itemInfo.title', 'itemInfo.productInfo', 'offersV2.listings.price', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner', 'offersV2.listings.merchantInfo', 'offersV2.listings.type', 'offersV2.listings.dealDetails'],
   /** Sólo los enlaces a las fotos (presentación temporal, `imagenes.ts`). */
   imagenes: ['itemInfo.title', 'images.primary.large'],
-  /** Los que ya pedía el ciclo comercial, más la oferta destacada (la usaba para elegir, sin pedirla). */
-  ciclo: ['itemInfo.title', 'itemInfo.byLineInfo', 'itemInfo.features', 'images.primary.large', 'offersV2.listings.price', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner', 'offersV2.listings.merchantInfo', 'browseNodeInfo.websiteSalesRank'],
+  /** Búsqueda automática: lo justo para saber que se vende; se conserva sólo el ASIN. */
+  descubrimiento: ['itemInfo.title', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner'],
 } as const;
 
 const texto = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
@@ -103,6 +107,7 @@ export function leerItem(x: Any): ItemAmazon | null {
     asin, titulo, enlace,
     asinPadre: /^[A-Z0-9]{10}$/.test(texto(x?.parentASIN)) ? texto(x.parentASIN) : undefined,
     marca: texto(x?.itemInfo?.byLineInfo?.brand?.displayValue) || texto(x?.itemInfo?.byLineInfo?.manufacturer?.displayValue) || undefined,
+    variante: [x?.itemInfo?.productInfo?.color, x?.itemInfo?.productInfo?.size].map((v) => texto(v?.displayValue)).filter(Boolean).join(' · ') || undefined,
     caracteristicas: (Array.isArray(x?.itemInfo?.features?.displayValues) ? x.itemInfo.features.displayValues : []).map(texto).filter(Boolean),
     grupo: texto(x?.itemInfo?.classifications?.productGroup?.displayValue) || undefined,
     imagen, imagenes: [...new Set<string>(variantes)],

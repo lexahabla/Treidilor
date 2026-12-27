@@ -9,6 +9,7 @@
  *  - Un fallo de Amazon (límite, permiso, elegibilidad, red) nunca toca una ficha: detiene las llamadas un tiempo y se reanuda solo.
  *  - Faltar en un grupo no demuestra nada: se pregunta por ese ASIN solo y hacen falta dos días distintos para retirar la ficha.
  *  - Si falta la mayoría de lo consultado, o se retiran demasiadas en 24 h, no se retira nada más.
+ *  - Las fichas anteriores a la Creators API sólo se observan: se avisa de su ausencia, pero no se ocultan sin el permiso `heredadas`.
  *  - Retirar es ocultar (`retirado.por`): sólo repone lo que retiró este vigilante.
  */
 import { soltarCerrojo, tomarCerrojo } from '../../abastecimiento/circuito';
@@ -27,7 +28,7 @@ import { resolverCredencialesAmazon } from './credenciales';
 import { conCupoTienda, consumoTienda, cupoTienda, presupuestoTienda } from './cupo';
 import { recibir, recursosDeTienda } from './depaso';
 import { AmazonCreatorsError } from './errores';
-import { puertaAmazon } from './puertas';
+import { puertaAmazon, usaApi } from './puertas';
 
 type Any = Record<string, any>;
 export const ARCHIVO = 'amazon-vigilancia.json';
@@ -170,7 +171,7 @@ export async function pasadaAmazon(o: OpcionesPasada = {}): Promise<PasadaAmazon
       r.ausentes += 1;
       if (general) { r.aplazadas += 1; continue; }
       if (confirmadas.has(i.asin)) { r.confirmadas += 1; anotar('ausente_confirmada', 'Amazon tampoco lo devuelve al preguntar sólo por él'); } else anotar('ausente_en_grupo', 'no vino en una consulta de varios que sí respondió');
-      if (i.incidencia!.tipo === 'ausente_confirmada' && i.incidencia!.dias >= DIAS_AUSENCIA_PARA_RETIRAR && !p.retirado) {
+      if (i.incidencia!.tipo === 'ausente_confirmada' && i.incidencia!.dias >= DIAS_AUSENCIA_PARA_RETIRAR && !p.retirado && usaApi(p)) {
         if (margen <= 0) { r.aplazadas += 1; continue; }
         margen -= 1; i.retiradaEn = en; cambios.push({ id: i.productId, retirado: { motivo: 'ausencia_confirmada', en, por: POR } });
       }

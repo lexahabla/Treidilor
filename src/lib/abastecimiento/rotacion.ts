@@ -29,6 +29,7 @@ const SIN_BUSQUEDA: CapacidadesBusqueda = { paginas: false, maxPorPagina: 20, ma
 export const CAPACIDADES: Readonly<Record<string, CapacidadesBusqueda>> = Object.freeze({
   aliexpress: { paginas: true, maxPorPagina: 50, maxAlcanzable: 0, filtroCategoria: true, filtroPrecio: true, refrescoPorId: true, evidencia: 'page_no, page_size (máx. 50), category_ids y min_sale_price de affiliate.product.query; los filtros no se han probado con la API real' },
   ebay: { paginas: true, maxPorPagina: 50, maxAlcanzable: 10_000, filtroCategoria: true, filtroPrecio: true, refrescoPorId: false, evidencia: 'offset, limit, category_ids y filter=price de Browse API; el conector limita a 50 por página' },
+  amazon: { paginas: true, maxPorPagina: 10, maxAlcanzable: 100, filtroCategoria: true, filtroPrecio: true, refrescoPorId: true, evidencia: 'SearchItems: itemCount y itemPage de 1 a 10, searchIndex, minPrice y maxPrice; GetItems renueva por ASIN' },
   awin: { paginas: true, maxPorPagina: 50, maxAlcanzable: 0, filtroCategoria: false, filtroPrecio: false, refrescoPorId: false, evidencia: 'el conector pagina sobre el feed descargado' },
   cj: { paginas: true, maxPorPagina: 50, maxAlcanzable: 0, filtroCategoria: false, filtroPrecio: false, refrescoPorId: false, evidencia: 'offset del conector; sin anunciantes aprobados no hay resultados' },
   admitad: { paginas: true, maxPorPagina: 50, maxAlcanzable: 0, filtroCategoria: false, filtroPrecio: false, refrescoPorId: false, evidencia: 'el conector pagina sobre el feed descargado' },

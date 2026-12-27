@@ -3,9 +3,12 @@
  * Sólo pide las de productos que están a la vista, de 10 en 10. El enlace no se guarda en ningún almacén: vive en esta página, se renueva
  * antes de caducar y, si no se puede, vuelve la ilustración propia.
  */
+import { parametroTactil } from './amazonOficial';
+
 interface Imagen { url: string; enlace: string; caducaEn: string }
 const RENOVAR_ANTES_MS = 30 * 60_000;
 const LOTE = 10;
+const ATRIBUTOS = ['href', 'target', 'rel', 'aria-label', 'title', 'tabindex', 'aria-hidden'];
 
 export function montarImagenesOficiales(): void {
   const imagenes = [...document.querySelectorAll<HTMLImageElement>('img[data-imagen-oficial]')];
@@ -22,12 +25,21 @@ export function montarImagenesOficiales(): void {
     const a = Object.assign(document.createElement('a'), { href: enlace, target: '_blank', rel: 'sponsored nofollow noopener', textContent: 'Ver el producto en Amazon' });
     n.replaceChildren('Foto de Amazon. ', a);
   };
+  /** En una tarjeta, la foto oficial enlaza a Amazon y sólo a Amazon; el título y el resto de la tarjeta siguen llevando a nuestra ficha. */
+  const enlazar = (img: HTMLImageElement, enlace?: string) => {
+    const a = img.closest<HTMLAnchorElement>('a'); if (!a) return;
+    a.dataset.propio ??= JSON.stringify(ATRIBUTOS.map((n) => a.getAttribute(n)));
+    const nombre = img.alt || img.closest('article, li')?.querySelector('h3')?.textContent?.trim() || 'producto';
+    const valores = enlace ? [enlace, '_blank', 'sponsored nofollow noopener', `Ver en Amazon: ${nombre}`, 'Ver en Amazon', null, null] : JSON.parse(a.dataset.propio) as Array<string | null>;
+    ATRIBUTOS.forEach((n, i) => { const v = valores[i]; if (v === null) a.removeAttribute(n); else a.setAttribute(n, v); });
+    a.classList.toggle('foto-amazon', Boolean(enlace));
+  };
   const ilustracion = (img: HTMLImageElement) => {
     vence.delete(img);
     if (!img.dataset.ilustracion) return;
     img.src = img.dataset.ilustracion;
     img.alt = img.dataset.altIlustracion ?? '';
-    nota(img);
+    nota(img); enlazar(img);
   };
   const oficial = (img: HTMLImageElement, i: Imagen) => {
     img.dataset.ilustracion ??= img.getAttribute('src') ?? '';
@@ -36,7 +48,7 @@ export function montarImagenesOficiales(): void {
     img.src = i.url;
     img.alt = img.dataset.altIlustracion.replace(/^Ilustración:\s*/, '');
     vence.set(img, Date.parse(i.caducaEn));
-    nota(img, i.enlace);
+    nota(img, i.enlace); enlazar(img, i.enlace);
   };
 
   const pedir = async () => {
@@ -47,7 +59,7 @@ export function montarImagenesOficiales(): void {
     for (let n = 0; n < asins.length; n += LOTE) {
       const parte = asins.slice(n, n + LOTE);
       try {
-        const r = await fetch(`/api/amazon/imagenes?asins=${parte.join(',')}`, { cache: 'no-store' });
+        const r = await fetch(`/api/amazon/imagenes?asins=${parte.join(',')}${parametroTactil()}`, { cache: 'no-store' });
         const d = r.ok ? (await r.json()) as { imagenes: Record<string, Imagen> } : { imagenes: {} };
         for (const img of lote) { const i = d.imagenes[img.dataset.imagenOficial!]; if (i && Date.parse(i.caducaEn) > Date.now()) oficial(img, i); }
       } catch { /* se queda la ilustración */ }

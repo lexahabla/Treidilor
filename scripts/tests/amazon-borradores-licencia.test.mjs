@@ -1,4 +1,4 @@
-// El ciclo comercial no llama a la Creators API con el descubrimiento cerrado, y nunca guarda su contenido sin la puerta del catálogo
+// El ciclo comercial no llama a la Creators API con el descubrimiento cerrado, y abierto sólo guarda ASIN: nunca su contenido
 // (Licencia §2(e) y §2(h)). Cliente real de Amazon con la red simulada: se cuentan los tokens y las búsquedas.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +17,11 @@ const { comprobarConexion } = await import('../../src/lib/networks/amazon/compro
 const { olvidarTokens } = await import('../../src/lib/networks/amazon/tokens.ts');
 const { AmazonConnector } = await import('../../src/lib/networks/connectors/amazon.ts');
 const { nodoPorId, RAICES_APROBADAS } = await import('../../src/lib/taxonomia/arbol.ts');
+const { idEnCatalogo } = await import('../../src/lib/categoriasComerciales.ts');
+const { PLAN_BUSQUEDAS, terminosPara } = await import('../../src/lib/taxonomia/busquedas.ts');
+const D = await import('../../src/lib/networks/amazon/descubrimiento.ts');
 const AHORA = new Date('2026-12-27T04:07:00Z');
+const SUB = 'electronica-tecnologia--audio-y-sonido', TERMINOS = terminosPara('amazon', SUB);
 
 const ali = (n, fecha) => ({
   network: 'aliexpress', externalId: String(1005002000000000 + n), affiliateUrl: `https://s.click.aliexpress.com/e/_k${n}`, directUrl: `https://es.aliexpress.com/item/${1005002000000000 + n}.html`,
@@ -25,17 +29,17 @@ const ali = (n, fecha) => ({
   mainImage: `https://ae01.alicdn.com/kf/${n}.jpg`, extraImages: [], merchantName: `Tienda ${n}`, merchantId: `t${n}`, category: 'Audio', rating: 4.6, reviewCount: 30, syncedAt: fecha, firstSeenAt: fecha,
 });
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
-const item = (asin) => ({ asin, detailPageURL: `https://www.amazon.es/dp/${asin}?tag=tradylor-21`, itemInfo: { title: { displayValue: `CONTENIDO-AMAZON ${asin}` } }, images: { primary: { large: { url: `https://m.media-amazon.com/images/I/${asin}.jpg` } } }, offersV2: { listings: [{ isBuyBoxWinner: true, price: { money: { amount: 59.49, currency: 'EUR' } }, availability: { type: 'IN_STOCK' } }] } });
+const item = (asin) => ({ asin, detailPageURL: `https://www.amazon.es/dp/${asin}?tag=tradylor-21`, itemInfo: { title: { displayValue: `Auriculares inalámbricos CONTENIDO-AMAZON ${asin}` } }, images: { primary: { large: { url: `https://m.media-amazon.com/images/I/${asin}.jpg` } } }, offersV2: { listings: [{ isBuyBoxWinner: true, price: { money: { amount: 59.49, currency: 'EUR' } }, availability: { type: 'IN_STOCK' } }] } });
 /** Red simulada. Cuenta lo que llega a Amazon; `rechazo` imita a una cuenta sin las ventas exigidas. */
 function red({ rechazo = false } = {}) {
-  const n = { token: 0, api: 0 };
+  const n = { token: 0, api: 0, cuerpos: [] };
   const fetchImpl = async (u, o) => {
     if (String(u).includes('/auth/o2/token')) { n.token += 1; return J({ access_token: 't', expires_in: 3600 }); }
     if (!String(u).includes('creatorsapi.amazon')) return new Response('{}', { status: 404 });
     n.api += 1;
     if (rechazo) return J({ type: 'AccessDeniedException', reason: 'AssociateNotEligible' }, 403);
-    const c = JSON.parse(o.body); const items = c.itemIds ? c.itemIds.map(item) : Array.from({ length: 10 }, (_, i) => item(`B0PRUEBA${String(i).padStart(2, '0')}`));
-    return J(c.itemIds ? { itemsResult: { items } } : { searchResult: { totalResultCount: 10, items } });
+    const c = JSON.parse(o.body); n.cuerpos.push(c); const items = c.itemIds ? c.itemIds.map(item) : Array.from({ length: 10 }, (_, i) => item(`B0PRUEBA${String(i).padStart(2, '0')}`));
+    return J(c.itemIds ? { itemsResult: { items } } : { searchResult: { totalResultCount: 300, items } });
   };
   return { n, fetchImpl };
 }
@@ -44,11 +48,12 @@ const abrir = (...v) => { for (const k of PERMISOS) delete process.env[`AMAZON_C
 test.afterEach(() => abrir());
 const OBSERVADA = { estado: 'OPERATIVA', incidencia: '10 producto(s).', en: '2026-12-26T04:14:00.000Z' };
 
-async function ciclo({ cuantos = 100, fecha = '2026-12-26T03:00:00Z', rechazo, observada = OBSERVADA } = {}) {
+async function ciclo({ cuantos = 100, fecha = '2026-12-26T03:00:00Z', rechazo, observada = OBSERVADA, subs = true } = {}) {
   for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
   fs.writeFileSync(path.join(dir, 'products.json'), '[]');
   fs.writeFileSync(path.join(dir, 'affiliate-catalog.json'), JSON.stringify({ syncedAt: fecha, products: Array.from({ length: cuantos }, (_, i) => ali(i + 1, fecha)) }));
-  fs.writeFileSync(path.join(dir, 'categories.json'), JSON.stringify(RAICES_APROBADAS.map((id) => ({ id, name: nodoPorId(id).nombre, slug: id, icon: '·', keywords: [], parentId: null }))));
+  // Las categorías de la tienda y una subcategoría que además tiene búsquedas preparadas.
+  fs.writeFileSync(path.join(dir, 'categories.json'), JSON.stringify([...RAICES_APROBADAS, ...(subs ? [SUB] : [])].map((id) => ({ id: idEnCatalogo(id), name: nodoPorId(id).nombre, slug: id, icon: '·', keywords: [], parentId: id === SUB ? idEnCatalogo(nodoPorId(id).padre) : null }))));
   fs.writeFileSync(path.join(dir, 'abastecimiento-politica.json'), JSON.stringify({ presupuestoApiDiario: 100, comercio: { modo: 'auto' } }));
   F.guardarFuentes({ observaciones: observada ? { amazon: observada } : {}, descubiertas: {} });
   const r = red({ rechazo });
@@ -59,7 +64,7 @@ async function ciclo({ cuantos = 100, fecha = '2026-12-26T03:00:00Z', rechazo, o
 }
 
 const CERRADO = [
-  ['ningún permiso', []], ['sólo el de descubrimiento, sin catálogo ni aprobación', ['DESCUBRIMIENTO']], ['catálogo y aprobación, sin descubrimiento', ['CATALOGO', 'APROBACION_ESCRITA']],
+  ['ningún permiso', []], ['sólo el de descubrimiento, sin la aprobación', ['DESCUBRIMIENTO']], ['catálogo y aprobación, sin descubrimiento', ['CATALOGO', 'APROBACION_ESCRITA']],
   ['consulta manual y alta oculta', ['CONSULTA_MANUAL', 'ALTA_OCULTA']], ['descubrimiento sin la aprobación escrita', ['DESCUBRIMIENTO', 'CATALOGO']],
 ];
 for (const [nombre, permisos] of CERRADO) test(`descubrimiento cerrado (${nombre}): ni token ni búsqueda, y no figura como fallo`, async () => {
@@ -83,11 +88,29 @@ test('descubrimiento cerrado: mismo resultado para las demás redes y una llamad
   const sinAmazon = (l) => l.filter((x) => x.id !== 'amazon'); assert.deepEqual(sinAmazon(cerrado.fuentes), sinAmazon(abierto.fuentes));
 });
 
-test('descubrimiento abierto: un token, una búsqueda, borradores de Amazon y fuente operativa', async () => {
-  abrir('DESCUBRIMIENTO', 'CATALOGO', 'APROBACION_ESCRITA');
+test('descubrimiento abierto (con su aprobación, sin sincronización general): busca lo preparado, guarda sólo ASIN y la fuente queda operativa', async () => {
+  abrir('DESCUBRIMIENTO', 'APROBACION_ESCRITA');
   const r = await ciclo();
-  assert.deepEqual([r.token, r.api], [1, 1]); assert.equal(r.mensaje, '10 producto(s).'); assert.ok(r.amazon > 0);
+  assert.deepEqual([r.token, r.api], [1, 1]); assert.equal(r.mensaje, '1 búsqueda(s), 10 ASIN nuevo(s) para revisar.');
+  assert.ok(TERMINOS.includes(r.cuerpos[0].keywords), 'un término preparado de la subcategoría, no una búsqueda fija');
+  assert.equal(r.amazon, 0, 'sin borradores de Amazon'); assert.deepEqual(r.archivosConContenido, [], 'ni título, ni precio, ni foto en disco');
+  const guardado = fs.readFileSync(path.join(dir, D.ARCHIVO), 'utf8'); assert.doesNotMatch(guardado, /media-amazon|59[.,]49|https?:/);
+  assert.deepEqual(Object.keys(Object.values(JSON.parse(guardado).asins)[0]), ['sub', 'en']);
+  assert.equal(D.propuestosPara(SUB).length, 10);
   assert.equal(r.fuentes.find((x) => x.id === 'amazon').estado, 'OPERATIVA');
+});
+
+test('descubrimiento: rota, respeta el presupuesto y un fallo no avanza la rotación', async () => {
+  abrir('DESCUBRIMIENTO', 'APROBACION_ESCRITA'); await ciclo(); // deja la primera búsqueda hecha
+  const r = red(); const manana = new Date(AHORA.getTime() + 8 * 86_400_000); // cada término descansa 7 días
+  assert.equal((await D.rondaAmazon({ ahora: manana, fetchImpl: r.fetchImpl, gastar: () => false })).consultas, 0); assert.equal(r.n.api, 0, 'sin presupuesto no se pregunta');
+  const caida = async (u, o) => (String(u).includes('/auth/o2/token') ? r.fetchImpl(u, o) : J({}, 503));
+  const antes = JSON.stringify(D.leerDescubrimiento().consultas); assert.equal((await D.rondaAmazon({ ahora: manana, fetchImpl: caida })).estado, 'error'); assert.equal(JSON.stringify(D.leerDescubrimiento().consultas), antes);
+  await D.rondaAmazon({ ahora: manana, fetchImpl: r.fetchImpl }); const [x] = r.n.cuerpos;
+  assert.ok(x.keywords !== TERMINOS[0] || x.itemPage === 2, `otro término o la página siguiente: ${x.keywords} ${x.itemPage}`);
+  fs.writeFileSync(path.join(dir, 'products.json'), JSON.stringify([{ id: 'amazon-b0prueba00', network: 'amazon', sourceId: 'B0PRUEBA00', affiliateUrl: 'https://www.amazon.es/dp/B0PRUEBA00?tag=tradylor-21' }]));
+  assert.ok(!D.propuestosPara(SUB).includes('B0PRUEBA00'), 'lo que ya está en el catálogo no se propone');
+  abrir(); assert.deepEqual(D.propuestosPara(SUB), []); const c = red(); assert.equal((await D.rondaAmazon({ fetchImpl: c.fetchImpl })).estado, 'sin_permiso'); assert.deepEqual([c.n.token, c.n.api], [0, 0]);
 });
 
 test('descubrimiento abierto y cuenta no elegible: se anota y no se insiste en una semana; al cerrar, la pérdida no se inventa ni se borra', async () => {

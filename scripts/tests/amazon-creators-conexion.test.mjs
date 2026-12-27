@@ -18,7 +18,7 @@ const Cred = await import('../../src/lib/networks/credentials.ts');
 const { AmazonConnector } = await import('../../src/lib/networks/connectors/amazon.ts');
 const { getNetworksOverview } = await import('../../src/lib/networks/index.ts');
 const { obtenerEstado } = await import('../../src/lib/networks/estado.ts');
-const Ciclo = await import('../../src/lib/comercio/amazon.ts');
+const { RECURSOS } = await import('../../src/lib/networks/amazon/items.ts');
 const ruta = await import('../../src/pages/api/admin/networks.ts');
 
 const ID = 'amzn1.application-oa2-client.prueba-uno', SECRETO = 'secreto-de-prueba-uno-NO-REAL', TOKEN = 'Atc|token-de-prueba';
@@ -253,8 +253,8 @@ test('comprobar conexión: autenticación, elegibilidad y catálogo van separada
   const est = (d) => [d.autenticacion.estado, d.elegibilidad.estado, d.catalogo.estado];
   let [d, s] = await f({});
   assert.deepEqual([d.ok, d.codigo, ...est(d)], [true, 'ok', 'correcto', 'correcto', 'correcto']);
-  assert.deepEqual(s.peticiones.at(-1).cuerpo.resources, ['itemInfo.title'], 'sólo el título'); assert.equal(s.api, 1);
-  assert.ok(d.avisos.some((a) => /distintas/.test(a))); assert.ok(!JSON.stringify(d).includes('Producto B0'), 'no devuelve el contenido');
+  assert.deepEqual(s.peticiones.at(-1).cuerpo.resources, RECURSOS.diagnostico, 'los datos que se comprueban, en una sola petición'); assert.equal(s.api, 1);
+  assert.ok(d.avisos.some((a) => /distintas/.test(a))); assert.ok(!JSON.stringify(d).includes('Producto B0'), 'no devuelve el contenido'); assert.ok(Object.values(d.datos).every((v) => typeof v === 'boolean'), 'sólo sí o no'); assert.equal(d.datos['etiqueta propia en el enlace'], true);
   [d] = await f({ api: () => J({ type: 'AccessDeniedException', reason: 'AssociateNotEligible' }, 403) });
   assert.deepEqual([d.ok, d.codigo, ...est(d)], [false, 'no_elegible', 'correcto', 'pendiente', 'sin_comprobar']); assert.match(d.mensaje, /credenciales son válidas/);
   [d] = await f({ token: () => J({ error: 'invalid_client' }, 401) }); assert.deepEqual(est(d), ['fallo', 'sin_comprobar', 'sin_comprobar']);
@@ -313,18 +313,6 @@ test('conectar NO abre el catálogo: la sincronización general no llama a Amazo
     }
     assert.equal(llamadas, 0); assert.equal(obtenerEstado('amazon').estado, 'desactivada');
   } finally { globalThis.fetch = previo; Cred.deleteCredentials('amazon'); }
-});
-
-test('ciclo comercial: mismo contrato que antes con el cliente único; con entorno propio no mira el panel', async () => {
-  Cred.saveCredentials('amazon', panel);
-  const s = servidor({ api: () => J({ searchResult: { items: [item('B0AAAAAAA1')] } }) });
-  const r = await Ciclo.buscarAmazon('más vendidos hogar', { fetchImpl: s.opts.fetchImpl, env: entorno });
-  assert.equal(r.estado, 'ok'); assert.equal(r.productos[0].availability, 'unknown'); assert.equal(r.productos[0].price, 0);
-  assert.equal(s.peticiones[0].cuerpo.client_id, 'amzn1.entorno');
-  const n = servidor({ api: () => J({ type: 'AccessDeniedException', reason: 'AssociateNotEligible' }, 403) });
-  const x = await Ciclo.buscarAmazon('x', { fetchImpl: n.opts.fetchImpl, env: entorno }); assert.equal(x.estado, 'no_elegible'); assert.match(x.mensaje, /AssociateNotEligible/, 'el motor lo necesita para esperar una semana');
-  assert.equal((await Ciclo.buscarAmazon('x', { env: {} })).estado, 'sin_credenciales');
-  Cred.deleteCredentials('amazon');
 });
 
 test('las demás redes conservan sus campos y no reciben los de Amazon', () => {

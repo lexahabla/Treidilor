@@ -152,20 +152,11 @@ test('anunciante excluido: nunca es candidato', () => {
   assert.ok(r.candidatos[0].motivos.includes('anunciante_excluido'));
 });
 
-test('Amazon: ASIN desde la investigación, «no elegible» sin insistir y sin datos inventados', async () => {
+test('Amazon: ASIN desde la investigación y sin datos inventados', () => {
   const inv = I.investigacionVacia();
   inv.consultas.x = { clave: 'x', consultadoEn: AHORA.toISOString(), fuentes: [{ titulo: 'Freidora X : Amazon.es: Hogar', url: 'https://www.amazon.es/Freidora/dp/B0ABCDEF12?tag=ajeno', extracto: '', fecha: null }, { titulo: 'otro', url: 'https://www.amazon.com/dp/B000000000', extracto: '', fecha: null }] };
   assert.deepEqual(A.asinsDeInvestigacion(inv).map((a) => [a.asin, a.url]), [['B0ABCDEF12', 'https://www.amazon.es/dp/B0ABCDEF12']]);
   assert.equal(A.registroDeAsin(A.asinsDeInvestigacion(inv)[0]).price, undefined);
-  let llamadas = 0;
-  const f = async (u) => { llamadas += 1; return String(u).includes('o2/token') ? new Response(JSON.stringify({ access_token: 't', expires_in: 3600 })) : new Response(JSON.stringify({ reason: 'AssociateNotEligible' }), { status: 403 }); };
-  const env = { AMAZON_ACCESS_KEY: 'amzn1.a', AMAZON_SECRET_KEY: 's', AMAZON_ASSOCIATE_TAG: 'x-21' };
-  A.olvidarToken();
-  assert.equal((await A.buscarAmazon('x', { fetchImpl: f, env })).estado, 'no_elegible');
-  assert.equal(llamadas, 2);
-  assert.equal((await A.buscarAmazon('x', { fetchImpl: f, env: {} })).estado, 'sin_credenciales');
-  const p = A.productoDeItem({ asin: 'B0ABCDEF12', detailPageURL: 'https://www.amazon.es/dp/B0ABCDEF12?tag=x-21', itemInfo: { title: { displayValue: 'T' } } });
-  assert.equal(p.availability, 'unknown'); assert.equal(p.price, 0);
 });
 
 test('director de fuentes: Temu desactivada, eBay pendiente y las nuevas sólo se anotan', async () => {

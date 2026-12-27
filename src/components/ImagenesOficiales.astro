@@ -5,3 +5,12 @@
   import { montarImagenesOficiales } from '../scripts/imagenesOficiales';
   montarImagenesOficiales();
 </script>
+<style is:global>
+  .gallery-note a { color: inherit; text-decoration: underline; } /* lo crea el script: sin esto sale con el azul del navegador */
+  /* Tarjetas: la foto oficial lleva a Amazon, y se dice. */
+  a.foto-amazon { position: relative; }
+  a.foto-amazon::after {
+    content: 'Ver en Amazon ↗'; position: absolute; left: 0.4rem; bottom: 0.4rem; padding: 0.15rem 0.45rem; border-radius: 999px;
+    background: rgb(17 24 39 / 0.85); color: #fff; font-size: 0.68rem; font-weight: 600; line-height: 1.3; pointer-events: none;
+  }
+</style>

@@ -86,7 +86,7 @@ export function fusionarEnCatalogoAfiliados(productos: any[], opciones: Opciones
   let actualizados = 0;
   const clavesNuevas: string[] = [];
   for (const p of productos) {
-    if (!p || p.estimated === true || !p.externalId || !p.network) continue;
+    if (!p || p.estimated === true || !p.externalId || !p.network || p.network === 'amazon') continue; // lo de Amazon caduca a las 24 h: vive en memoria (networks/amazon/contenido.ts)
     const k = claveCache(p);
     if (!recibidos.has(k)) { if (mapa.has(k)) actualizados += 1; else { nuevos += 1; clavesNuevas.push(k); } }
     recibidos.add(k);

@@ -17,7 +17,7 @@ const J = (n, x) => fs.writeFileSync(path.join(dir, n), JSON.stringify(x));
 J('categories.json', [{ id: 'motor-movilidad', name: 'Motor y movilidad', slug: 'motor-movilidad', parentId: null }, { id: SUB, name: 'Cascos y equipamiento motorista', slug: 'cascos-y-equipamiento-motorista', parentId: 'motor-movilidad' }]);
 J('abastecimiento-politica.json', { presupuestoApiDiario: 100, reservaProgramadaApi: 70 });
 const asin = (n) => `B0PUB${String(n).padStart(5, '0')}`;
-const ficha = (n, x = {}) => ({ id: `amazon-${asin(n).toLowerCase()}`, title: `Casco integral propio número ${n}`, slug: `casco-${n}`, description: 'Texto propio.', price: 10, image: '', category: 'Motor y movilidad', category_id: 'motor-movilidad', subcategory_id: SUB, merchant: 'Amazon', network: 'amazon', currency: 'EUR', affiliateUrl: `https://www.amazon.es/dp/${asin(n)}?tag=tradylor-21&linkCode=osi`, sourceId: asin(n), pros: [], cons: [], ...x });
+const ficha = (n, x = {}) => ({ altaOculta: true, id: `amazon-${asin(n).toLowerCase()}`, title: `Casco integral propio número ${n}`, slug: `casco-${n}`, description: 'Texto propio.', price: 10, image: '', category: 'Motor y movilidad', category_id: 'motor-movilidad', subcategory_id: SUB, merchant: 'Amazon', network: 'amazon', currency: 'EUR', affiliateUrl: `https://www.amazon.es/dp/${asin(n)}?tag=tradylor-21&linkCode=osi`, sourceId: asin(n), pros: [], cons: [], ...x });
 const poner = (l) => J('products.json', l);
 const leer = () => JSON.parse(fs.readFileSync(path.join(dir, 'products.json'), 'utf8'));
 poner([ficha(1), ficha(2)]);
@@ -55,7 +55,10 @@ function amazon({ faltan = [], cambia = {}, responder } = {}) {
   });
   return s;
 }
-const abrir = (...v) => { for (const k of Object.keys(process.env)) if (/^AMAZON_CREATORS_(CONSULTA|ALTA|CATALOGO|APROB|DESCUB|IMAGENES|OFERTAS|ACTUAL|PUBLIC|PRESUP)/.test(k)) delete process.env[k]; for (const x of v) { const [k, valor = 'true'] = x.split('='); process.env[`AMAZON_CREATORS_${k}`] = valor; } };
+const abrir = (...v) => { for (const k of Object.keys(process.env)) if (/^AMAZON_CREATORS_(CONSULTA|ALTA|CATALOGO|APROB|DESCUB|IMAGENES|OFERTAS|ACTUAL|PUBLIC|PRESUP|ENLACES|HERED)/.test(k)) delete process.env[k]; for (const x of v) { const [k, valor = 'true'] = x.split('='); process.env[`AMAZON_CREATORS_${k}`] = valor; } };
+// Un ordenador: en teléfonos y tabletas no se entrega contenido de Amazon.
+const ORDENADOR = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' };
+const visita = (ruta, q, headers = ORDENADOR) => { const url = `http://x/?${q}`; return ruta.GET({ url: new URL(url), request: new Request(url, { headers }) }); };
 const limpiar = () => { for (const f of fs.readdirSync(dir)) if (/^amazon-(vigilancia|consumo)/.test(f)) fs.rmSync(path.join(dir, f), { force: true }); olvidarTokens(); };
 const sinContenidoEnDisco = () => { for (const f of fs.readdirSync(dir)) if (fs.statSync(path.join(dir, f)).isFile()) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /media-amazon|Título de Amazon|Vendedor Ficticio|49[.,]9|Carcasa ligera/, f); };
 const dia = (n) => new Date(Date.parse('2027-01-10T04:00:00Z') + n * 86_400_000);
@@ -63,12 +66,12 @@ const pasar = (n, o = {}) => V.pasadaAmazon({ reloj: () => dia(n), ...o });
 
 /* ───────────── Precio y disponibilidad de paso ───────────── */
 
-test('ofertas: cerradas por defecto y exigen también la aprobación escrita', async () => {
+test('ofertas: cerradas por defecto; las abre su propio permiso y ningún otro, tampoco la aprobación escrita', async () => {
   const s = amazon();
   try {
-    for (const v of [[], ['OFERTAS'], ['APROBACION_ESCRITA'], ['IMAGENES', 'CONSULTA_MANUAL']]) {
+    for (const v of [[], ['APROBACION_ESCRITA'], ['IMAGENES', 'CONSULTA_MANUAL']]) {
       abrir(...v);
-      assert.equal((await rutaOfertas.GET({ url: new URL(`http://x/?asins=${asin(1)}`) })).status, 404, v.join());
+      assert.equal((await visita(rutaOfertas, `asins=${asin(1)}`)).status, 404, v.join());
       assert.deepEqual(atributosOfertaOficial(ficha(1)), {});
     }
     assert.equal(s.vistas.length, 0);
@@ -76,10 +79,10 @@ test('ofertas: cerradas por defecto y exigen también la aprobación escrita', a
 });
 
 test('una sola llamada sirve la foto y el precio de la misma ficha, y nada queda en disco', async () => {
-  abrir('OFERTAS', 'APROBACION_ESCRITA', 'IMAGENES'); limpiar();
+  abrir('OFERTAS', 'IMAGENES'); limpiar();
   const s = amazon();
   try {
-    const [f, o] = await Promise.all([imagenesOficiales([asin(1)]), rutaOfertas.GET({ url: new URL(`http://x/?asins=${asin(1)},B0AJENO001`) }).then((r) => r.json())]);
+    const [f, o] = await Promise.all([imagenesOficiales([asin(1)]), visita(rutaOfertas, `asins=${asin(1)},B0AJENO001`).then((r) => r.json())]);
     assert.equal(s.vistas.length, 1);
     assert.match(f[asin(1)].url, /media-amazon/);
     assert.match(f[asin(1)].enlace, /^https:\/\/www\.amazon\.es\/.*tag=tradylor-21&linkCode=/); assert.equal(o.ofertas[asin(1)].enlace, f[asin(1)].enlace);
@@ -90,7 +93,7 @@ test('una sola llamada sirve la foto y el precio de la misma ficha, y nada queda
     assert.deepEqual(atributosOfertaOficial(ficha(1)), { 'data-oferta-oficial': asin(1) });
     sinContenidoEnDisco();
     assert.equal(consumoTienda().ultimas24h, 2, 'token y catálogo, en el cupo de la tienda');
-    abrir('IMAGENES', 'APROBACION_ESCRITA');
+    abrir('IMAGENES');
     assert.deepEqual(await ofertasOficiales([asin(1)]), {}, 'cerrar el permiso borra lo recibido');
   } finally { s.restore(); }
 });
@@ -104,7 +107,7 @@ test('consultas automáticas: se identifican como agente; las de una persona, no
 });
 
 test('pasada una hora el precio no se enseña hasta volver a preguntar', async (t) => {
-  abrir('OFERTAS', 'APROBACION_ESCRITA'); limpiar();
+  abrir('OFERTAS'); limpiar();
   const s = amazon();
   try {
     await ofertasOficiales([asin(1)]); assert.equal(s.vistas.length, 1);
@@ -125,13 +128,13 @@ test('qué se puede enseñar de una oferta: nunca un descuento, ni un importe qu
   assert.equal(de(oferta({ violatesMAP: true })).precio, undefined);
   assert.equal(de(oferta({ condition: undefined })).precio, undefined, 'sin saber si es nuevo');
   assert.equal(de(oferta({ price: { money: { amount: 5, currency: 'USD' } } })).precio, undefined);
-  assert.deepEqual(de(oferta({ availability: { type: 'OUT_OF_STOCK' } })), { disponibilidad: 'Agotado en Amazon', vendedor: 'Vendedor Ficticio' });
+  assert.deepEqual(de(oferta({ availability: { type: 'OUT_OF_STOCK' } })), { disponibilidad: 'Agotado en Amazon', vendedor: 'Vendedor Ficticio', vendedorId: 'AFIC' });
   assert.equal(de(oferta({ condition: { value: 'Used' } })).condicion, 'Usado');
   assert.doesNotMatch(JSON.stringify(de(oferta({ price: { money: { amount: 40, currency: 'EUR' }, savingBasis: { money: { amount: 90 } } } }))), /90|ahorr|descuento/i);
 });
 
 test('presupuesto de la tienda: configurable, separado del manual y sin salir cuando se agota', async () => {
-  limpiar(); abrir('OFERTAS', 'APROBACION_ESCRITA', 'PRESUPUESTO_DIARIO=1');
+  limpiar(); abrir('OFERTAS', 'PRESUPUESTO_DIARIO=1');
   assert.equal(presupuestoTienda(), 1);
   assert.deepEqual([presupuestoTienda({}), presupuestoTienda({ AMAZON_CREATORS_PRESUPUESTO_DIARIO: '0' }), presupuestoTienda({ AMAZON_CREATORS_PRESUPUESTO_DIARIO: '-5' })], [100, 0, 0]);
   const s = amazon();
@@ -140,12 +143,12 @@ test('presupuesto de la tienda: configurable, separado del manual y sin salir cu
 
 /* ───────────── Vigilante ───────────── */
 
-const VIGILAR = ['ACTUALIZACION', 'APROBACION_ESCRITA'];
+const VIGILAR = ['ACTUALIZACION'];
 
 test('vigilante: cerrado por defecto, sin temporizador y sin llamadas', async () => {
   const s = amazon();
   try {
-    for (const v of [[], ['ACTUALIZACION'], ['APROBACION_ESCRITA', 'CATALOGO']]) { abrir(...v); assert.match((await pasar(0)).motivo, /permiso_cerrado/); }
+    for (const v of [[], ['APROBACION_ESCRITA', 'CATALOGO']]) { abrir(...v); assert.match((await pasar(0)).motivo, /permiso_cerrado/); }
     V.startAmazonScheduler(); assert.equal(V.programadorAmazonIniciado(), false);
     assert.equal(s.vistas.length, 0); assert.equal(V.proveedorAmazon(), null); assert.deepEqual(V.filasAmazon(), []);
   } finally { s.restore(); }
@@ -288,14 +291,14 @@ test('publicar: comprueba, exige confirmación y permiso, es reversible y no esc
     const antes = fs.readFileSync(path.join(dir, 'products.json'), 'utf8');
     assert.match((await pedir({ id, accion: 'publicar' })).mensaje, /Confirma/);
     assert.match((await pedir({ id, accion: 'publicar', confirmado: true })).mensaje, /SIMULACIÓN/);
-    abrir('PUBLICACION'); assert.match((await pedir({ id, accion: 'publicar', confirmado: true })).mensaje, /aprobación escrita/);
+    abrir('APROBACION_ESCRITA'); assert.match((await pedir({ id, accion: 'publicar', confirmado: true })).mensaje, /la publicación está desactivada/);
     assert.equal(fs.readFileSync(path.join(dir, 'products.json'), 'utf8'), antes);
     assert.equal(getCatalogProducts().some((p) => p.id === id), false);
-    abrir('PUBLICACION', 'APROBACION_ESCRITA');
+    abrir('PUBLICACION');
     assert.equal((await pedir({ id, accion: 'publicar', confirmado: true })).publicada, true);
     const v = getCatalogProducts().find((p) => p.id === id);
     assert.equal(v.precioOculto, true); assert.equal(v.title, PROPIO.title);
-    assert.match(leer()[0].affiliateUrl, /\/dp\/B0PUB00001\?tag=tradylor-21&linkCode=osi&th=1&psc=1$/);
+    assert.equal(leer()[0].affiliateUrl, 'https://www.amazon.es/dp/B0PUB00001?tag=tradylor-21', 'enlace propio y permanente: el de la API caduca y no se guarda');
     sinContenidoEnDisco();
     assert.equal((await pedir({ id, accion: 'ocultar' })).success, true);
     assert.deepEqual({ ...leer()[0], retirado: { ...leer()[0].retirado, en: 'x' } }, { ...JSON.parse(antes)[0], retirado: { ...JSON.parse(antes)[0].retirado, en: 'x' } }, 'vuelve a quedar como estaba');
@@ -319,12 +322,12 @@ test('editar una ficha nacida del alta oculta: ni descarga su página de Amazon,
 });
 
 test('publicar: ni sin sesión, ni desde otro sitio, ni fichas que no vienen del alta oculta', async () => {
-  poner([ficha(1), ficha(2, { retirado: { motivo: 'ausencia_confirmada', en: 'x' } })]); abrir('PUBLICACION', 'APROBACION_ESCRITA');
+  poner([ficha(1, { altaOculta: undefined }), ficha(2, { altaOculta: undefined, retirado: { motivo: 'ausencia_confirmada', en: 'x' } })]); abrir('PUBLICACION');
   assert.equal((await rutaPublicar.POST({ request: apiRequest('/x', { body: { id: ficha(1).id, accion: 'publicar', confirmado: true } }) })).status, 401);
   const ajena = new Request('http://localhost/x', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: 'https://otro.example', 'Sec-Fetch-Site': 'cross-site' }, body: '{}' });
   assert.equal((await rutaPublicar.POST({ request: ajena })).status, 403);
   for (const n of [1, 2]) assert.equal((await pedir({ id: ficha(n).id, accion: 'publicar', confirmado: true })).success, false);
   assert.ok(leer()[1].retirado);
-  for (const [e, re] of [['https://www.amazon.es/dp/B0PUB00001?tag=otro-21&linkCode=osi', /etiqueta/], ['https://www.amazon.es/dp/B0PUB00001?tag=tradylor-21', /linkCode/], ['https://amzn.to/x', /www\.amazon\.es/], ['https://www.amazon.es/dp/B0PUB00002?tag=tradylor-21&linkCode=osi', /ASIN/]]) assert.match(P.revisarEnlace(e, asin(1)), re);
+  for (const [e, re] of [['https://www.amazon.es/dp/B0PUB00001?tag=otro-21&linkCode=osi', /etiqueta/], ['https://www.amazon.es/dp/B0PUB00001', /etiqueta/], ['https://amzn.to/x', /www\.amazon\.es/], ['https://www.amazon.es/dp/B0PUB00002?tag=tradylor-21&linkCode=osi', /ASIN/]]) assert.match(P.revisarEnlace(e, asin(1)), re);
   abrir();
 });
