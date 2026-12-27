@@ -130,15 +130,20 @@ export function consultasPosibles(politica: Politica): Consulta[] {
   return out;
 }
 
-export function planificarRonda(politica: Politica, estado: EstadoDescubrimiento, cobertura: Record<string, number>, ahora = new Date(), carencias: Record<string, number> = {}): Consulta[] {
+/**
+ * `existentes` (ids del árbol con categoría en administración): si se da, las búsquedas de subcategorías que aún no existen van
+ * DETRÁS de las demás. No se quitan: con `taxonomia.crearCategorias` la ronda puede crearlas cuando haya una agrupación real.
+ */
+export function planificarRonda(politica: Politica, estado: EstadoDescubrimiento, cobertura: Record<string, number>, ahora = new Date(), carencias: Record<string, number> = {}, existentes?: ReadonlySet<string>): Consulta[] {
   const carencia = (c: Consulta) => carencias[c.subcategoriaId ?? ''] ?? 0;
+  const fueraDeAdministracion = (c: Consulta) => (existentes && c.subcategoriaId && !existentes.has(c.subcategoriaId) ? 1 : 0);
   const cubierta = (c: Consulta) => (carencia(c) > 0 ? 0 : 1);
   const d = politica.descubrimiento;
   const pausada = (red: string) => { const h = estado.redes[red]?.pausadaHasta; return Boolean(h && Date.parse(h) > ahora.getTime()); };
   const enfriando = (c: Consulta) => { const u = estado.consultas[c.clave]?.ultima; return Boolean(u && (ahora.getTime() - Date.parse(u)) / 86_400_000 < d.enfriamientoDias); };
   const agotada = (c: Consulta) => ((estado.consultas[c.clave]?.sinNuevosSeguidos ?? 0) >= 2 ? 1 : 0);
   const libres = consultasPosibles(politica).filter((c) => !pausada(c.red) && !enfriando(c))
-    .sort((a, b) => agotada(a) - agotada(b) || cubierta(a) - cubierta(b) || (estado.consultas[a.clave]?.ultima ?? '').localeCompare(estado.consultas[b.clave]?.ultima ?? '') || carencia(b) - carencia(a) || a.prioridad - b.prioridad || a.clave.localeCompare(b.clave));
+    .sort((a, b) => agotada(a) - agotada(b) || fueraDeAdministracion(a) - fueraDeAdministracion(b) || cubierta(a) - cubierta(b) || (estado.consultas[a.clave]?.ultima ?? '').localeCompare(estado.consultas[b.clave]?.ultima ?? '') || carencia(b) - carencia(a) || a.prioridad - b.prioridad || a.clave.localeCompare(b.clave));
   const porSub: Record<string, number> = {};
   const porRed: Record<string, number> = {};
   const porRaiz: Record<string, number> = {};
@@ -151,7 +156,7 @@ export function planificarRonda(politica: Politica, estado: EstadoDescubrimiento
   for (;;) {
     const siguiente = [...raices].sort((a, b) => (porRaiz[a] ?? 0) - (porRaiz[b] ?? 0) || raices.indexOf(a) - raices.indexOf(b))
       // Dentro de la raíz, primero la subcategoría a la que menos búsquedas se han dado en esta ronda (se conserva el orden anterior entre iguales).
-      .map((r) => libres.filter((c) => c.raizId === r && cabe(c)).sort((a, b) => (porSub[a.subcategoriaId!] ?? 0) - (porSub[b.subcategoriaId!] ?? 0))[0]).find(Boolean);
+      .map((r) => libres.filter((c) => c.raizId === r && cabe(c)).sort((a, b) => fueraDeAdministracion(a) - fueraDeAdministracion(b) || (porSub[a.subcategoriaId!] ?? 0) - (porSub[b.subcategoriaId!] ?? 0))[0]).find(Boolean);
     if (!siguiente) break;
     tomar(siguiente);
   }
@@ -212,8 +217,10 @@ async function ejecutarRondaInterna(ctx: ContextoDescubrimiento): Promise<Result
       const previos = leerCandidatosGuardados()?.candidatos ?? [];
       const filas = coberturaPorRaiz(previos, politica, ahora);
       const cobertura = Object.fromEntries(Object.entries(filas).map(([id, f]) => [id, f.publicados + f.admisibles]));
-      const carencias = Object.fromEntries(calcularCobertura({ politica, candidatos: previos, ahora }).subcategorias.map((s) => [s.id, s.faltaBuscar]));
-      estado.ronda = { clave: cond.clave, dia: cond.dia, empezada: ahora.toISOString(), terminada: null, plan: planificarRonda(politica, estado, cobertura, ahora, carencias), hechas: [], metricas: metricasVacias() };
+      const filasCobertura = calcularCobertura({ politica, candidatos: previos, ahora }).subcategorias;
+      const carencias = Object.fromEntries(filasCobertura.map((s) => [s.id, s.faltaBuscar]));
+      const existentes = new Set(filasCobertura.filter((s) => s.existe).map((s) => s.id));
+      estado.ronda = { clave: cond.clave, dia: cond.dia, empezada: ahora.toISOString(), terminada: null, plan: planificarRonda(politica, estado, cobertura, ahora, carencias, existentes), hechas: [], metricas: metricasVacias() };
       guardar(estado);
     }
     const ronda = estado.ronda!;

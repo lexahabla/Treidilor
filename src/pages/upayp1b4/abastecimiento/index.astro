@@ -12,6 +12,8 @@ import PanelMantenimiento from '../../../components/admin/abastecimiento/PanelMa
 import { vistaMantenimiento } from '../../../lib/comercio/mantenimiento';
 import { vistaMotor } from '../../../lib/comercio/motor';
 import PanelDescubrimiento from '../../../components/admin/abastecimiento/PanelDescubrimiento.astro';
+import PanelVerificacion from '../../../components/admin/abastecimiento/PanelVerificacion.astro';
+import { vistaVerificacion } from '../../../lib/abastecimiento/verificacion';
 import PanelCobertura from '../../../components/admin/abastecimiento/PanelCobertura.astro';
 import { vistaDescubrimiento } from '../../../lib/abastecimiento/descubrimiento';
 import Layout from '../../../layouts/Layout.astro';
@@ -45,6 +47,15 @@ try { descubrimiento = vistaDescubrimiento(); } catch (error) { errorDescubrimie
 let motor: ReturnType<typeof vistaMotor> | null = null;
 let errorMotor = '';
 try { motor = vistaMotor(); } catch (error) { errorMotor = String((error as Error)?.message ?? error); }
+let verificacion: ReturnType<typeof vistaVerificacion> | null = null;
+let errorVerificacion = '';
+try {
+  const filasCobertura = descubrimiento?.subcategorias?.subcategorias ?? [];
+  const validosPorSub = Object.fromEntries(filasCobertura.map((f) => [f.id, f.validos]));
+  // Sólo subcategorías que existen en administración (las demás no se pueden importar). Sin cobertura, no se filtra.
+  const existentes = filasCobertura.length ? new Set(filasCobertura.filter((f) => f.existe).map((f) => f.id)) : undefined;
+  verificacion = vistaVerificacion({ validosPorSub, existentes });
+} catch (error) { errorVerificacion = String((error as Error)?.message ?? error); }
 let mantenimiento: ReturnType<typeof vistaMantenimiento> | null = null;
 try { mantenimiento = vistaMantenimiento(); } catch { mantenimiento = null; }
 ---
@@ -71,6 +82,7 @@ try { mantenimiento = vistaMantenimiento(); } catch { mantenimiento = null; }
     <PanelMantenimiento vista={mantenimiento} />
 
     <PanelCobertura cobertura={descubrimiento?.subcategorias ?? null} />
+    <PanelVerificacion vista={verificacion} error={errorVerificacion} />
     <PanelDescubrimiento vista={descubrimiento} error={errorDescubrimiento} />
 
     <PanelAbastecimiento resumen={resumen} automatizacion={automatizacion} errorAutomatizacion={errorAutomatizacion} />
