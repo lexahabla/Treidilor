@@ -53,7 +53,7 @@ export function requisitosDe(c: Candidato, politica: Politica, ahora = new Date(
   const fecha = String(c.origen?.sincronizadoEn ?? '').slice(0, 10);
   const k = comprobacionVigente(c, ahora);
   const api = `API de ${c.red}`; const cuando = c.origen?.sincronizadoEn ?? null;
-  const propias = new Set(['categoria', 'duplicado', 'retirado']); const deLaApi = new Set<string>();
+  const propias = new Set(['categoria', 'descripcion', 'duplicado', 'retirado']); const deLaApi = new Set<string>();
   const out: Requisito[] = [];
   const add = (id: string, nombre: string, obligatorio: boolean, estado: EstadoRequisito, evidencia: string, resuelve: Resuelve) =>
     out.push({ id, nombre, estado, obligatorio, evidencia, resuelve: estado === 'probado' || estado === 'incumple' ? null : resuelve,
@@ -82,7 +82,7 @@ export function requisitosDe(c: Candidato, politica: Politica, ahora = new Date(
   add('envio', 'Se envía a su mercado', true, ...(k?.envio.estado === 'probado' ? (deLaApi.add('envio'), ['probado', k.envio.valor]) : c.envioAMercado === true ? ['probado', String(c.mercado)] : ['sin_dato', hay(/^envio_/) ?? 'La fuente no lo informa']) as [EstadoRequisito, string], 'automatico');
   const conf = c.clasificacion?.confianza ?? 'sin_clasificar';
   add('categoria', 'Subcategoría', true, ...(mal(/^fuera_de_taxonomia/) ?? (conf === 'segura' ? ['probado', String(c.clasificacion?.subcategoriaId ?? c.clasificacion?.categoriaId)] : conf === 'probable' && vigente && esManual(c) ? ['probado', 'Confirmada al verificar'] : ['dudoso', `${conf}: ${String(c.clasificacion?.motivo ?? '').slice(0, 120)}`])) as [EstadoRequisito, string], 'persona');
-  add('descripcion', 'Descripción propia en español', true, ...(v && pub.has('descripcion_no_esta_en_espanol') ? ['dudoso', 'No está en español'] as [EstadoRequisito, string] : deVerificacion('informacion_comercial_insuficiente', `${String(v?.descripcion ?? '').length} caracteres`)), 'persona');
+  add('descripcion', 'Descripción propia en español', true, ...(v && pub.has('descripcion_no_esta_en_espanol') ? ['dudoso', 'No está en español'] as [EstadoRequisito, string] : !v ? ['sin_dato', 'La escribe una persona al verificar'] as [EstadoRequisito, string] : deVerificacion('informacion_comercial_insuficiente', `${String(v?.descripcion ?? '').length} caracteres`)), 'persona');
   add('duplicado', 'No repite una ficha', true, ...(mal(/^duplicado_en_cache/) ?? (posibleDuplicado && !(vigente && v?.descartaDuplicado) ? ['dudoso', `Se parece a ${posibleDuplicado}`] : ['probado', 'Sin coincidencias'])) as [EstadoRequisito, string], 'persona');
   add('retirado', 'No fue retirado ni rechazado', true, ...(mal(/^(eliminado|rechazado)_por_el_administrador/) ?? ['probado', 'Sin retiradas']) as [EstadoRequisito, string], 'persona');
   add('antiguedad', 'Información reciente', true, ...(hay(/^(sincronizacion_antigua|fuente_)/) ? ['caducado', `Leído el ${fecha || 'sin fecha'}`] : ['probado', `Leído el ${fecha}`]) as [EstadoRequisito, string], 'automatico');
