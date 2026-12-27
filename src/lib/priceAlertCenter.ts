@@ -22,6 +22,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { dataFile } from './paths';
 import { findCatalogProductInterno, productKey } from './catalog';
+import { comprobacionEbay } from './ebay/caducidad';
 import { getComparableOffers } from './comparableOffers';
 import { captureDateOf, formatDateEs } from './commercialClaims';
 import { activeSignal, freshnessOf, DEFAULT_MAX_AGE_HOURS, type PriceSignal } from './offerObservations';
@@ -203,7 +204,9 @@ export function priceStatusOf(productId: string, now: Date = new Date()): { cur:
   if (!(price > 0)) return { cur: null, reason: 'sin_precio' };
   if (product.inStock === false) return { cur: null, reason: 'sin_stock' };
   if (product.currency && String(product.currency).toUpperCase() !== 'EUR') return { cur: null, reason: 'otra_moneda' };
-  const verifiedAt = product.extra?.refresh?.lastVerifiedAt as string | undefined;
+  const ebay = comprobacionEbay(product, now.getTime());
+  if (ebay === null) return { cur: null, reason: 'lectura_caducada' };
+  const verifiedAt = ebay ?? (product.extra?.refresh?.lastVerifiedAt as string | undefined);
   if (verifiedAt && freshnessOf(verifiedAt, DEFAULT_MAX_AGE_HOURS, now) === 'stale') return { cur: null, reason: 'lectura_caducada' };
   const reading = product.extra?.priceReading;
   if (reading?.receivedAt && !(verifiedAt && Date.parse(verifiedAt) >= Date.parse(reading.receivedAt))) return { cur: null, reason: 'sin_verificar' };

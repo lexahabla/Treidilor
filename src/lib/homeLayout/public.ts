@@ -19,6 +19,8 @@
  */
 
 import { esRedAmazon } from '../amazonCumplimiento';
+import { esEbay } from '../ebay/caducidad';
+import { caducidadActiva } from '../ebay/config';
 import { recortarClausulas } from '../amazonVistaPublica';
 import { categoriasVisibles, raizPropiaDeCategoria, subcategoriasDeAdministracion } from '../categoriasComerciales';
 import fs from 'node:fs';
@@ -256,7 +258,9 @@ export function publicStories(stories: readonly Story[], src: ReferenceSources, 
         } else if (l.type === 'campaign' && isPublicSafePath(l.target)) href = l.target;
       }
       // El texto de una historia es fijo: si habla de una ficha de Amazon, no se publica su importe, descuento ni valoración (lo guardado no cambia).
-      const deAmazon = (l?.type === 'product' && esRedAmazon(src.products.get(l.target)?.network)) || /\bamazon\b/i.test(`${sc.title} ${sc.text ?? ''}`);
+      const ficha = l?.type === 'product' ? src.products.get(l.target) : undefined;
+      // Texto guardado: un importe de Amazon no se publica y uno de eBay, con la caducidad activa, no tiene fecha que lo respalde.
+      const deAmazon = esRedAmazon(ficha?.network) || (caducidadActiva() && esEbay(ficha)) || /\bamazon\b/i.test(`${sc.title} ${sc.text ?? ''}`);
       const title = deAmazon ? recortarClausulas(sc.title) : sc.title;
       const text = deAmazon ? recortarClausulas(sc.text) : sc.text;
       if (!title && !text && !href) continue;

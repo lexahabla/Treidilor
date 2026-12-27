@@ -25,7 +25,7 @@ import { captureDateOf, formatDateEs, ratingSupport, shownDiscount, verifiedAtOf
 import { getComparableOffers } from '../../lib/comparableOffers';
 import StockBadge from '../../components/StockBadge.astro';
 import StockAlert from '../../components/StockAlert.astro';
-import { precioOculto, textoPrecio, TEXTO_STOCK_AMAZON } from '../../lib/amazonCumplimiento';
+import { precioOculto, textoPrecio, textoSinStock, tiendaDelPrecio } from '../../lib/amazonCumplimiento';
 
 // ---------------------------------------------------------------------------
 // Resolución del producto (slug canónico o id legado)
@@ -256,14 +256,14 @@ const isSoldOut = stockStatus === 'Agotado';
                 {shown && (
                   <span class="total-original">{formatCurrency(shown.previousPrice)}</span>
                 )}
-                <strong class:list={['total-main', { 'is-consulta': oculto }]}>{oculto ? 'El que indique Amazon' : formatCurrency(product.price)}</strong>
+                <strong class:list={['total-main', { 'is-consulta': oculto }]}>{oculto ? `El que indique ${tiendaDelPrecio(product)}` : formatCurrency(product.price)}</strong>
               </dd>
             </div>
           </dl>
 
           <p class="price-note">
             {oculto
-              ? 'Treidilor no publica el precio de esta ficha: se consulta en Amazon.'
+              ? `Treidilor no publica el precio de esta ficha: se consulta en ${tiendaDelPrecio(product)}.`
               : pricing?.priceLastChecked
               ? `Precio verificado el ${pricing.priceLastChecked}.`
               : 'Precio pendiente de verificar con la tienda.'}
@@ -285,7 +285,7 @@ const isSoldOut = stockStatus === 'Agotado';
             </p>
             <span class:list={['stock-pill', { 'is-low': stockStatus === 'Pocas unidades', 'is-out': isSoldOut, 'is-consulta': oculto }]}>
               <span class="stock-dot" aria-hidden="true"></span>
-              {oculto ? TEXTO_STOCK_AMAZON : stockStatus}
+              {oculto ? textoSinStock(product) : stockStatus}
             </span>
           </div>
 
@@ -308,7 +308,7 @@ const isSoldOut = stockStatus === 'Agotado';
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
-              {oculto ? 'Precio y disponibilidad: se consultan en Amazon' : verifiedDate ? `Precio verificado el ${verifiedDate}` : 'Precio y disponibilidad no verificados'}
+              {oculto ? `Precio y disponibilidad: se consultan en ${tiendaDelPrecio(product)}` : verifiedDate ? `Precio verificado el ${verifiedDate}` : 'Precio y disponibilidad no verificados'}
             </li>
           </ul>
 

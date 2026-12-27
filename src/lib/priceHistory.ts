@@ -19,6 +19,8 @@
  */
 
 import { esAmazonRestringido } from './amazonCumplimiento';
+import { esEbay } from './ebay/caducidad';
+import { caducidadActiva } from './ebay/config';
 import { readProductsFromFile, updateCatalog } from './productStore';
 
 export interface PricePoint {
@@ -69,6 +71,8 @@ export function recordPricePoint(productId: string, price: number): boolean {
   if (!target) return false;
   // Amazon: sin seguimiento de precios (Requisitos §6(y)). El importe guardado es antiguo y no se vuelve a anotar; lo ya guardado no se borra.
   if (esAmazonRestringido(target)) return false;
+  // eBay vigilado: el historial lo escriben sólo sus lecturas reales (lib/ebay/vigilancia.ts), no las visitas.
+  if (caducidadActiva() && esEbay(target)) return false;
   // Si la oferta se verifica con su fuente (servicio de actualización), el
   // histórico lo alimentan SÓLO esas lecturas confirmadas: el precio guardado
   // que ve un visitante no es una observación.

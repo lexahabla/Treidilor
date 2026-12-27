@@ -24,7 +24,7 @@
  */
 
 import { getCatalogProducts } from './catalog';
-import { precioOculto, TEXTO_PRECIO_AMAZON } from './amazonCumplimiento';
+import { precioOculto, textoSinPrecio } from './amazonCumplimiento';
 
 /** Extracto compacto del catálogo aprobado (más relevante primero). */
 export function buildCatalogExcerpt(limit = 60): string {
@@ -36,7 +36,7 @@ export function buildCatalogExcerpt(limit = 60): string {
   return [...conDatos.slice(0, limit - cupo), ...sinDatos.slice(0, cupo)]
     .map((p) => {
       const slug = p.slug || p.id;
-      const price = precioOculto(p) ? TEXTO_PRECIO_AMAZON : p.price ? `${p.price.toFixed(2)}€` : 'sin precio';
+      const price = precioOculto(p) ? textoSinPrecio(p) : p.price ? `${p.price.toFixed(2)}€` : 'sin precio';
       const rating = precioOculto(p) ? 'valoración no publicada' : p.rating ? `${p.rating}/5` : 'sin valorar';
       const pros = (p.pros ?? []).slice(0, 2).join('; ') || 'sin datos';
       return `- [${slug}] "${p.title}" · ${p.category || 'General'} · ${price} · ${rating} · Pros: ${pros}`;

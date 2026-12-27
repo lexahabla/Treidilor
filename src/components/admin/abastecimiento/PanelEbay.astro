@@ -1,0 +1,91 @@
+---
+/** TREIDILOR — Panel de abastecimiento · «Precios de eBay». Se pinta en el servidor; simular, comprobar y aceptar van por /api/admin/abastecimiento/ebay. */
+import BloquePlegable from '../BloquePlegable.astro';
+import { formatoFecha } from './datos';
+import type { diagnostico } from '../../../lib/ebay/vigilancia';
+
+export interface Props { vista: ReturnType<typeof diagnostico> | null }
+const { vista: v } = Astro.props;
+const f = (x: string | null | undefined) => (x ? formatoFecha(x) : 'Nunca');
+const MOTIVO: Record<string, string> = { cambio_de_vendedor: 'Otro vendedor', cambio_de_variante: 'Otra variante', cambio_de_estado: 'Otro estado', moneda_inesperada: 'Otra moneda', anuncio_reutilizado: 'Parece otro producto', variacion_de_precio: 'Cambio de precio superior al 50 %', precio_bloqueado: 'Precio bloqueado a mano' };
+const RETIRADA: Record<string, string> = { agotado: 'Agotado', anuncio_no_encontrado: 'Anuncio retirado', anuncio_finalizado: 'Anuncio finalizado' };
+const ACEPTABLE = ['cambio_de_vendedor', 'cambio_de_estado', 'anuncio_reutilizado', 'variacion_de_precio'];
+---
+
+<BloquePlegable id="ab-ebay" nivel={2} variante="principal" icono="🏷️" titulo="Precios de eBay"
+  descripcion="Comprueba cada anuncio con la API oficial de eBay y deja de mostrar lo que no se haya renovado a tiempo.">
+  {!v ? <p class="ab-vacio">No se pudo leer el estado de eBay.</p> : (
+    <div class="eb" data-ebay-panel>
+      <ul class="eb-tarjetas">
+        <li><span class="eb-etq">Actualización</span><strong>{v.activo ? 'Encendida' : 'Apagada'}</strong><span class="eb-ayuda">{v.activo ? `Cada anuncio, cada ${v.plan.intervaloHoras} h.` : 'Puedes simular; no se cambia nada.'} Caducidad {v.caducidad ? 'activa' : 'apagada'}.</span></li>
+        <li><span class="eb-etq">Fichas</span><strong>{v.fichas.total}</strong><span class="eb-ayuda">{v.fichas.vigentes} al día · {v.fichas.nuncaLeidas} sin leer · {v.fichas.sinPrecio} con más de 6 h · {v.fichas.sinPublicar} con más de 24 h · {v.fichas.retiradas} retiradas</span></li>
+        <li><span class="eb-etq">Consultas en 24 h</span><strong>{v.consumo24h} de {v.plan.presupuesto}</strong><span class="eb-ayuda">Previstas: {v.plan.consultasDia} al día.{v.cuota ? ` eBay indica ${v.cuota.quedan} de ${v.cuota.limite} libres (${f(v.cuota.en)}).` : ''}</span></li>
+        {v.corte && <li><span class="eb-etq">En pausa</span><strong>{v.corte.motivo}</strong><span class="eb-ayuda">Próximo intento: {f(v.corte.hasta)}.</span></li>}
+      </ul>
+      {v.avisos.length > 0 && <><h3 class="eb-titulo">Avisos</h3><ul class="eb-lista">{v.avisos.map((a) => <li><strong>{a.nivel === 'critico' ? 'Importante' : 'Aviso'}:</strong> {a.mensaje} <span class="eb-ayuda">Desde {f(a.desde)}{a.veces > 1 ? ` · ${a.veces} veces` : ''}</span></li>)}</ul></>}
+      {v.sinIdentificador.length > 0 && <p class="eb-ayuda">Sin identificador de anuncio (no se pueden comprobar): {v.sinIdentificador.join(', ')}.</p>}
+      <div class="eb-acciones">
+        <button type="button" class="eb-boton" data-ebay-accion="simular">Simular sin cambiar nada</button>
+        <button type="button" class="eb-boton" data-ebay-accion="comprobar" disabled={!v.activo} title={v.activo ? undefined : 'La actualización está apagada'}>Comprobar lo pendiente</button>
+      </div>
+      <p class="eb-ayuda" role="status" data-ebay-estado></p>
+      <ul class="eb-lista" data-ebay-resultado></ul>
+      <details>
+        <summary>Estado de cada ficha ({v.items.length})</summary>
+        <div class="eb-tabla"><table>
+          <thead><tr><th>Ficha</th><th>Última comprobación correcta</th><th>Último intento</th><th>Última modificación</th><th>Situación</th></tr></thead>
+          <tbody>{v.items.map((i) => (
+            <tr><td>{i.titulo}</td><td>{f(i.ultimaConsultaOk)}</td><td>{f(i.ultimaConsulta)}</td><td>{f(i.ultimaModificacion)}</td>
+              <td>{i.revision ? <>{MOTIVO[i.revision.motivo] ?? i.revision.motivo}: {i.revision.detalle} {ACEPTABLE.includes(i.revision.motivo) && <button type="button" class="eb-boton" data-ebay-aceptar={i.id}>Aceptar</button>}</> : i.retirado ? RETIRADA[i.retirado.motivo] ?? i.retirado.motivo : i.ultimoError ?? (i.ultimaConsultaOk ? 'Correcta' : 'Sin leer')}</td></tr>
+          ))}</tbody>
+        </table></div>
+      </details>
+      {v.ejecuciones.length > 0 && <details><summary>Últimas comprobaciones</summary><ul class="eb-lista">{v.ejecuciones.map((e) => <li>{f(e.en)} · {e.leidos} leídas · {e.cambiados} cambiadas · {e.retirados} retiradas · {e.errores} errores · {e.consultas} consultas · {e.resultado}</li>)}</ul></details>}
+    </div>
+  )}
+</BloquePlegable>
+
+<script>
+  const panel = document.querySelector<HTMLElement>('[data-ebay-panel]');
+  const estado = panel?.querySelector<HTMLElement>('[data-ebay-estado]'), lista = panel?.querySelector<HTMLElement>('[data-ebay-resultado]');
+  const NOMBRE: Record<string, string> = { sin_cambios: 'Sin cambios', actualizada: 'Cambiaría', agotado: 'Agotado', repuesta: 'Volvería', anuncio_no_encontrado: 'Anuncio retirado', anuncio_finalizado: 'Finalizado', por_confirmar: 'Por confirmar', a_revisar: 'Para revisar', error: 'Error' };
+  const CAMPO: Record<string, string> = { price: 'precio', originalPrice: 'precio anterior', inStock: 'existencias', freeShipping: 'envío gratis', shippingInfo: 'envío' };
+  const txt = (x: unknown) => (x === null || x === undefined ? '—' : x === true ? 'sí' : x === false ? 'no' : String(x));
+  async function llamar(cuerpo: Record<string, string>, boton: HTMLButtonElement) {
+    if (!estado || !lista) return;
+    boton.disabled = true; estado.textContent = 'Consultando eBay…'; lista.replaceChildren();
+    try {
+      const r = await fetch('/api/admin/abastecimiento/ebay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) }); const d = await r.json();
+      if (!d.success) { estado.textContent = d.message ?? 'No se pudo completar.'; return; }
+      if (cuerpo.accion === 'aceptar') { estado.textContent = 'Aceptado: se aplicará en la próxima comprobación.'; return; }
+      estado.textContent = cuerpo.accion === 'simular' ? `Simulación terminada: ${d.resultado.fichas.length} fichas. No se ha guardado nada.` : `Hecho: ${d.resultado.fichas.length} comprobadas, ${d.resultado.escrituras} guardadas.`;
+      const mal = d.resultado.fichas.filter((x: { resultado: string }) => x.resultado === 'error');
+      if (mal.length) estado.textContent = mal.length === d.resultado.fichas.length ? `No se pudo consultar eBay: ${mal[0].detalle ?? 'error'}.` : `${estado.textContent} ${mal.length} con error.`;
+      for (const x of d.resultado.fichas) {
+        const li = document.createElement('li'); const c = Object.keys(x.despues ?? {}).filter((k) => CAMPO[k]).map((k) => `${CAMPO[k]} ${txt(x.antes?.[k])} → ${txt(x.despues[k])}`).join('; ');
+        li.textContent = `${x.titulo}: ${NOMBRE[x.resultado] ?? x.resultado}${c ? ` (${c})` : ''}${x.detalle ? ` · ${x.detalle}` : ''}`; lista.append(li);
+      }
+    } catch { estado.textContent = 'No se pudo conectar con el panel.'; } finally { boton.disabled = false; }
+  }
+  panel?.addEventListener('click', (ev) => {
+    const b = (ev.target as Element).closest<HTMLButtonElement>('button[data-ebay-accion],button[data-ebay-aceptar]'); if (!b) return;
+    void llamar(b.dataset.ebayAceptar ? { accion: 'aceptar', id: b.dataset.ebayAceptar } : { accion: b.dataset.ebayAccion! }, b);
+  });
+</script>
+
+<style>
+  .eb { display: flex; flex-direction: column; gap: 0.7rem; font-size: 0.85rem; }
+  .eb-tarjetas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; }
+  .eb-tarjetas li { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.75rem 0.9rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-md); }
+  .eb-etq { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-text-muted); }
+  .eb-ayuda { margin: 0; font-size: 0.75rem; color: var(--color-text-muted); }
+  .eb-titulo { margin: 0.5rem 0 0; font-size: 0.95rem; }
+  .eb-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+  .eb-acciones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .eb-tabla { overflow-x: auto; }
+  .eb-tabla table { width: 100%; min-width: 720px; border-collapse: collapse; }
+  .eb-tabla th, .eb-tabla td { padding: 0.45rem 0.5rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-border); }
+  summary { cursor: pointer; }
+  .eb-boton { padding: 0.5rem 0.9rem; border-radius: var(--border-radius-sm); border: 1px solid var(--color-border-hover); background: var(--color-surface-subtle); color: var(--color-text-main); font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+  .eb-boton:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>

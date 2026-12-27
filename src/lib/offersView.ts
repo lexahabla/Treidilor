@@ -15,7 +15,7 @@
  */
 
 import { formatDateEs, NOT_INDICATED } from './commercialClaims';
-import { precioOculto } from './amazonCumplimiento';
+import { precioOculto, tiendaDelPrecio } from './amazonCumplimiento';
 import { getComparableOffers, type ComparableOffer, type ComparableOffersResult, type OtherVersion } from './comparableOffers';
 import { networkLabel } from './productNetwork';
 import { productKey } from './catalog';
@@ -228,7 +228,7 @@ export function buildOffersView(product: Product, catalog: Product[], precompute
   let message = '';
   let note = '';
   if (result.state === 'none') {
-    message = precioOculto(product) ? 'El precio y la disponibilidad de este producto se consultan en Amazon.' : 'Todavía no hay ofertas confirmadas de este producto.';
+    message = precioOculto(product) ? `El precio y la disponibilidad de este producto se consultan en ${tiendaDelPrecio(product)}.` : 'Todavía no hay ofertas confirmadas de este producto.';
   } else if (result.state === 'single') {
     message = 'Todavía no hay otras ofertas comparables registradas en Treidilor.';
   } else if (!result.cheapest) {

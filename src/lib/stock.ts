@@ -11,7 +11,7 @@
  */
 
 import { captureDateOf, formatDateEs } from './commercialClaims';
-import { TEXTO_STOCK_AMAZON } from './amazonCumplimiento';
+import { textoSinStock, tiendaDelPrecio } from './amazonCumplimiento';
 
 export type StockState = 'in_stock' | 'low_stock' | 'out_of_stock' | 'unknown';
 
@@ -37,7 +37,7 @@ export const STOCK_LABELS: Record<StockState, string> = {
 export function stockOf(product: Record<string, any> | null | undefined): StockInfo {
   const p = product ?? {};
   // Vista pública de Amazon: la disponibilidad guardada no se publica ni se usa para ofrecer avisos.
-  if (p.precioOculto === true) return { state: 'unknown', label: TEXTO_STOCK_AMAZON, asOf: null, hint: 'La disponibilidad se consulta en Amazon.', canNotify: false };
+  if (p.precioOculto === true) return { state: 'unknown', label: textoSinStock(p), asOf: null, hint: `La disponibilidad se consulta en ${tiendaDelPrecio(p)}.`, canNotify: false };
   const low = p.pricing?.stockStatus === 'Pocas unidades' && p.inStock !== false;
   const state: StockState = p.inStock === false ? 'out_of_stock' : low ? 'low_stock' : p.inStock === true ? 'in_stock' : 'unknown';
   const asOf = captureDateOf(p) ?? null;
