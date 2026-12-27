@@ -170,18 +170,11 @@ export class EbayProductAdapter {
     // Vendedor (fallback explícito para evitar celdas vacías)
     const merchantName = item.seller?.username?.trim() || 'Vendedor de eBay';
 
-    // Social proof: feedback del vendedor en % → escala 5 ★. Si la Browse API no
-    // lo informa, valores por defecto coherentes para que la tabla no muestre «—».
-    // Sin feedback del vendedor NO se inventa valoración (antes 4,5★ y 15
-    // opiniones): 0 = desconocido y la capa de presentación lo omite.
-    let rating = 0;
-    if (item.seller?.feedbackPercentage) {
-      const fb = parseFloat(item.seller.feedbackPercentage);
-      if (!Number.isNaN(fb)) rating = Math.round((fb / 100) * 5 * 10) / 10;
-    }
-    const reviewCount = item.seller?.feedbackScore && item.seller.feedbackScore > 0
-      ? item.seller.feedbackScore
-      : 0;
+    // La Browse API no da valoraciones del PRODUCTO, sólo la reputación del VENDEDOR: va aparte, en `extra`, y no se convierte en
+    // estrellas (antes ordenaba y filtraba productos por la nota de quien los vende). 0 = desconocido: la presentación lo omite.
+    const rating = 0;
+    const reviewCount = 0;
+    const reputacion = parseFloat(item.seller?.feedbackPercentage ?? '');
 
     // Imágenes: principal + secundarias (sin duplicar la principal)
     const mainImage = item.image?.imageUrl ?? item.product?.image?.imageUrl ?? '';
@@ -242,7 +235,8 @@ export class EbayProductAdapter {
     const extra: Record<string, string | number | boolean | null> = {
       'Descuento': `${discountPercentage}%`,
       'Ventas (30 días)': 'n/d',
-      'Valoración de': item.seller?.feedbackPercentage ? 'vendedor' : null,
+      'Valoración del vendedor (%)': Number.isFinite(reputacion) ? reputacion : null,
+      'Valoraciones del vendedor': item.seller?.feedbackScore || null,
       'ID anuncio': externalId,
       'ID anuncio (legado)': item.legacyItemId ?? null,
       'ID producto eBay': item.product?.productId ?? null,
@@ -349,21 +343,10 @@ export class EbayProductAdapter {
       inStock = item.buyingOptions.includes('FIXED_PRICE');
     }
 
-    // Valoraciones del vendedor (no del producto, pero es lo que da eBay)
-    let rating: number | undefined;
-    let reviewsCount: number | undefined;
-    if (item.seller?.feedbackPercentage) {
-      const fb = parseFloat(item.seller.feedbackPercentage);
-      if (!Number.isNaN(fb)) {
-        rating = Math.round((fb / 100) * 5 * 10) / 10; // Convertir % a escala 5
-      }
-    }
-    if (item.seller?.feedbackScore) {
-      reviewsCount = item.seller.feedbackScore;
-    }
-
-    // Popularidad: no hay métrica directa, usar feedbackScore como proxy
-    const popularity = item.seller?.feedbackScore ?? 0;
+    // eBay no da valoraciones ni ventas del PRODUCTO: la reputación del vendedor sólo va en `extra` («Seller Feedback»).
+    const rating: number | undefined = undefined;
+    const reviewsCount: number | undefined = undefined;
+    const popularity: number | undefined = undefined;
 
     // Comisión: eBay no da comisión por producto en Browse API.
     // Se estima según categoría (EPN paga % por categoría).
