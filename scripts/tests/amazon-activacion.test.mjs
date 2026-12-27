@@ -20,6 +20,7 @@ const ficha = (a, x = {}) => ({ id: `amazon-${a.toLowerCase()}`, slug: `ficha-${
 J('products.json', [ficha(NUEVA, { altaOculta: true }), ficha(ANTERIOR)]);
 
 const { enlaceOficial } = await import('../../src/lib/networks/amazon/enlaces.ts');
+const { dePaso } = await import('../../src/lib/networks/amazon/depaso.ts');
 const { olvidarTokens } = await import('../../src/lib/networks/amazon/tokens.ts');
 const { esMovil } = await import('../../src/lib/dispositivo.ts');
 const { atributosImagenOficial, atributosOfertaOficial } = await import('../../src/lib/imagenesAmazon.ts');
@@ -82,7 +83,7 @@ test('salida a Amazon: se renueva antes de 24 h; si falla, tarda o trae otra eti
   } finally { s.restore(); t.mock.timers.reset(); }
   for (const [nombre, responder] of [['caída', () => R({}, 503)], ['límite', () => R({ type: 'ThrottleException' }, 429)], ['lento', () => new Promise((r) => esperaReal(() => r(R({}, 503)), 300))], ['etiqueta ajena', (c) => R({ itemsResult: { items: c.itemIds.map((a) => crudo(a, { detailPageURL: OFICIAL(a, 'otro-21') })) } })]]) {
     s = amazon(responder);
-    try { await abrir('ENLACES'); const r = await salir(NUEVA); assert.equal(r.status, 302, nombre); assert.match(r.a, PROPIO(NUEVA), nombre); await new Promise((r) => esperaReal(r, nombre === 'lento' ? 1_500 : 0)); } finally { s.restore(); }
+    try { await abrir('ENLACES'); const r = await salir(NUEVA); assert.equal(r.status, 302, nombre); assert.match(r.a, PROPIO(NUEVA), nombre); await dePaso('enlaces', [NUEVA]); /* deja terminar la petición lenta */ } finally { s.restore(); }
   }
 });
 
