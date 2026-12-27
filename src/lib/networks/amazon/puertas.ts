@@ -1,16 +1,41 @@
 /**
  * TREIDILOR — AMAZON CREATORS API · PUERTAS (todo CERRADO por defecto)
  *
- * Conectar la cuenta no debe meter contenido de Amazon en el catálogo. La sincronización general y `build-catalog` recorren TODAS las redes
- * conectadas, así que el conector devuelve una lista vacía mientras esta puerta esté cerrada. Se abre sólo con las dos variables en «true»:
- *   AMAZON_CREATORS_CATALOGO              decisión del propietario
- *   AMAZON_CREATORS_APROBACION_ESCRITA    Amazon ha aprobado por escrito acumular su contenido (Licencia §2(e))
+ * Conectar la cuenta no debe meter contenido de Amazon en el catálogo. Cada uso tiene su permiso y sólo se abre con TODAS sus variables en
+ * «true» (en el entorno del servidor). Abrir uno no abre ningún otro:
+ *   consulta_manual        una persona busca desde el panel; el resultado vive en memoria, con su caducidad (contenido.ts)
+ *   alta_oculta            crear fichas RETIRADAS del escaparate sólo con lo que se puede conservar (lib/altaOculta.ts)
+ *   sincronizacion_masiva  sincronización general y build-catalog, que guardan lo recibido en la caché de afiliados
+ *   acumulacion            conservar contenido de Amazon (Licencia §2(e)): aprobación escrita
+ *   descubrimiento         rondas automáticas de abastecimiento
+ *   actualizacion · publicacion   reservados: ninguna función los usa todavía
+ * El ciclo comercial (`comercio/amazon.ts`) no pasa por aquí para CONSULTAR, pero no guarda nada mientras `puertaCatalogo` esté cerrada.
  */
-const abierta = (v: unknown): boolean => String(v ?? '').trim() === 'true';
+const CATALOGO = 'AMAZON_CREATORS_CATALOGO';
+const APROBACION = 'AMAZON_CREATORS_APROBACION_ESCRITA';
+const FALTA_CATALOGO = 'la importación desde la Creators API está desactivada';
+const FALTA_APROBACION = 'falta la aprobación escrita de Amazon para acumular su contenido';
 
-export function puertaCatalogo(env: NodeJS.ProcessEnv = process.env): { abierta: boolean; motivos: string[] } {
-  const motivos: string[] = [];
-  if (!abierta(env.AMAZON_CREATORS_CATALOGO)) motivos.push('la importación desde la Creators API está desactivada');
-  if (!abierta(env.AMAZON_CREATORS_APROBACION_ESCRITA)) motivos.push('falta la aprobación escrita de Amazon para acumular su contenido');
-  return { abierta: motivos.length === 0, motivos };
+const PERMISOS = {
+  consulta_manual: [['AMAZON_CREATORS_CONSULTA_MANUAL', 'la consulta manual desde el panel está desactivada']],
+  alta_oculta: [['AMAZON_CREATORS_ALTA_OCULTA', 'el alta de fichas ocultas está desactivada']],
+  sincronizacion_masiva: [[CATALOGO, FALTA_CATALOGO], [APROBACION, FALTA_APROBACION]],
+  acumulacion: [[APROBACION, FALTA_APROBACION]],
+  descubrimiento: [['AMAZON_CREATORS_DESCUBRIMIENTO', 'el descubrimiento automático está desactivado'], [CATALOGO, FALTA_CATALOGO], [APROBACION, FALTA_APROBACION]],
+  actualizacion: [['AMAZON_CREATORS_ACTUALIZACION', 'la actualización automática está desactivada'], [APROBACION, FALTA_APROBACION]],
+  publicacion: [['AMAZON_CREATORS_PUBLICACION', 'la publicación está desactivada'], [APROBACION, FALTA_APROBACION]],
+} as const satisfies Record<string, ReadonlyArray<readonly [variable: string, motivo: string]>>;
+
+export type PermisoAmazon = keyof typeof PERMISOS;
+export interface Puerta { abierta: boolean; motivos: string[]; /** Variables que faltan por poner en «true» (nombres, nunca valores). */ variables: string[] }
+
+export function puertaAmazon(permiso: PermisoAmazon, env: NodeJS.ProcessEnv = process.env): Puerta {
+  const faltan = PERMISOS[permiso].filter(([variable]) => String(env[variable] ?? '').trim() !== 'true');
+  return { abierta: faltan.length === 0, motivos: faltan.map(([, motivo]) => motivo), variables: faltan.map(([variable]) => variable) };
 }
+
+/** Guardar contenido de Amazon en el catálogo de afiliados. */
+export const puertaCatalogo = (env: NodeJS.ProcessEnv = process.env): Puerta => puertaAmazon('sincronizacion_masiva', env);
+
+export const permisosAmazon = (env: NodeJS.ProcessEnv = process.env): Record<PermisoAmazon, Puerta> =>
+  Object.fromEntries((Object.keys(PERMISOS) as PermisoAmazon[]).map((p) => [p, puertaAmazon(p, env)])) as Record<PermisoAmazon, Puerta>;

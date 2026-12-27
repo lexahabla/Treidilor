@@ -26,6 +26,16 @@ export interface NetworkConnector {
    * implementen el mapeo canónico no la declaran.
    */
   searchCanonical?(params: UnifiedSearchParams): Promise<CanonicalAffiliateProduct[]>;
+  /** Resultados por página que se piden al buscar desde el panel (por defecto 50) y última página que admite la red. */
+  readonly porPagina?: number;
+  readonly maxPaginas?: number;
+  /**
+   * Sólo en redes cuyo contenido no se puede guardar (Amazon): lo consultado a mano que sigue vigente, con `caducaEn`. El catálogo
+   * unificado lo enseña mezclado con lo guardado, pero NUNCA lo escribe en disco.
+   */
+  temporales?(): CanonicalAffiliateProduct[];
+  /** Retira temporales por id (sin lista, todos). Devuelve cuántos había. */
+  olvidar?(ids?: string[]): number;
 }
 
 /**
@@ -46,6 +56,10 @@ export function canonicalToUnified(product: CanonicalAffiliateProduct): UnifiedP
   const hasShipDays = Number.isFinite(shipDaysRaw) && shipDaysRaw > 0;
   const shipDays = hasShipDays ? shipDaysRaw : undefined;
   const allImages = [product.mainImage, ...product.extraImages].filter(Boolean);
+  // Cachés anteriores guardaban la reputación del VENDEDOR de eBay como valoración del producto: se devuelve a su sitio al leer.
+  const deVendedor = product.extra?.['Valoración de'] === 'vendedor';
+  const rating = deVendedor ? 0 : product.rating;
+  const reviewCount = deVendedor ? 0 : product.reviewCount;
 
   // Descuento: el declarado por la red o derivado del par precio/precio original
   const discountPct = product.discountPercentage
@@ -86,8 +100,10 @@ export function canonicalToUnified(product: CanonicalAffiliateProduct): UnifiedP
     'Comisión estimada': commissionAmount ?? null,
     'EPC': product.epc ?? null,
     'Score de conversión': product.conversionScore ?? null,
-    'Valoración': product.rating || null,
-    'Reseñas': product.reviewCount || null,
+    'Valoración': rating || null,
+    'Reseñas': reviewCount || null,
+    'Valoración del vendedor (%)': deVendedor && product.rating ? Math.round(product.rating * 200) / 10 : null,
+    'Valoraciones del vendedor': deVendedor ? product.reviewCount || null : null,
     'Ventas (30 días)': product.sales != null ? product.sales : null,
     'Días de envío': shipDays ?? null,
     'Disponibilidad':
@@ -147,14 +163,16 @@ export function canonicalToUnified(product: CanonicalAffiliateProduct): UnifiedP
     brand: product.brand || undefined,
     commissionRate: product.commissionRate || undefined,
     commissionAmount,
-    rating: product.rating || undefined,
-    reviewsCount: product.reviewCount || undefined,
+    rating: rating || undefined,
+    reviewsCount: reviewCount || undefined,
     popularity: product.sales ?? undefined,
     visits: toNumberOrNull(passthrough['Visitas'])
       ?? toNumberOrNull(passthrough['Visitantes'])
       ?? toNumberOrNull(passthrough['Visits'])
       ?? undefined,
     inStock: product.inStock,
+    ...(product.availability ? { availability: product.availability } : {}),
+    ...(product.caducaEn ? { caducaEn: product.caducaEn } : {}),
     shippingInfo,
     shippingDays: shipDays,
     firstSeenAt: product.firstSeenAt,

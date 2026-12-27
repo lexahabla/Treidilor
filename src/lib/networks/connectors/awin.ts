@@ -1040,6 +1040,8 @@ export class AwinConnector implements NetworkConnector {
     const limit = params.query
       ? Math.min(Math.max(params.limit ?? 20, 1), 50)
       : Math.min(Math.max(params.limit ?? 200, 1), 1000);
+    // El feed no se pagina: se recorre hasta el final de la página pedida y se devuelve sólo ese tramo.
+    const desde = (Math.max(1, Math.floor(params.page ?? 1)) - 1) * limit;
     const syncedAt = new Date().toISOString();
 
     let feeds: AwinFeed[];
@@ -1076,6 +1078,7 @@ export class AwinConnector implements NetworkConnector {
     const matched: CanonicalAffiliateProduct[] = [];
     const seen = new Set<string>();
 
+    let recorridos = 0;
     for (const feed of ordered.slice(0, MAX_FEEDS_PER_SEARCH)) {
       if (matched.length >= limit) break;
 
@@ -1095,7 +1098,8 @@ export class AwinConnector implements NetworkConnector {
         if (!product || seen.has(product.externalId)) continue;
         if (!matchesParams(product, params)) continue;
         seen.add(product.externalId);
-        matched.push(product);
+        recorridos += 1;
+        if (recorridos > desde) matched.push(product);
       }
     }
 

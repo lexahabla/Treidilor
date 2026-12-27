@@ -27,6 +27,9 @@ function extractAmazonAsin(url: URL): string | null {
   return match ? match[1].toUpperCase() : null;
 }
 
+/** Lo que Amazon usa para atribuir la venta en los enlaces oficiales (API y SiteStripe): se conserva si viene. */
+const ATRIBUCION_AMAZON = ['linkCode', 'linkId', 'ascsubtag', 'camp', 'creative', 'creativeASIN'];
+
 /** Ficha del producto de Amazon con el tag de afiliado (https://<dominio>/dp/<ASIN>?tag=…). */
 function amazonProductUrl(affiliateUrl: string): string | null {
   const url = parseHttpUrl(affiliateUrl);
@@ -38,6 +41,7 @@ function amazonProductUrl(affiliateUrl: string): string | null {
   const tag = url.searchParams.get('tag')?.trim() || url.searchParams.get('AssociateTag')?.trim() || associateTag();
   const product = new URL(`https://${url.hostname}/dp/${asin}`);
   product.searchParams.set('tag', tag);
+  for (const k of ATRIBUCION_AMAZON) { const v = url.searchParams.get(k); if (v) product.searchParams.set(k, v); }
   return product.toString();
 }
 

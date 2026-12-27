@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import { getAllNetworks, getNetworkDefinition } from './registry';
 import type { NetworkStatus, NetworkView } from './types';
 import { DATA_DIR, dataFile } from '../paths';
+import { resolverCredencialesAmazon } from './amazon/credenciales';
 import { olvidarTokens } from './amazon/tokens';
 
 const CREDENTIALS_PATH = dataFile('credentials.json');
@@ -191,9 +192,14 @@ export function getAllNetworkViews(): NetworkView[] {
   return getAllNetworks().map((network) => getNetworkView(network.id)).filter(Boolean) as NetworkView[];
 }
 
+/** Todos los obligatorios y al menos un dato: en Awin ningún campo es obligatorio y, vacía, salía como conectada. */
+const conCredenciales = (fields: ReadonlyArray<{ key: string; required?: boolean }>, valores: Record<string, string>): boolean =>
+  fields.some((f) => valores[f.key]) && fields.every((f) => !f.required || Boolean(valores[f.key]));
+
 /** IDs de redes con credenciales completas (archivo o variables de entorno). */
 export function getConnectedNetworkIds(): string[] {
   return getAllNetworks()
-    .filter((network) => network.fields.filter((f) => f.required).every((f) => Boolean(getMergedCredentialValues(network.id)[f.key])))
+    // Amazon elige entre panel y entorno (AMAZON_CREATORS_ORIGEN): sólo su resolución sabe si hay credenciales utilizables.
+    .filter((network) => network.id === 'amazon' ? Boolean(resolverCredencialesAmazon().credenciales) : conCredenciales(network.fields, getMergedCredentialValues(network.id)))
     .map((network) => network.id);
 }

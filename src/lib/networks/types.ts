@@ -68,6 +68,10 @@ export interface UnifiedProduct {
   /** Visitas del producto cuando la red las facilita (AliExpress no las da). */
   visits?: number;
   inStock: boolean;
+  /** Disponibilidad declarada; `unknown` = la fuente no la informa (ni «en stock» ni «agotado»). */
+  availability?: 'in_stock' | 'out_of_stock' | 'unknown';
+  /** Contenido temporal (ver `CanonicalAffiliateProduct.caducaEn`): sólo para enseñarlo en el panel, nunca se guarda. */
+  caducaEn?: string;
   shippingInfo?: string;
   /** Días de envío declarados por la red (cuando no vienen en `extra`). */
   shippingDays?: number;
@@ -167,6 +171,8 @@ export interface CanonicalAffiliateProduct {
   categoriaOrigen?: string | null;
 
   syncedAt: string;
+  /** Fecha ISO a partir de la cual el contenido NO se puede conservar (Amazon Creators API: 24 h). La caché de afiliados lo descarta. */
+  caducaEn?: string;
 }
 
 /** Parámetros de búsqueda unificada */
@@ -181,8 +187,10 @@ export interface UnifiedSearchParams {
   networks?: string[];
   sortBy?: 'commission' | 'price_asc' | 'price_desc' | 'rating' | 'popularity';
   limit?: number;
-  /** Página de resultados (AliExpress TOP admite page_no; las demás redes lo ignoran). */
+  /** Página de resultados, desde 1. */
   page?: number;
+  /** Quién pide la búsqueda. Amazon exige un permiso distinto para cada uso (`amazon/puertas.ts`); sin valor = sincronización masiva. */
+  uso?: 'manual' | 'descubrimiento';
   /**
    * País ISO-3166 alfa-2 del comprador/mercado de venta. Sin valor = `ES`
    * (comportamiento histórico). Cada conector lo traduce a su parámetro

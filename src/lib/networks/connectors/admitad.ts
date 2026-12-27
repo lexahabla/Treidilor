@@ -352,6 +352,8 @@ export class AdmitadConnector implements NetworkConnector {
       return [];
     }
     const limit = params.query ? Math.min(Math.max(params.limit ?? 20, 1), 100) : Math.min(Math.max(params.limit ?? 200, 1), 1000);
+    // El feed no se pagina: se recorre hasta el final de la página pedida y se devuelve sólo ese tramo.
+    const desde = (Math.max(1, Math.floor(params.page ?? 1)) - 1) * limit;
     const aguja = (params.query ?? '').toLowerCase();
     const productos: CanonicalAffiliateProduct[] = [];
     const vistos = new Set<string>();
@@ -376,7 +378,7 @@ export class AdmitadConnector implements NetworkConnector {
           if (params.minPrice != null && p.price < params.minPrice) continue;
           if (params.maxPrice != null && p.price > params.maxPrice) continue;
           vistos.add(p.externalId);
-          productos.push(p);
+          if (vistos.size > desde) productos.push(p);
         }
       }
     }

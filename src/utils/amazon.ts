@@ -142,6 +142,64 @@ export function extractAsinFromUrl(url: string): string {
 }
 
 /**
+ * ENTRADA ÚNICA DE AMAZON (B2, 12/12/2026): URL de producto de amazon.es o ASIN. Recuperada de 9a5ee6b;
+ * la usa la búsqueda de Amazon del catálogo unificado.
+ *
+ * Reglas:
+ *  · ASIN suelto: 10 letras o números (se ignoran espacios y guiones).
+ *  · URL: sólo `amazon.es` / `www.amazon.es` (la etiqueta de afiliado es de amazon.es). Otros marketplaces se rechazan.
+ *  · Enlaces cortos (amzn.to, amzn.eu, a.co…): se rechazan SIN resolverlos (no hay petición de red).
+ *  · Rutas admitidas: /dp/, /gp/product/, /gp/aw/d/, /exec/obidos/asin/ y el parámetro ?asin=. Los demás parámetros (tag, ref,
+ *    linkCode, language, psc…) se ignoran: no cambian la identidad del producto.
+ *  · Nunca lanza: devuelve el motivo.
+ */
+export type EntradaAmazonCodigo =
+  | 'vacia' | 'formato_no_valido' | 'url_malformada' | 'protocolo_no_admitido' | 'enlace_corto' | 'marketplace_no_admitido' | 'no_es_amazon' | 'sin_asin';
+export type EntradaAmazon = { ok: true; asin: string; origen: 'asin' | 'url' } | { ok: false; codigo: EntradaAmazonCodigo; mensaje: string };
+
+const HOST_AMAZON_ES = /^(www\.)?amazon\.es$/;
+const HOST_ENLACE_CORTO = /^(amzn\.(to|eu|com|asia)|a\.co)$/;
+const HOST_OTRO_MARKETPLACE = /^(www\.)?amazon\.(com|co\.uk|de|fr|it|nl|pt|se|pl|ie|be|ca|com\.mx|com\.br|com\.tr|com\.au|co\.jp|sg|in|sa|ae|eg|cn)$/;
+const ASIN_EN_RUTA = /\/(?:dp|gp\/product|gp\/aw\/d|exec\/obidos\/asin)\/([A-Z0-9]{10})(?=[\/?#]|$)/i;
+
+export function analizarEntradaAmazon(input: unknown): EntradaAmazon {
+  const texto = String(input ?? '').trim();
+  const no = (codigo: EntradaAmazonCodigo, mensaje: string): EntradaAmazon => ({ ok: false, codigo, mensaje });
+  if (!texto) return no('vacia', 'Escribe un ASIN (10 caracteres) o pega la URL del producto de Amazon.');
+  const compacto = texto.replace(/[\s-]+/g, '');
+  if (/^[A-Za-z0-9]{10}$/.test(compacto)) return { ok: true, asin: compacto.toUpperCase(), origen: 'asin' };
+  const conEsquema = /^[a-z][a-z0-9+.-]*:\/\//i.test(texto) ? texto : /^(www\.)?[a-z0-9.-]+\.[a-z]{2,}\//i.test(texto) ? `https://${texto}` : '';
+  if (!conEsquema) return no('formato_no_valido', 'Formato no válido: un ASIN tiene 10 letras o números (ej. B01EXDG2MO), o pega la URL completa del producto en amazon.es.');
+  let url: URL;
+  try { url = new URL(conEsquema); } catch { return no('url_malformada', 'La URL no es válida. Pega la URL completa del producto, por ejemplo https://www.amazon.es/dp/B01EXDG2MO.'); }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return no('protocolo_no_admitido', 'Sólo se admiten URL http o https.');
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (HOST_ENLACE_CORTO.test(host)) return no('enlace_corto', 'Los enlaces cortos (amzn.to, amzn.eu, a.co) no incluyen el ASIN y no se resuelven aquí. Ábrelo en el navegador y pega la URL completa de amazon.es, o escribe el ASIN.');
+  if (!HOST_AMAZON_ES.test(host)) {
+    if (HOST_OTRO_MARKETPLACE.test(host)) return no('marketplace_no_admitido', 'Sólo se admiten productos de amazon.es: la etiqueta de afiliado de Treidilor es de Amazon España.');
+    return no('no_es_amazon', 'La URL no es de Amazon. Debe ser de amazon.es, por ejemplo https://www.amazon.es/dp/B01EXDG2MO.');
+  }
+  const enRuta = ASIN_EN_RUTA.exec(url.pathname);
+  if (enRuta) return { ok: true, asin: enRuta[1].toUpperCase(), origen: 'url' };
+  let enParametro = '';
+  for (const [clave, valor] of url.searchParams) if (clave.toLowerCase() === 'asin' && /^[A-Za-z0-9]{10}$/.test(valor)) { enParametro = valor; break; }
+  if (enParametro) return { ok: true, asin: enParametro.toUpperCase(), origen: 'url' };
+  return no('sin_asin', 'No se encontró un ASIN en esa URL. Debe parecerse a …/dp/B01EXDG2MO.');
+}
+
+/** Lo escrito en el buscador: uno o varios ASIN o URL de producto (separados por espacios, comas o líneas) o, si no, palabras de búsqueda. */
+export function leerEntradaAmazon(texto: string): { asins: string[] } | { palabras: string } {
+  const trozos = texto.split(/[\s,;]+/).filter(Boolean);
+  const leidos = trozos.map((t) => (/\d/.test(t) ? analizarEntradaAmazon(t) : null)); // «smartwatch» tiene 10 letras y no es un ASIN
+  const asins = leidos.flatMap((r) => (r?.ok ? [r.asin] : []));
+  if (trozos.length && asins.length === trozos.length) return { asins: [...new Set(asins)] };
+  const url = trozos.find((t) => /^https?:\/\//i.test(t) && !(analizarEntradaAmazon(t).ok));
+  if (url) { const r = analizarEntradaAmazon(url); if (!r.ok) throw new Error(r.mensaje); }
+  if (/https?:\/\//i.test(texto)) throw new Error('Escribe sólo direcciones o ASIN, o sólo palabras de búsqueda: no se pueden mezclar.');
+  return { palabras: texto.trim() };
+}
+
+/**
  * Extrae el ASIN de una URL de Amazon O valida un ASIN recibido directamente.
  * Devuelve el ASIN normalizado (10 caracteres alfanuméricos, mayúsculas) o
  * lanza un error descriptivo si no se puede obtener uno válido.

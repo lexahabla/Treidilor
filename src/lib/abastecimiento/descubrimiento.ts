@@ -228,7 +228,7 @@ async function ejecutarRondaInterna(ctx: ContextoDescubrimiento): Promise<Result
       if (quedan.global <= 0) { m.sinPresupuesto = true; break; }
       if (quedan.red <= 0) { m.sinPresupuesto = true; ronda.hechas.push(q.clave); continue; }
       const contador = nuevoContador(quedan.red);
-      const params: UnifiedSearchParams = { ...(q.termino ? { query: q.termino } : {}), limit: d.resultadosPorConsulta, page: 1, mercado: politica.mercados[0] ?? 'ES' };
+      const params: UnifiedSearchParams = { ...(q.termino ? { query: q.termino } : {}), limit: d.resultadosPorConsulta, page: 1, mercado: politica.mercados[0] ?? 'ES', uso: 'descubrimiento' };
       const conector = (ctx.conector ? ctx.conector(q.red) : getConnector(q.red)) as Parameters<typeof buscarConEstado>[0];
       const { productos, estado: resultado } = await conContador(contador, () => buscarConEstado(conector, params));
       if (contador.enviadas) {
