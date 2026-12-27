@@ -4362,7 +4362,7 @@ const headerCategoryPanelHtml = `
 
           radarDrawerItems.innerHTML = products.map((p) => {
             const esc = (valor: unknown) => String(valor ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-            const storeName = p.store ? (p.store === 'aliexpress' ? 'AliExpress' : p.store.charAt(0).toUpperCase() + p.store.slice(1)) : 'Tienda';
+            const storeName = p.store ? (({ aliexpress: 'AliExpress', ebay: 'eBay' } as Record<string, string>)[p.store] ?? p.store.charAt(0).toUpperCase() + p.store.slice(1)) : 'Tienda';
             const safeTitle = esc(p.title || 'Producto');
             const priceDisplay = formatPrice(p);
             const checkoutUrl = `/checkout/${encodeURIComponent(p.id)}`;
@@ -4602,7 +4602,7 @@ const headerCategoryPanelHtml = `
               priceValue: radarPriceValue ? Number(radarPriceValue) : undefined,
               image: radarImage ?? '',
               buyUrl: radarUrl ?? '',
-              store: radarStore === 'aliexpress' ? 'aliexpress' : 'amazon',
+              store: radarStore || '',
               dateAdded: new Date().toISOString(),
             });
             const w = window as unknown as Record<string, { open?: (view?: string, context?: string) => void } | undefined>;
@@ -4623,7 +4623,7 @@ const headerCategoryPanelHtml = `
               priceValue: radarPriceValue ? Number(radarPriceValue) : undefined,
               image: radarImage ?? '',
               buyUrl: radarUrl ?? '',
-              store: radarStore === 'aliexpress' ? 'aliexpress' : 'amazon',
+              store: radarStore || '',
               dateAdded: new Date().toISOString(),
             };
             saveToRadar(payload);
@@ -4675,7 +4675,7 @@ const headerCategoryPanelHtml = `
                 priceValue: radarPriceValue ? Number(radarPriceValue) : undefined,
                 image: radarImage ?? '',
                 buyUrl: radarUrl ?? '',
-                store: radarStore === 'aliexpress' ? 'aliexpress' : 'amazon',
+                store: radarStore || '',
                 dateAdded: new Date().toISOString(),
               });
             }

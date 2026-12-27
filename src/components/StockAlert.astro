@@ -5,6 +5,7 @@
  */
 import { stockOf } from '../lib/stock';
 import { productKey } from '../lib/catalog';
+import { detectNetworkId, tiendaGuardada } from '../lib/productNetwork';
 
 export interface Props {
   product: Record<string, any>;
@@ -29,7 +30,7 @@ const key = productKey(product as never);
         data-radar-price-value={Number(product.price) || undefined}
         data-radar-image={product.image}
         data-radar-url={`/checkout/${key}`}
-        data-radar-store={/ali/i.test(String(product.merchant ?? '')) ? 'aliexpress' : 'amazon'}
+        data-radar-store={tiendaGuardada(detectNetworkId(product as never))}
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg>
         <span data-stock-alert-label>Avísame cuando vuelva a haber stock</span>

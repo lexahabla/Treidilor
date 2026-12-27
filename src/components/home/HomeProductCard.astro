@@ -10,6 +10,7 @@
 import { shownDiscount } from '../../lib/commercialClaims';
 import { stockOf } from '../../lib/stock';
 import { NETWORK_LABELS } from '../../utils/affiliate';
+import { detectNetworkId, tiendaGuardada } from '../../lib/productNetwork';
 import { precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
 
 interface Props {
@@ -38,7 +39,7 @@ const stock = stockOf(product);
 const net = String(product?.network ?? '').toLowerCase();
 const store = (NETWORK_LABELS as Record<string, string>)[net] ?? String(product?.merchant ?? '').trim();
 const image = typeof product?.image === 'string' ? product.image : '';
-const radarStore = /ali/i.test(String(product?.merchant ?? '')) ? 'aliexpress' : 'amazon';
+const radarStore = tiendaGuardada(detectNetworkId(product as never));
 ---
 
 {precio && title && variant === 'card' && (

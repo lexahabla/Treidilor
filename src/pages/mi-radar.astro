@@ -1633,7 +1633,7 @@ if (!sessionUser) {
             <a class="radar-card-image-link" draggable="false" href="/producto/${encodeURIComponent(product.id)}" title="Ver ficha de ${escapeHtml(product.title)}" aria-label="Ver ficha de ${escapeHtml(product.title)}">
               <img src="${escapeHtml(imagenGuardada(product.image))}" alt="${escapeHtml(product.title)}" loading="lazy" draggable="false" />
             </a>
-            <span class="radar-card-store${product.store === 'aliexpress' ? ' is-aliexpress' : ''}">${escapeHtml(product.store)}</span>
+            <span class="radar-card-store${product.store === 'aliexpress' ? ' is-aliexpress' : ''}">${escapeHtml(product.store || 'tienda')}</span>
             <button type="button" class="radar-card-remove" data-remove-id="${escapeHtml(product.id)}" aria-label="Quitar de Mi Radar" title="Quitar de Mi Radar">×</button>
             <button type="button" class="radar-card-note-dot${product.userNote ? ' has-note' : ''}" data-note-edit="${escapeHtml(product.id)}" aria-label="${product.userNote ? 'Editar nota' : 'Añadir nota'}" title="${product.userNote ? 'Editar nota' : 'Añadir nota'}">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>

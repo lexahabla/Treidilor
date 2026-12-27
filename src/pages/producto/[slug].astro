@@ -29,7 +29,7 @@ import { getCatalogProducts, findCatalogProduct, productKey, canonicaDeDuplicado
 import { isVideoUrl, videoThumbUrl } from '../../lib/media';
 import { areSameProductType } from '../../lib/curation';
 import { resolveProductShipping } from '../../lib/shipping';
-import { getCrossMerchantOffers } from '../../lib/productNetwork';
+import { detectNetworkId, getCrossMerchantOffers, tiendaGuardada } from '../../lib/productNetwork';
 import { applyProductFieldVisibility, getVisibleCustomFieldEntries } from '../../lib/productFieldsStore';
 import { captureDateOf, formatDateEs, ratingSupport, readCondition, shownDiscount, verifiedAtOf } from '../../lib/commercialClaims';
 import { getComparableOffers } from '../../lib/comparableOffers';
@@ -565,7 +565,7 @@ const productSchema = {
           data-radar-price-value={oculto ? undefined : product.price}
           data-radar-image={product.image}
           data-radar-url={checkoutUrl}
-          data-radar-store={/ali/i.test(product.merchant ?? '') ? 'aliexpress' : 'amazon'}
+          data-radar-store={tiendaGuardada(detectNetworkId(product as never))}
           aria-pressed="false"
           aria-label="Guardar en Mi Radar gratis"
           title="Guardar en Mi Radar gratis"

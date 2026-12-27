@@ -1,5 +1,6 @@
 ---
 import type { Product } from '../data/products';
+import { detectNetworkId, tiendaGuardada } from '../lib/productNetwork';
 import { getAffiliateUrl, NETWORK_LABELS, type AffiliateNetwork } from '../utils/affiliate';
 import TestProofBadge from './TestProofBadge.astro';
 import StockBadge from './StockBadge.astro';
@@ -194,9 +195,7 @@ const formatCurrency = (amount: number) => {
 };
 
 // --- Mi Radar: payload del botón "Guardar" (ambos modos) -------------------
-const radarStore: 'amazon' | 'aliexpress' = product
-  ? (/ali/i.test(product.merchant ?? '') ? 'aliexpress' : 'amazon')
-  : (network === 'aliexpress' ? 'aliexpress' : 'amazon');
+const radarStore = tiendaGuardada(product ? detectNetworkId(product as never) : network);
 const radarId = product
   ? String(product.slug ?? product.id)
   : String(extractedAsin || asin || directTitle).trim();

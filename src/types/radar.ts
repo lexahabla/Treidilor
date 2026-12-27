@@ -52,7 +52,8 @@ export interface SavedProduct {
   image: string;
   /** Enlace para retomar la compra (salida de afiliado o ficha del producto). */
   buyUrl: string;
-  store: 'amazon' | 'aliexpress';
+  /** Id de la red (amazon, aliexpress, ebay, temu…) o '' si no se conoce. Lo guardado antes del 27/12/2026 puede decir «amazon» sin serlo. */
+  store: string;
   /** ISO date. */
   dateAdded: string;
   userNote?: string;

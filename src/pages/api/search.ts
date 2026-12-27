@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { getCatalogProducts } from '../../lib/catalog';
+import { detectNetworkId, tiendaGuardada } from '../../lib/productNetwork';
 import { getCategoryById } from '../../lib/categories';
 import type { Product } from '../../data/products';
 import { precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
@@ -60,7 +61,7 @@ interface SearchHit {
   url: string;
   /** Enlace de salida (checkout → afiliado). */
   buyUrl: string;
-  store: 'amazon' | 'aliexpress';
+  store: string;
 }
 
 const toHit = (product: Product): SearchHit => {
@@ -80,7 +81,7 @@ const toHit = (product: Product): SearchHit => {
     merchant: product.merchant ?? '',
     url: `/producto/${slugOrId}`,
     buyUrl: product.buyNowUrl?.trim() || `/checkout/${slugOrId}`,
-    store: /ali/i.test(product.merchant ?? '') ? 'aliexpress' : 'amazon',
+    store: tiendaGuardada(detectNetworkId(product as never)),
   };
 };
 

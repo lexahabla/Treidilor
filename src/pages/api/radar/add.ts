@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { addProduct, getRadar } from '../../../lib/radarStore';
+import { tiendaGuardada } from '../../../lib/productNetwork';
 import { getRadarSessionUser } from '../../../lib/radarAuth';
 import type { SavedProduct } from '../../../types/radar';
 
@@ -33,7 +34,7 @@ export const POST: APIRoute = async ({ request }) => {
         priceValue: typeof body.priceValue === 'number' && Number.isFinite(body.priceValue) ? body.priceValue : undefined,
         image: String(body.image ?? '').slice(0, 1000),
         buyUrl: String(body.buyUrl ?? '').slice(0, 1000),
-        store: body.store === 'aliexpress' ? 'aliexpress' : 'amazon',
+        store: tiendaGuardada(body.store),
         dateAdded: body.dateAdded || new Date().toISOString(),
       },
       projectId,

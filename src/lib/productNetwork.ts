@@ -131,6 +131,12 @@ export function networkLabel(id: string | null | undefined): string {
   return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
+/** Tienda que se guarda en Mi Radar: id de red, o '' si no se conoce (nunca «amazon» por defecto). El valor puede venir del navegador. */
+export function tiendaGuardada(value: unknown): string {
+  const id = String(value ?? '').trim().toLowerCase();
+  return /^[a-z][a-z0-9-]{1,29}$/.test(id) ? id : '';
+}
+
 /** Red del producto (id + etiqueta) lista para pintar. */
 export function getProductNetwork(product: Partial<Product> | null | undefined): { id: string; label: string } {
   const id = detectNetworkId(product);

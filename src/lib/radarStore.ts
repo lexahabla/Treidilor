@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { dataFile } from './paths';
 import { trackEvent } from './analytics';
 import { findCatalogProductInterno } from './catalog';
+import { tiendaGuardada } from './productNetwork';
 import { alertasPrecioActivas, BLOQUEO_AMAZON, BLOQUEO_PAUSA, esAlertaDeAmazon } from './alertasPrecio';
 import {
   BUYER_PROFILE_MAX,
@@ -274,7 +275,7 @@ function sanitizeRadarProduct(product: SavedProduct): SavedProduct {
     price: String(product.price ?? '').slice(0, 40),
     image: String(product.image ?? '').slice(0, 1000),
     buyUrl: String(product.buyUrl ?? '').slice(0, 1000),
-    store: product.store === 'aliexpress' ? 'aliexpress' : 'amazon',
+    store: tiendaGuardada(product.store),
   };
   const initial = clampPrice(product.initialPrice);
   const target = clampPrice(product.targetPrice);
