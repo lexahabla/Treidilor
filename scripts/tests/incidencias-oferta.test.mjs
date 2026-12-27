@@ -90,6 +90,14 @@ test('ausencia sin poder confirmarla: el primer día no cambia nada', async () =
   r = await pasar(c, dia(1)); assert.equal(r.retiradas, 0); assert.equal(de('p3').ofertaEnDuda.motivo, 'ausente_en_grupo', 'dos días sin noticias: ya no se enseña el precio');
 });
 
+test('oferta en duda: el texto de la ficha tampoco afirma precio, descuento ni comprobación', () => {
+  const p = { ...fichas(1)[0], description: 'Cargador de 120 W con cable. Precio, opción y existencias comprobados en AliExpress el 05/12/2026, con IVA incluido según la tienda. El precio corresponde a la opción «Negro»; las demás tienen otro. Confirma precio, opción elegida y envío antes de comprar.', verdict: 'Práctico para viajar. Con el descuento que tiene, es un buen momento si lo estabas vigilando.', pros: ['Precio de oferta de 3,59 €', 'Relación calidad-precio competitiva', 'Cable incluido'], cons: [] };
+  const v = O.vistaEnDuda(p);
+  assert.equal(v.description, 'Cargador de 120 W con cable. Confirma precio, opción elegida y envío antes de comprar.');
+  assert.equal(v.verdict, 'Práctico para viajar.'); assert.deepEqual(v.pros, ['Relación calidad-precio competitiva', 'Cable incluido']);
+  assert.match(p.description, /comprobados/, 'la ficha guardada no cambia');
+});
+
 test('ausencia confirmada en dos días → retirada reversible, con evidencias; al volver se repone sola', async () => {
   reset(fichas(6)); const cambios = { p3: null }; const c = proveedor(cambios);
   let r = await pasar(c); assert.deepEqual([r.ocultadas, r.retiradas], [1, 0]); invalidateCatalogCache();
