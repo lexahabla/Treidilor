@@ -78,6 +78,20 @@ Admitad, Tradedoubler, Kwanko, Etsy) y enlaza a los programas de afiliación.
 - **Web**: sitio `https://treidilor.com`
 - **Git**: repositorio ya inicializado en la raíz del proyecto
 
+## Principio de arquitectura: un solo catálogo para todos los proveedores
+
+Hay UNA infraestructura de catálogo (Amazon, AliExpress, eBay, Awin, CJ, Temu…): un conector por red en `src/lib/networks/`, una caché de
+candidatos (`affiliate-catalog.json`), una ruta (`api/admin/catalog`), una tabla en el panel («Catálogo de Afiliados») y un almacén de fichas
+(`products.json`). No se crean catálogos, buscadores, paneles ni importadores por proveedor. Ante una necesidad nueva, en este orden:
+
+1. **Reutilizar** lo que ya existe (mirar también las ramas `entrega/*` pendientes). 2. **Optimizar** lo que funciona mal. 3. **Adaptar** el
+conector o el adaptador de la red. 4. **Ampliar** el contrato común (`networks/types.ts`) con campos opcionales. 5. **Unificar** lo repetido.
+6. **Crear** sólo lo que de verdad falte, y decir por qué. 7. **Retirar** lo obsoleto después, con autorización y con el sustituto comprobado.
+
+Cinco acciones distintas, que la interfaz y los mensajes no deben mezclar: *filtrar* lo ya descargado · *buscar* en la API de una red ·
+*sincronizar* candidatos · *incorporar* al catálogo público · *actualizar* fichas existentes. Las reglas de una red (p. ej. la caducidad de
+Amazon) no se aplican a las demás; un dato que la red no da queda como desconocido, nunca a 0 ni inventado; vendedor y proveedor no son lo mismo.
+
 ## Estructura principal
 
 - `src/pages/` - Rutas de la web
@@ -152,6 +166,11 @@ Admitad, Tradedoubler, Kwanko, Etsy) y enlaza a los programas de afiliación.
     segundo plano)
   - `networks/` - Conectores con las redes de afiliación (registry, connectors, credentials, types)
   - `networks/amazon/` - Cliente ÚNICO de Amazon Creators API (sustituye a PA-API 5.0): `cliente` (token, GetItems, SearchItems), `credenciales` (precedencia panel → entorno, sin mezclar), `tokens` (memoria, por credencial), `errores` (nunca afirma un bloqueo de IP), `comprobacion` (autenticación, elegibilidad y catálogo por separado) y `puertas` (importar desde la API está CERRADO: exige `AMAZON_CREATORS_CATALOGO` y `AMAZON_CREATORS_APROBACION_ESCRITA`). Lo usan el panel y `comercio/amazon.ts`
+  - Catálogo unificado (27/12/2026): `api/admin/catalog` busca en la API de la red elegida lo escrito en «Buscar» (`query`, `page`) o hace la sincronización general; DELETE `{claves:['red:id']}` quita candidatos de cualquier red. Un conector con `temporales()` (hoy Amazon) enseña resultados que NO se escriben en disco. Estado por red en `estados`: una puerta cerrada se explica, nunca se devuelve «ok» vacío
+  - `networks/amazon/puertas.ts` (un permiso por uso, todos cerrados) y `networks/amazon/contenido.ts` (contenido en memoria: 1 h la oferta, 24 h la ficha)
+  - `altaOculta.ts` + `api/admin/catalog/alta-oculta` - Fichas RETIRADAS del escaparate a partir de resultados de Amazon: sólo ASIN, enlace propio y categoría; con el permiso cerrado, simulación
+  - `gastoAmazon.ts` - ScraperAPI y Apify para Amazon exigen la cabecera `x-confirmar-gasto: si` (409 sin ella). Temu no
+  - `productNetwork.ts` - Red de cada producto y su nombre; `tiendaGuardada` para Mi Radar (desconocida = '', nunca «amazon» por defecto)
 - `src/types/radar.ts` - Tipos compartidos cliente/servidor de Mi Radar
 - `src/utils/` - Lógica de navegador (bundled por Astro)
   - `radarStore.ts` - Store Offline-First de Mi Radar (LocalStorage + sync con /api/radar)
@@ -213,6 +232,10 @@ Admitad, Tradedoubler, Kwanko, Etsy) y enlaza a los programas de afiliación.
   en pruebas reales, 3.5 es estable). Todos los proveedores de texto (`lib/ai.ts`) alimentan tanto
   la consola de IA del backend (`/api/admin/ai-console`, panel admin) como el
   Asistente IA del frontend (`/api/asistente-ia`, widget flotante).
+- **Amazon Creators API, permisos** (sólo `true` abre; todos cerrados por defecto e independientes; ver `networks/amazon/puertas.ts`):
+  `AMAZON_CREATORS_CONSULTA_MANUAL` (buscar desde el Catálogo de Afiliados; resultados en memoria), `AMAZON_CREATORS_ALTA_OCULTA` (crear fichas
+  ocultas), `AMAZON_CREATORS_CATALOGO` + `AMAZON_CREATORS_APROBACION_ESCRITA` (sincronización general y acumulación: exigen la aprobación escrita de
+  Amazon), `AMAZON_CREATORS_DESCUBRIMIENTO` (además de las dos anteriores). `AMAZON_CREATORS_ACTUALIZACION` y `AMAZON_CREATORS_PUBLICACION` están reservadas: nada las usa.
 - Claves de cada red de afiliación (opcional; activa los conectores correspondientes).
   ScraperAPI (importación/«Obtener JSON» de Amazon por ASIN): `SCRAPER_API_KEY`;
   `SCRAPER_API_TLD` (opcional, por defecto `es`) fija la tienda de Amazon y se envía
