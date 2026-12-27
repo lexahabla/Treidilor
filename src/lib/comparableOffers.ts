@@ -34,6 +34,7 @@ import {
 import { isPlaceholderUrl } from './productStore';
 import { normalizeSourceId } from './offerIdentity';
 import type { Condition, OfferShipping, StoredOffer } from './jsonImport/types';
+import { gastosDeEnvio } from './envio';
 
 type Any = Record<string, any>;
 
@@ -154,6 +155,8 @@ export type ComparableShipping = Omit<OfferShipping, 'asOf'> & {
   asOf?: string | null;
   /** true si coste y «gratis» se contradicen: se deja el envío como desconocido. */
   conflict?: boolean;
+  /** Condición que pone la tienda para que sea gratis («desde 29 €»). No cuenta como gratis. */
+  condition?: string;
 };
 
 export interface ComparableRating {
@@ -362,11 +365,12 @@ const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFi
 
 function shippingOf(shipping: OfferShipping | undefined): ComparableOffer['shipping'] {
   const cost = finite(shipping?.cost) ? shipping!.cost : null;
-  const free = shipping?.free === true ? true : null; // `false` no confirma nada: se trata como desconocido
+  const gastos = gastosDeEnvio({ textos: [shipping?.text] });
+  const free = shipping?.free === true && gastos.gasto !== 'condicionado' ? true : null; // `false` no confirma nada: se trata como desconocido
   const days = finite(shipping?.days) ? shipping!.days : null;
   const text = shipping?.text ? String(shipping.text) : undefined;
   const asOf = shipping?.asOf ? String(shipping.asOf) : null;
-  return { cost, free, days, ...(text ? { text } : {}), ...(asOf ? { asOf } : {}), confirmed: cost !== null || free === true };
+  return { cost, free, days, ...(text ? { text } : {}), ...(asOf ? { asOf } : {}), ...(gastos.condicion ? { condition: gastos.condicion } : {}), confirmed: cost !== null || free === true };
 }
 
 /**
@@ -404,6 +408,7 @@ function implicitShipping(product: P, base: OfferShipping | undefined): Comparab
     free,
     days: flat.days,
     ...(text ? { text } : {}),
+    ...(flat.condition ? { condition: flat.condition } : {}),
     confirmed: cost !== null || free === true,
     source,
     asOf: flat.asOf ?? captureDateOf(product),

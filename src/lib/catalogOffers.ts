@@ -16,6 +16,7 @@ import { normalizeSourceId, offerKey as baseOfferKey } from './offerIdentity';
 import { normalizeCondition } from './jsonImport/normalize';
 import type { Product } from './productStore';
 import type { Condition, StoredOffer } from './jsonImport/types';
+import { gastosDeEnvio } from './envio';
 
 type Any = Record<string, unknown>;
 export type P = Product & { extra?: Any };
@@ -92,7 +93,8 @@ export function implicitOffer(p: P): StoredOffer | null {
     // El coste/«gratis» de la oferta principal recibida por JSON se guarda en `extra.priceReading.shipping` (los campos planos no tienen coste).
     shipping: {
       cost: typeof readShip?.cost === 'number' ? readShip.cost : null,
-      free: p.freeShipping === true || readShip?.free === true ? true : null,
+      // «Gratis» con condiciones en el propio texto («desde 29 €») no es gratis.
+      free: (p.freeShipping === true || readShip?.free === true) && gastosDeEnvio({ textos: [p.shippingInfo, readShip?.text] }).gasto !== 'condicionado' ? true : null,
       days: typeof p.shippingDays === 'number' ? p.shippingDays : typeof readShip?.days === 'number' ? readShip.days : null,
       text: p.shippingInfo || readShip?.text || undefined,
       ...(readShip?.asOf ? { asOf: String(readShip.asOf) } : {}),

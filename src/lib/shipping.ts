@@ -20,6 +20,7 @@ import { dataFile } from './paths';
 import { canonicalToUnified, normalizeCatalogProducts } from './networks/connectors/base';
 import type { Product } from '../data/products';
 import { isFallbackShippingText } from './commercialClaims';
+import { gastosDeFicha } from './envio';
 
 export interface ResolvedShipping {
   shippingDays?: number;
@@ -140,6 +141,8 @@ export function resolveProductShipping(product: Product): ResolvedShipping {
   // El texto «Envío estándar eBay (3-5 días)» es el fallback del código (la fuente no dio plazo): no se presenta como dato del proveedor.
   if (product.shippingInfo && !isFallbackShippingText(product.shippingInfo)) own.shippingInfo = product.shippingInfo;
   if (product.freeShipping != null) own.freeShipping = product.freeShipping;
+  // «Gratis» sólo si nada de lo que declara la tienda lo contradice o lo condiciona (lib/envio.ts).
+  if (own.freeShipping === true && gastosDeFicha(product).gasto !== 'gratis') delete own.freeShipping;
   if (own.shippingDays != null && own.shippingInfo && own.freeShipping != null) return own;
 
   const entry = findSnapshotEntry(product);

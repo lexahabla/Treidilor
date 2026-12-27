@@ -162,12 +162,14 @@ export class EbayConnector implements NetworkConnector {
     };
     const price = Number(String(data.price?.value ?? '').replace(',', '.'));
     const status = data.estimatedAvailabilities?.[0]?.estimatedAvailabilityStatus;
-    const ship = Number(String(data.shippingOptions?.[0]?.shippingCost?.value ?? ''));
+    // Sin coste declarado es desconocido: `Number('')` daría 0, es decir, «gratis».
+    const envio = String(data.shippingOptions?.[0]?.shippingCost?.value ?? '').trim();
+    const ship = envio === '' ? NaN : Number(envio);
     return {
       price: Number.isFinite(price) && price > 0 ? price : undefined,
       currency: data.price?.currency,
       inStock: status === 'IN_STOCK' || status === 'LIMITED_STOCK' ? true : status === 'OUT_OF_STOCK' ? false : null,
-      shippingCost: data.shippingOptions?.[0]?.shippingCost?.value !== undefined && Number.isFinite(ship) && ship >= 0 ? ship : null,
+      shippingCost: Number.isFinite(ship) && ship >= 0 ? ship : null,
       title: data.title,
       // Estimación de eBay de unidades vendidas de ESTE anuncio: señal de demanda, no venta verificada ni de TREIDILOR.
       unidadesVendidasEstimadas: Number.isInteger(data.estimatedAvailabilities?.[0]?.estimatedSoldQuantity) ? data.estimatedAvailabilities![0].estimatedSoldQuantity! : null,

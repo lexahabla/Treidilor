@@ -15,13 +15,14 @@ const addRoute = await import('../../src/pages/api/products/add.ts');
 const addProductRoute = await import('../../src/pages/api/admin/add-product.ts');
 const pipelineRoute = await import('../../src/pages/api/v1/products/import.ts');
 const deleted = await import('../../src/lib/deletedProducts.ts');
+const { shippingCharge } = await import('../../src/utils/aliCatalogFilters.ts');
 
 /* ── La función real del panel que construye la petición de importación ── */
 const source = fs.readFileSync(new URL('../../src/pages/upayp1b4.astro', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const from = source.indexOf('    function buildImportPayload(product, categoryOverride) {');
 const to = source.indexOf('    async function importSingleProduct(');
 assert.ok(from > 0 && to > from, 'buildImportPayload no encontrada en el panel');
-const sandbox = { getImportCategory: () => '', Number, String, Math, Object, Array, Boolean, Date, JSON };
+const sandbox = { window: { tradylorAliFilters: { shippingCharge } }, getImportCategory: () => '', Number, String, Math, Object, Array, Boolean, Date, JSON };
 vm.createContext(sandbox);
 vm.runInContext(source.slice(from, to), sandbox);
 const buildImportPayload = (product, category) => JSON.parse(JSON.stringify(sandbox.buildImportPayload(product, category)));

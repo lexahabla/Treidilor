@@ -121,11 +121,14 @@ const shippingAsOf = capturedDate ? `a fecha de captura (${capturedDate}); puede
 const primaryShipping = getComparableOffers(product).offers.find((o) => o.origin === 'implicit')?.shipping;
 const shippingIsFree = shipping.freeShipping === true || primaryShipping?.free === true;
 const shippingCost = primaryShipping?.cost != null && primaryShipping.cost > 0 ? primaryShipping.cost : null;
+const shippingCondition = !shippingIsFree ? primaryShipping?.condition : undefined;
 const shippingHeadline =
   shippingIsFree
     ? 'Envío gratis (dato de la tienda)'
     : shippingCost !== null
       ? `Envío: ${new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(shippingCost)} (dato de la tienda)`
+      : shippingCondition
+      ? 'Envío gratis con condiciones'
       : shipping.shippingDays != null
         ? `Plazo declarado por la tienda: ${shipping.shippingDays} días`
         : 'Envío';
@@ -506,7 +509,7 @@ const productSchema = {
                 <span>Coste de envío declarado {shippingAsOf}{shipping.shippingDays != null ? `; plazo declarado: ${shipping.shippingDays} días` : ''}. Las tarifas y opciones definitivas las elige {fulfillmentProvider} en su pasarela.</span>
               )}
               {!shippingIsFree && shippingCost === null && shipping.shippingDays != null && (
-                <span>Estimación {shippingAsOf}. Las tarifas y opciones definitivas las elige {fulfillmentProvider} en su pasarela.</span>
+                <span>{shippingCondition ? `${shippingCondition}. Plazo declarado: ${shipping.shippingDays} días, ` : 'Estimación '}{shippingAsOf}. Gastos de envío: {shippingCondition ? 'según esa condición' : 'no indicados'}. Las tarifas y opciones definitivas las elige {fulfillmentProvider} en su pasarela.</span>
               )}
               {!shippingIsFree && shippingCost === null && shipping.shippingDays == null && shipping.shippingInfo && (
                 <span>{shipping.shippingInfo} ({shippingAsOf}). Las tarifas y opciones definitivas las elige {fulfillmentProvider} en su pasarela.</span>

@@ -107,6 +107,7 @@ export function canonicalToUnified(product: CanonicalAffiliateProduct): UnifiedP
     'Valoraciones del vendedor': deVendedor ? product.reviewCount || null : null,
     'Ventas (30 días)': product.sales != null ? product.sales : null,
     'Días de envío': shipDays ?? null,
+    'Coste de envío': product.technicalSpecs?.['Coste de envío'] ?? null,
     'Disponibilidad':
       product.availability === 'unknown' ? 'desconocida' : product.availability === 'out_of_stock' ? 'agotado' : product.availability === 'in_stock' ? 'en stock' : null,
     'Garantía': product.guarantee || null,

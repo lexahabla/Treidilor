@@ -209,10 +209,11 @@ export class EbayProductAdapter {
         hasDeliveryDays = true;
       }
     }
-    if (shipping?.shippingCost?.value != null) {
-      const cost = this.parsePrice(shipping.shippingCost.value);
+    const costeEnvio = this.costeDeclarado(shipping?.shippingCost?.value);
+    if (costeEnvio !== null) {
+      const cost = costeEnvio;
       technicalSpecs['Coste de envío'] = cost > 0
-        ? `${cost.toFixed(2)} ${shipping.shippingCost.currency ?? currency}`
+        ? `${cost.toFixed(2)} ${shipping?.shippingCost?.currency ?? currency}`
         : 'Gratis';
     }
 
@@ -325,10 +326,10 @@ export class EbayProductAdapter {
     let inStock = true;
     const shipping = item.shippingOptions?.[0];
     if (shipping) {
-      const cost = this.parsePrice(shipping.shippingCost?.value);
+      const cost = this.costeDeclarado(shipping.shippingCost?.value);
       if (cost === 0) {
         shippingInfo = 'Envío gratis';
-      } else if (cost > 0) {
+      } else if (cost !== null) {
         shippingInfo = `Envío: ${cost.toFixed(2)} ${shipping.shippingCost?.currency ?? currency}`;
       }
       const deliveryMin = shipping.minEstimatedDeliveryDate;
@@ -426,6 +427,11 @@ export class EbayProductAdapter {
   /**
    * Parsea precio de string a number
    */
+  /** Coste que eBay declara; null si no lo da (p. ej. envío calculado según el destino) o no se entiende: eso no es «gratis». */
+  private costeDeclarado(value?: string): number | null {
+    return /^\s*\d+(?:[.,]\d+)?\s*$/.test(String(value ?? '')) ? this.parsePrice(String(value)) : null;
+  }
+
   private parsePrice(value?: string): number {
     if (!value) return 0;
     const parsed = parseFloat(value.replace(/[^\d.,-]/g, '').replace(',', '.'));

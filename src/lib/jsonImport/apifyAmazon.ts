@@ -22,6 +22,8 @@
  * ==============================================================================
  */
 
+import { textoEnvioGratis } from '../envio';
+
 type Any = Record<string, unknown>;
 
 export interface AdaptContext {
@@ -234,7 +236,7 @@ export function adaptApifyAmazonItem(rawInput: unknown, ctx: AdaptContext = {}):
   const shippingMoney = readMoney(shippingRaw);
   const shipping: Any = {};
   if (shippingMoney) shipping.cost = shippingMoney.value;
-  else if (typeof shippingRaw === 'string' && /free|gratis/i.test(shippingRaw)) shipping.free = true;
+  else if (textoEnvioGratis(shippingRaw)) shipping.free = true;
 
   const seller = asObject(item.seller);
   const sellerName = text(seller.name, 120) || undefined;

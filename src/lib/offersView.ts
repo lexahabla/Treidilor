@@ -117,6 +117,7 @@ function shippingPart(offer: ComparableOffer): { text: string; known: boolean } 
   if (s.free === true) return { text: 'Envío gratis', known: true };
   if (s.cost !== null && s.cost > 0) return { text: `+ ${eur(s.cost)} de envío`, known: true };
   if (s.cost === 0) return { text: 'Envío gratis', known: true };
+  if (s.condition) return { text: `Envío gratis con condiciones: ${s.condition}`, known: false };
   return { text: `Envío: ${NOT_INDICATED.toLowerCase()}`, known: false };
 }
 

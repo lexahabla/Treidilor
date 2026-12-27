@@ -23,6 +23,7 @@
  * ==============================================================================
  */
 import type { AdaptContext, ImportMeta } from './apifyAmazon';
+import { textoEnvioGratis } from '../envio';
 
 type Any = Record<string, unknown>;
 
@@ -44,9 +45,6 @@ export function isApifyTemuItem(raw: unknown): boolean {
 
 const FROM_PRICE = /(\bfrom\b|\bdesde\b|\bab\b|\bà partir\b|\bda\b\s*[\d€]|\+\s*$)/i;
 const CONDITIONAL_DISCOUNT = /(coupon|cup[oó]n|code|c[oó]digo|promo\s*code|with\s+code|con\s+c[oó]digo|new\s+(user|customer)|nuevo\s+usuario|first\s+order|primer\s+pedido|min\.?\s*(spend|order)|on orders? over)/i;
-const FREE_SHIPPING = /(free\s+(standard\s+)?shipping|env[ií]o\s+gratis(uito)?|livraison\s+gratuite|kostenloser\s+versand)/i;
-const UNCONDITIONAL_SHIPPING = /(on all orders|en todos los pedidos|en todas las compras|sin m[ií]nimo)/i;
-const SHIPPING_CONDITION = /(over|above|min|from|when|if|orders?|pedidos?|compras?|superior|a partir|desde|m[aá]s de|m[ií]nimo|\d)/i;
 
 function marketOf(url: string): string {
   try {
@@ -139,7 +137,7 @@ export function adaptApifyTemuItem(rawInput: unknown, ctx: AdaptContext = {}): A
   const shippingText = [text(item.shippingFeeText, 100), text(item.estimatedDelivery, 60)].filter(Boolean).join(' · ');
   const fee = text(item.shippingFeeText, 100);
   const shipping: Any = {};
-  if (fee && FREE_SHIPPING.test(fee) && !SHIPPING_CONDITION.test(fee.replace(UNCONDITIONAL_SHIPPING, ''))) shipping.free = true;
+  if (textoEnvioGratis(fee)) shipping.free = true;
   if (shippingText) shipping.text = shippingText.slice(0, 160);
 
   const availability = typeof item.inStock === 'boolean' ? (item.stockQuantity === 0 ? false : item.inStock) : undefined;

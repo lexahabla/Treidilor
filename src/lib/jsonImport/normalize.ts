@@ -14,6 +14,7 @@ import { canonicalProductUrl } from '../curation';
 import { extractAsinFromUrl } from '../../utils/amazon';
 import type { CanonicalRecord, Condition, ImportDefaults, OfferShipping, Availability } from './types';
 import { readImportMeta } from './apifyAmazon';
+import { gastosDeEnvio } from '../envio';
 
 type Any = Record<string, unknown>;
 
@@ -140,10 +141,11 @@ function normalizeShipping(raw: unknown, flat: Any): OfferShipping {
   const s = asObject(raw);
   const cost = numberOrNull(first(s, 'cost', 'price', 'amount') ?? first(flat, 'shippingCost', 'shipping_cost'));
   const freeRaw = first(s, 'free', 'isFree') ?? first(flat, 'freeShipping', 'free_shipping');
-  // Sólo se confirma «gratis» si la fuente lo afirma o el coste es 0.
-  const free = typeof freeRaw === 'boolean' ? freeRaw : cost === 0 ? true : null;
   const days = numberOrNull(first(s, 'days', 'deliveryDays') ?? first(flat, 'shippingDays', 'deliveryDays'));
   const text = cleanText(first(s, 'text', 'info') ?? first(flat, 'shippingInfo'), 160) || undefined;
+  // Sólo se confirma «gratis» si la fuente lo afirma o el coste es 0; si su propio texto pone condiciones, no.
+  const declarado = typeof freeRaw === 'boolean' ? freeRaw : cost === 0 ? true : null;
+  const free = declarado === true && gastosDeEnvio({ free: true, cost, textos: [text] }).gasto !== 'gratis' ? null : declarado;
   return { cost, free, days: days === null ? null : Math.round(days), text };
 }
 

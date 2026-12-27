@@ -52,7 +52,7 @@ const stockStatus: 'En stock' | 'Pocas unidades' | 'Agotado' | 'Disponibilidad n
 // para que los productos importados antes de existir estos campos también
 // muestren plazo/tarifa reales en la pantalla puente.
 const shippingResolved = resolveProductShipping(product);
-const freeShipping = shippingResolved.freeShipping ?? product.freeShipping ?? pricing?.freeShipping ?? false;
+const freeShipping = shippingResolved.freeShipping === true;
 const provider = comercioPublico(product as any).gestor;
 // La política de devolución NO es un dato del catálogo: `returnPolicyDays` es un valor por defecto (30) del esquema, no una promesa de la tienda.
 const ratingInfo = ratingSupport(product);
@@ -81,7 +81,7 @@ const deliveryEstimate =
     : oculto
       ? 'Lo indica Amazon al finalizar la compra'
     : shippingDays != null
-      ? `${shippingDays <= 1 ? '24 h' : `${shippingDays} días`} según la tienda${capturedDate ? ` (a fecha de captura, ${capturedDate})` : ' (sin fecha de captura)'}; puede haber cambiado`
+      ? `${shippingDays} ${shippingDays === 1 ? 'día' : 'días'} según la tienda${capturedDate ? ` (a fecha de captura, ${capturedDate})` : ' (sin fecha de captura)'}; puede haber cambiado`
       : 'No indicado';
 
 // Envío: coste o «gratis» sólo si el dato lo afirma (capa de lectura: campos planos y, en eBay, specs['Coste de envío']), rotulado a fecha de

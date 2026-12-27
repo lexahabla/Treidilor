@@ -41,6 +41,7 @@
  * ==============================================================================
  */
 
+import { gastosDeEnvio, type Gastos } from '../lib/envio';
 import type { UnifiedProduct } from '../lib/networks/types';
 
 /**
@@ -56,6 +57,7 @@ declare global {
       queryAliCatalog: typeof queryAliCatalog;
       storeTierOf: typeof storeTierOf;
       caducarTemporales: typeof caducarTemporales;
+      shippingCharge: typeof shippingCharge;
       ofertaCaducada: typeof ofertaCaducada;
     };
   }
@@ -141,8 +143,10 @@ export interface ProductFilterParams {
   discountMin?: number;
   /** Número mínimo de imágenes (`total_imagenes`). */
   imagesMin?: number;
-  /** Sólo productos con envío gratis (`envio_gratis`). */
+  /** Sólo productos con envío gratis declarado y sin condiciones (`envio_gratis`). */
   freeShippingOnly?: boolean;
+  /** Sólo entrega declarada en 3 días o menos. */
+  fastDeliveryOnly?: boolean;
   /** Sólo AliExpress Choice / Almacén local (`es_choice`). */
   choiceOnly?: boolean;
   /** Sólo productos con comisión Hot > 0 % (`comision_hot_pct`). */
@@ -265,7 +269,7 @@ export const ALI_PRESETS: AliPreset[] = [
     id: 'envio-express',
     icon: '⚡',
     label: 'Envío Exprés',
-    params: { freeShippingOnly: true, choiceOnly: true, salesMin: 50 },
+    params: { fastDeliveryOnly: true },
   },
   {
     id: 'segunda-mano',
@@ -399,16 +403,24 @@ export function shippingDays(product: UnifiedProduct): number | null {
   return toNumber(extra(product, 'Días de envío')) ?? toNumber((product as LooseProduct).shippingDays);
 }
 
-/** `envio_gratis`: texto explícito o entrega rápida (≤ 3 días). */
-export function hasFreeShipping(product: UnifiedProduct): boolean {
-  const flag = (product as LooseProduct).freeShipping;
-  if (typeof flag === 'boolean') return flag;
-  const info = [product.shippingInfo, extra(product, 'Envío'), extra(product, 'Envío gratis')]
-    .filter(Boolean)
-    .join(' ');
-  if (/gratis|free|sin coste/i.test(info)) return true;
+/** Gastos de envío declarados por la red (`lib/envio.ts`): el plazo de entrega no cuenta. */
+export function shippingCharge(product: UnifiedProduct): Gastos {
+  const marca = extra(product, 'Envío gratis');
+  return gastosDeEnvio({
+    free: (product as LooseProduct).freeShipping === true || marca === true || /^(?:s[ií]|true)$/i.test(String(marca ?? '')),
+    campos: [extra(product, 'Coste de envío'), String(product.shippingInfo ?? '').match(/^Envío: [^·]+/)?.[0]], // «Envío: 4.49 EUR · Entrega: …» (eBay)
+    textos: [product.shippingInfo, extra(product, 'Envío'), extra(product, 'Texto de envío'), marca],
+  });
+}
+
+/** `envio_gratis`: sólo si la fuente lo declara, sin condiciones. */
+export const hasFreeShipping = (product: UnifiedProduct): boolean => shippingCharge(product).gasto === 'gratis';
+
+/** Entrega en 3 días o menos, según el plazo declarado. No dice nada de los gastos. */
+export const FAST_DELIVERY_DAYS = 3;
+export function hasFastDelivery(product: UnifiedProduct): boolean {
   const days = shippingDays(product);
-  return days != null && days <= 3;
+  return days != null && days <= FAST_DELIVERY_DAYS;
 }
 
 /**
@@ -522,6 +534,7 @@ export function storeTierOf(product: UnifiedProduct): AliStoreClass {
 /** Columnas de las que hay datos reales en la caché cargada. */
 export interface AliFilterAvailability {
   freeShipping: boolean;
+  fastDelivery: boolean;
   choice: boolean;
   hotCommission: boolean;
   secondHand: boolean;
@@ -530,6 +543,7 @@ export interface AliFilterAvailability {
 export function computeAvailability(products: UnifiedProduct[]): AliFilterAvailability {
   return {
     freeShipping: products.some(hasFreeShipping),
+    fastDelivery: products.some(hasFastDelivery),
     choice: products.some(isChoice),
     hotCommission: products.some((product) => (hotCommissionPct(product) ?? 0) > 0),
     secondHand: products.some(isSecondHand),
@@ -538,11 +552,12 @@ export function computeAvailability(products: UnifiedProduct[]): AliFilterAvaila
 
 /** Condiciones «booleanas» de la capa 3 que dependen de que la caché traiga la columna. */
 const COLUMN_CONDITIONS: Array<{
-  key: 'freeShippingOnly' | 'choiceOnly' | 'hotCommissionOnly' | 'secondHandOnly';
+  key: 'freeShippingOnly' | 'fastDeliveryOnly' | 'choiceOnly' | 'hotCommissionOnly' | 'secondHandOnly';
   column: keyof AliFilterAvailability;
   label: string;
 }> = [
   { key: 'freeShippingOnly', column: 'freeShipping', label: 'envío gratis' },
+  { key: 'fastDeliveryOnly', column: 'fastDelivery', label: 'plazo de entrega' },
   { key: 'choiceOnly', column: 'choice', label: 'Choice / Almacén local' },
   { key: 'hotCommissionOnly', column: 'hotCommission', label: 'comisión Hot' },
   { key: 'secondHandOnly', column: 'secondHand', label: 'segunda mano' },
@@ -674,6 +689,7 @@ export function filterAliCatalog(
     if (params.imagesMin != null && imageCount(product) < params.imagesMin) return false;
 
     if (params.freeShippingOnly && !hasFreeShipping(product)) return false;
+    if (params.fastDeliveryOnly && !hasFastDelivery(product)) return false;
     if (params.choiceOnly && !isChoice(product)) return false;
     if (params.hotCommissionOnly && (hotCommissionPct(product) ?? 0) <= 0) return false;
     if (params.secondHandOnly && !isSecondHand(product)) return false;
@@ -892,6 +908,7 @@ function buildChips(params: ProductFilterParams): AliChip[] {
   if (params.discountMin != null) chips.push({ key: 'discount', label: `Dto. ≥ ${fmtNum(params.discountMin)} %`, clear: (p) => { delete p.discountMin; } });
   if (params.imagesMin != null) chips.push({ key: 'images', label: `≥ ${fmtNum(params.imagesMin)} imágenes`, clear: (p) => { delete p.imagesMin; } });
   if (params.freeShippingOnly) chips.push({ key: 'free', label: 'Envío gratis', clear: (p) => { p.freeShippingOnly = false; } });
+  if (params.fastDeliveryOnly) chips.push({ key: 'fast', label: 'Entrega ≤ 3 días', clear: (p) => { p.fastDeliveryOnly = false; } });
   if (params.choiceOnly) chips.push({ key: 'choice', label: 'Choice / Almacén local', clear: (p) => { p.choiceOnly = false; } });
   if (params.hotCommissionOnly) chips.push({ key: 'hot', label: 'Comisión Hot', clear: (p) => { p.hotCommissionOnly = false; } });
   if (params.secondHandOnly) chips.push({ key: 'secondHand', label: 'Segunda mano', clear: (p) => { p.secondHandOnly = false; } });
@@ -904,6 +921,7 @@ function buildChips(params: ProductFilterParams): AliChip[] {
 function advancedCount(params: ProductFilterParams): number {
   return [
     params.freeShippingOnly,
+    params.fastDeliveryOnly,
     params.choiceOnly,
     params.hotCommissionOnly,
     params.secondHandOnly,
@@ -944,6 +962,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
     'aliFAdvBadge',
     'aliAdvanced',
     'aliFFreeShip',
+    'aliFFast',
     'aliFChoice',
     'aliFHot',
     'aliFSecondHand',
@@ -979,7 +998,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
   /** Aviso del preset activo cuando se aplicó sin alguna condición por falta de datos. */
   let presetNotice: string | null = null;
   let products: UnifiedProduct[] = [];
-  let availability: AliFilterAvailability = { freeShipping: false, choice: false, hotCommission: false, secondHand: false };
+  let availability: AliFilterAvailability = { freeShipping: false, fastDelivery: false, choice: false, hotCommission: false, secondHand: false };
 
   const contexto = (): AliQueryContext => ({ estadoIndex: host.getEstadoIndex(), busqueda: host.getBusqueda?.() ?? null });
 
@@ -1058,6 +1077,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
     next.imagesMin = numValue(el.aliFImages);
 
     next.freeShippingOnly = Boolean((el.aliFFreeShip as HTMLInputElement | null)?.checked);
+    next.fastDeliveryOnly = Boolean((el.aliFFast as HTMLInputElement | null)?.checked);
     next.choiceOnly = Boolean((el.aliFChoice as HTMLInputElement | null)?.checked);
     next.hotCommissionOnly = Boolean((el.aliFHot as HTMLInputElement | null)?.checked);
     next.secondHandOnly = Boolean((el.aliFSecondHand as HTMLInputElement | null)?.checked);
@@ -1227,7 +1247,8 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
 
   function applyAvailability(): void {
     const map: Array<[HTMLInputElement | null, boolean, string]> = [
-      [el.aliFFreeShip as HTMLInputElement | null, availability.freeShipping, 'Sin datos de envío en la caché'],
+      [el.aliFFreeShip as HTMLInputElement | null, availability.freeShipping, 'Ningún producto declara envío gratis'],
+      [el.aliFFast as HTMLInputElement | null, availability.fastDelivery, 'Ningún producto declara entrega en 3 días o menos'],
       [el.aliFChoice as HTMLInputElement | null, availability.choice, 'Sin productos marcados como Choice en la caché'],
       [el.aliFHot as HTMLInputElement | null, availability.hotCommission, 'Ningún producto con comisión Hot en la caché'],
       [el.aliFSecondHand as HTMLInputElement | null, availability.secondHand, 'Sin productos de segunda mano en la caché'],
@@ -1282,6 +1303,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
 
     applyAvailability();
     (el.aliFFreeShip as HTMLInputElement | null)!.checked = Boolean(params.freeShippingOnly);
+    if (el.aliFFast) (el.aliFFast as HTMLInputElement).checked = Boolean(params.fastDeliveryOnly);
     (el.aliFChoice as HTMLInputElement | null)!.checked = Boolean(params.choiceOnly);
     (el.aliFHot as HTMLInputElement | null)!.checked = Boolean(params.hotCommissionOnly);
     if (el.aliFSecondHand) (el.aliFSecondHand as HTMLInputElement).checked = Boolean(params.secondHandOnly);
@@ -1392,7 +1414,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
   // listados de categoría con el valor viejo antes de repueblarlos.
   for (const id of [
     'aliFQ', 'aliFCat2', 'aliFState', 'aliFPriceMin', 'aliFPriceMax', 'aliFCommMin', 'aliFCommUnit',
-    'aliFSalesMin', 'aliFRatingMin', 'aliFDiscMin', 'aliFImages', 'aliFFreeShip', 'aliFChoice',
+    'aliFSalesMin', 'aliFRatingMin', 'aliFDiscMin', 'aliFImages', 'aliFFreeShip', 'aliFFast', 'aliFChoice',
     'aliFHot', 'aliFSecondHand', 'aliFNewOnly', 'aliFShop', 'aliFStoreTier', 'aliFStoreOfficial', 'aliFSort',
   ] as const) {
     const node = el[id];
@@ -1521,6 +1543,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
       // Si la nueva caché ya no trae una columna, la condición se descarta
       // para no dejar la barra filtrando a cero filas sin motivo.
       if (!availability.freeShipping) params.freeShippingOnly = false;
+      if (!availability.fastDelivery) params.fastDeliveryOnly = false;
       if (!availability.choice) params.choiceOnly = false;
       if (!availability.hotCommission) params.hotCommissionOnly = false;
       if (!availability.secondHand) params.secondHandOnly = false;

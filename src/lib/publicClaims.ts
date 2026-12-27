@@ -9,10 +9,13 @@
  *   R3  porcentajes de satisfacción/recomendación;
  *   R4  referencias a análisis, pruebas o laboratorios propios (no existen);
  *   R5  datos internos (comisión, afiliado);
+ *   R7  envío gratis que los datos de la ficha no declaran (o que tiene condiciones);
  *   R6  rendimiento con cifras (horas, dB, W, mAh…) que NO aparecen en el título ni en las especificaciones.
  * Se respeta la edición manual: si `extra.fieldSources.<campo>` es «manual», el texto no se toca. El producto original no se muta.
  * ==============================================================================
  */
+
+import { gastosDeFicha, mencionaEnvioGratis } from './envio';
 
 type Any = Record<string, any>;
 
@@ -34,8 +37,9 @@ function evidenceText(product: Any): string {
 }
 
 /** ¿Por qué regla se descarta este texto? (null = se conserva). Exportado para pruebas y documentación. */
-export function claimProblem(text: string, evidence: string, opts: { checkPerformance?: boolean } = {}): string | null {
+export function claimProblem(text: string, evidence: string, opts: { checkPerformance?: boolean; envioGratis?: boolean } = {}): string | null {
   const t = String(text ?? '');
+  if (opts.envioGratis === false && mencionaEnvioGratis(t)) return 'envio_gratis_no_declarado';
   if (CLAIM_RULES.reviews.test(t)) return 'recuento_resenas_sin_respaldo';
   if (CLAIM_RULES.discount.test(t)) return 'descuento_no_verificado';
   if (CLAIM_RULES.satisfaction.test(t)) return 'porcentaje_satisfaccion_inventado';
@@ -59,7 +63,7 @@ function sentences(text: string): string[] {
 }
 
 /** Texto largo: descarta SOLO las frases problemáticas. */
-export function cleanProse(text: string, evidence: string, opts: { checkPerformance?: boolean } = {}): string {
+export function cleanProse(text: string, evidence: string, opts: { checkPerformance?: boolean; envioGratis?: boolean } = {}): string {
   return sentences(text).filter((s) => !claimProblem(s, evidence, opts)).join(' ').trim();
 }
 
@@ -74,12 +78,13 @@ export interface PublicText {
 
 export function publicText(product: Any): PublicText {
   const evidence = evidenceText(product);
+  const envioGratis = gastosDeFicha(product ?? {}).gasto === 'gratis';
   const removed: PublicText['removed'] = [];
   const items = (field: 'pros' | 'cons') => {
     const list: string[] = Array.isArray(product?.[field]) ? product[field] : [];
     if (isManual(product, field)) return list;
     return list.filter((it) => {
-      const reason = claimProblem(it, evidence, { checkPerformance: true });
+      const reason = claimProblem(it, evidence, { checkPerformance: true, envioGratis });
       if (reason) removed.push({ field, text: it, reason });
       return !reason;
     });
@@ -87,10 +92,10 @@ export function publicText(product: Any): PublicText {
   const prose = (field: 'verdict' | 'description', performance: boolean) => {
     const text = String(product?.[field] ?? '');
     if (!text || isManual(product, field)) return text;
-    const kept = cleanProse(text, evidence, { checkPerformance: performance });
+    const kept = cleanProse(text, evidence, { checkPerformance: performance, envioGratis });
     if (kept !== text.trim()) {
       for (const s of sentences(text)) {
-        const reason = claimProblem(s, evidence, { checkPerformance: performance });
+        const reason = claimProblem(s, evidence, { checkPerformance: performance, envioGratis });
         if (reason) removed.push({ field, text: s, reason });
       }
     }

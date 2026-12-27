@@ -1359,7 +1359,8 @@ const h = headerConfig[initialSection] || headerConfig.products;
 
           <!-- CAPA 3 · Panel desplegable de opciones avanzadas -->
           <div id="aliAdvanced" class="ali-advanced" hidden>
-            <label class="ali-check"><input type="checkbox" id="aliFFreeShip" /> <span>Solo envío gratis</span></label>
+            <label class="ali-check"><input type="checkbox" id="aliFFreeShip" /> <span>Solo envío gratis declarado</span></label>
+            <label class="ali-check"><input type="checkbox" id="aliFFast" /> <span>Entrega en 3 días o menos</span></label>
             <label class="ali-check"><input type="checkbox" id="aliFChoice" /> <span>Solo AliExpress Choice / Almacén Local</span></label>
             <label class="ali-check"><input type="checkbox" id="aliFHot" /> <span>Solo con Comisión Hot (&gt; 0 %)</span></label>
             <label class="ali-check"><input type="checkbox" id="aliFSecondHand" /> <span>Solo segunda mano / reacondicionado</span></label>
@@ -2193,8 +2194,8 @@ const h = headerConfig[initialSection] || headerConfig.products;
   sólo expone funciones puras en `window`, no toca el DOM.
 -->
 <script>
-  import { caducarTemporales, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, storeTierOf } from '../utils/aliCatalogFilters';
-  window.tradylorAliFilters = { caducarTemporales, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, storeTierOf };
+  import { caducarTemporales, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, shippingCharge, storeTierOf } from '../utils/aliCatalogFilters';
+  window.tradylorAliFilters = { caducarTemporales, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, shippingCharge, storeTierOf };
 </script>
 
 <!-- Subpanel «Menú Top Selecciones» (fuera del condicional, como el script anterior; sólo actúa si existe #topSelectionsAdmin, que es exclusivo del admin). -->
@@ -6317,6 +6318,16 @@ function renderTableRows(products, resetPage = true) {
       return urls;
     }
 
+    /** Gastos de envío en claro; lo que la red no declara no se enseña como gratis. */
+    function aliGastos(product) {
+      const g = window.tradylorAliFilters?.shippingCharge?.(product);
+      if (!g) return null;
+      if (g.gasto === 'gratis') return 'Gratis, según la red';
+      if (g.gasto === 'condicionado') return `Gratis con condiciones: ${g.condicion}`;
+      if (g.gasto === 'coste') return `${g.importe} ${g.moneda || ''}`.trim();
+      return 'No indicados por la red';
+    }
+
     function productDetailRows(product) {
       const extraOf = (key) => {
         const raw = product.extra && product.extra[key];
@@ -6348,6 +6359,7 @@ function renderTableRows(products, resetPage = true) {
         ['Enlace de Compra Directa (Buy Now)', buyNow],
         ['Texto de envío', product.shippingInfo || extraOf('Texto de envío') || extraOf('Envío')],
         ['Días de envío', product.shippingDays ?? extraOf('Días de envío')],
+        ['Gastos de envío', aliGastos(product)],
         ['Origen de datos', product.estimated ? 'Estimado (API no cableada)' : 'API oficial'],
         ['Alta en catálogo', aliFmtDate(product.firstSeenAt)],
         ['URL del producto', product.productUrl],
@@ -6411,10 +6423,9 @@ function renderTableRows(products, resetPage = true) {
       const shippingInfo =
         (product.shippingInfo && String(product.shippingInfo).trim()) ||
         (shippingDays != null ? `Envío en ${shippingDays} días` : undefined);
-      const freeShipping =
-        typeof product.freeShipping === 'boolean'
-          ? product.freeShipping
-          : shippingDays != null && shippingDays <= 3;
+      // Sólo «gratis» si la red lo declara; el plazo no dice nada de los gastos (lib/envio.ts).
+      const gastos = window.tradylorAliFilters?.shippingCharge?.(product);
+      const freeShipping = gastos?.gasto === 'gratis' ? true : undefined;
       // Campos que la ficha del producto (formulario) espera recibir: Marca,
       // Especificaciones, Distribuidor, Enlace de afiliado final y Buy Now.
       const extraOf = (key) => {

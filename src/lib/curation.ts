@@ -19,6 +19,7 @@ import {
 import { clearDeletedIds } from './deletedProducts';
 import { recordProductDeletion } from './deletedIdentity';
 import { getProductNetwork } from './productNetwork';
+import { gastosDeFicha } from './envio';
 
 // ─── Parámetros de tracking/afiliación que se ignoran al comparar URLs ───────
 const TRACKING_PARAMS = new Set([
@@ -1116,7 +1117,7 @@ export function computeBadge(product: Product): string | undefined {
   const sales30d = Number(p.sales30d) || 0;
   const conversionScore = Number(p.conversion_score) || 0;
   const hsrScore = Number(p.hsrScore) || 0;
-  const freeShipping = p.freeShipping === true;
+  const freeShipping = p.freeShipping === true && gastosDeFicha(p).gasto === 'gratis';
   const shippingDays = Number(p.shippingDays);
   const iaCompleted = p.ia_status === 'completed';
 
