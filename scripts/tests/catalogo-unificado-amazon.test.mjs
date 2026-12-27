@@ -163,6 +163,20 @@ test('G07-G08 · alta oculta abierta: ficha retirada, sin contenido de Amazon, c
   assert.equal(readCatalog(dir).length, 2);
 });
 
+test('el mantenimiento diario no publica ni vigila una ficha oculta, y la IA no la recibe', async () => {
+  const { ejecutarMantenimiento } = await import('../../src/lib/comercio/mantenimiento.ts');
+  const { leerVigilados } = await import('../../src/lib/comercio/reverificacion.ts');
+  await ejecutarMantenimiento({ actor: 'prueba' });
+  const f = readCatalog(dir).filter((p) => p.asin);
+  assert.equal(f.length, 2);
+  assert.ok(f.every(esAltaOculta));
+  assert.deepEqual(Object.keys(leerVigilados()), []);
+  const { POST } = await import('../../src/pages/api/admin/enrich-bulk.ts');
+  const s = mockFetch(async () => { throw new Error('no se debe llamar a ninguna IA'); });
+  try { await POST({ request: apiRequest('/api/admin/enrich-bulk', { cookie, body: { ids: f.map((p) => p.id), productIds: f.map((p) => p.id), confirm: true } }) }); } finally { s(); }
+  assert.ok(readCatalog(dir).filter((p) => p.asin).every((p) => esAltaOculta(p) && p.description === ''));
+});
+
 test('enlaceConservable quita el título de la ruta y conserva todos los parámetros', () => {
   assert.equal(enlaceConservable('https://www.amazon.es/Un-Titulo/dp/B0SIM00001?tag=tradylor-21&linkCode=ogi&ascsubtag=z', 'B0SIM00001'), 'https://www.amazon.es/dp/B0SIM00001?tag=tradylor-21&linkCode=ogi&ascsubtag=z');
 });
