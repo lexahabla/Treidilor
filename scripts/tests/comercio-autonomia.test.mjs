@@ -51,18 +51,20 @@ test('reverificación: actualiza el precio de la misma variante y deja la dispon
   assert.equal(productos()[0].inStock, undefined, 'sin dato de existencias: ni «en stock» ni «agotado»');
 });
 
-test('otra variante → retirada reversible: no se sirve en la web, no se borra y se repone', async () => {
+test('otra variante → el precio deja de mostrarse, la ficha sigue y todo se repone', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: AHORA });
   reset();
   await rever({ p2: { skuId: 'otra' } });
   invalidateCatalogCache();
   assert.equal(productos().length, 8);
-  assert.equal(productos()[1].retirado.motivo, 'la_api_cotiza_otra_variante');
-  assert.ok(!getCatalogProducts().some((p) => p.id === 'p2'));
-  assert.equal(findCatalogProduct('p2'), undefined);
-  const r = await rever({}, new Date(AHORA.getTime() + 3_600_000));
-  assert.equal(r.repuestas, 1);
+  assert.equal(productos()[1].ofertaEnDuda.motivo, 'variante_distinta');
+  const vista = getCatalogProducts().find((p) => p.id === 'p2');
+  assert.deepEqual([vista.price, vista.precioOculto, vista.precioOcultoTienda, vista.lastPriceSync], [0, true, 'AliExpress', undefined]);
+  assert.equal(findCatalogProduct('p2').price, 0);
+  await rever({}, new Date(AHORA.getTime() + 3_600_000));
+  assert.equal(productos()[1].ofertaEnDuda, undefined);
   invalidateCatalogCache();
-  assert.ok(getCatalogProducts().some((p) => p.id === 'p2'));
+  assert.equal(getCatalogProducts().find((p) => p.id === 'p2').price, 22);
 });
 
 const dias = (n) => new Date(AHORA.getTime() + n * 86_400_000);
@@ -115,12 +117,14 @@ test('registro por grupo: intentos, respuesta y ausencias de cada consulta', asy
   assert.equal(r.grupos[0].error, 'respuesta_vacia');
 });
 
-test('un anuncio ausente sólo se retira a la segunda respuesta de la fuente', async () => {
+test('un anuncio ausente sólo se retira con la ausencia confirmada en dos días distintos', async () => {
   reset();
   await rever({});
   let r = await rever({ p3: { price: null } });
-  assert.equal(r.retiradas, 0);
+  assert.deepEqual([r.retiradas, r.ocultadas], [0, 1]);
   r = await rever({ p3: { price: null } });
+  assert.equal(r.retiradas, 0, 'el mismo día no cuenta dos veces');
+  r = await rever({ p3: { price: null } }, dias(3));
   assert.equal(r.retiradas, 1);
 });
 
@@ -175,7 +179,8 @@ test('director de fuentes: Temu desactivada, eBay pendiente y las nuevas sólo s
   assert.equal(F.listaDeFuentes().descubiertas[0].dominio, 'tienda.example');
 });
 
-test('portada: sólo elegibles, conserva la anterior, respeta al propietario y se puede recuperar', async () => {
+test('portada: sólo elegibles, conserva la anterior, respeta al propietario y se puede recuperar', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: AHORA }); // el catálogo público caduca precios con el reloj real
   reset();
   const doc = emptyDocument();
   const previa = { version: 1, publishedAt: '2026-11-11T00:00:00Z', blocks: [{ id: 'confianza', modality: 'editorial', format: 'banner', width: 12, title: 'Confianza', card: 'promocion', config: { headline: 'Por qué', variant: 'trust', items: [{ title: 'Fecha', text: 'En cada precio.' }] }, refs: [], visible: true }] };

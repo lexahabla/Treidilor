@@ -1,5 +1,6 @@
 import { findCatalogProductInterno } from './catalog';
 import { comprobacionEbay } from './ebay/caducidad';
+import { dudaDe } from './comercio/ofertaEnDuda';
 import { readAliCatalogUnified } from './aliexpressCatalog';
 import { claveDeAviso, enviarAviso, esperaReintentoMs, MAX_INTENTOS_ENVIO } from './envioAvisos';
 import { findRadarUserById } from './radarAuth';
@@ -77,7 +78,7 @@ export function resolveCurrentPrice(product: SavedProduct): CurrentPrice | null 
     // Una oferta verificada por el servicio de actualización cuya lectura ya no
     // es vigente NO dispara avisos (se espera a una nueva verificación).
     const ebay = comprobacionEbay(catalog);
-    if (ebay === null) return null;
+    if (ebay === null || dudaDe(catalog)) return null;
     const verifiedAt = ebay ?? (catalog.extra as Record<string, any> | undefined)?.refresh?.lastVerifiedAt;
     if (verifiedAt && freshnessOf(verifiedAt, DEFAULT_MAX_AGE_HOURS) === 'stale') return null;
     // Un precio recibido o cambiado por JSON (`extra.priceReading`) no está verificado: sólo se anuncia si el servicio

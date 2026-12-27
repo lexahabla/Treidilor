@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import { dataFile } from './paths';
 import { findCatalogProductInterno, productKey } from './catalog';
 import { comprobacionEbay } from './ebay/caducidad';
+import { dudaDe } from './comercio/ofertaEnDuda';
 import { getComparableOffers } from './comparableOffers';
 import { captureDateOf, formatDateEs } from './commercialClaims';
 import { activeSignal, freshnessOf, DEFAULT_MAX_AGE_HOURS, type PriceSignal } from './offerObservations';
@@ -205,7 +206,7 @@ export function priceStatusOf(productId: string, now: Date = new Date()): { cur:
   if (product.inStock === false) return { cur: null, reason: 'sin_stock' };
   if (product.currency && String(product.currency).toUpperCase() !== 'EUR') return { cur: null, reason: 'otra_moneda' };
   const ebay = comprobacionEbay(product, now.getTime());
-  if (ebay === null) return { cur: null, reason: 'lectura_caducada' };
+  if (ebay === null || dudaDe(product, now.getTime())) return { cur: null, reason: 'lectura_caducada' };
   const verifiedAt = ebay ?? (product.extra?.refresh?.lastVerifiedAt as string | undefined);
   if (verifiedAt && freshnessOf(verifiedAt, DEFAULT_MAX_AGE_HOURS, now) === 'stale') return { cur: null, reason: 'lectura_caducada' };
   const reading = product.extra?.priceReading;

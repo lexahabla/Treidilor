@@ -10,6 +10,8 @@ export const prerender = false;
 import PanelMotorComercial from '../../../components/admin/abastecimiento/PanelMotorComercial.astro';
 import PanelMantenimiento from '../../../components/admin/abastecimiento/PanelMantenimiento.astro';
 import PanelEbay from '../../../components/admin/abastecimiento/PanelEbay.astro';
+import PanelIncidencias from '../../../components/admin/abastecimiento/PanelIncidencias.astro';
+import { verIncidencias } from '../../../lib/comercio/reverificacion';
 import { diagnostico as diagnosticoEbay } from '../../../lib/ebay/vigilancia';
 import { vistaMantenimiento } from '../../../lib/comercio/mantenimiento';
 import { vistaMotor } from '../../../lib/comercio/motor';
@@ -58,6 +60,8 @@ let mantenimiento: ReturnType<typeof vistaMantenimiento> | null = null;
 try { mantenimiento = vistaMantenimiento(); } catch { mantenimiento = null; }
 let ebay: ReturnType<typeof diagnosticoEbay> | null = null;
 try { ebay = diagnosticoEbay(); } catch { ebay = null; }
+let incidencias: ReturnType<typeof verIncidencias> | null = null;
+try { incidencias = verIncidencias(); } catch { incidencias = null; }
 ---
 
 <Layout
@@ -80,6 +84,8 @@ try { ebay = diagnosticoEbay(); } catch { ebay = null; }
     <PanelMotorComercial vista={motor} error={errorMotor} />
 
     <PanelMantenimiento vista={mantenimiento} />
+
+    <PanelIncidencias vista={incidencias} />
 
     <PanelEbay vista={ebay} />
 

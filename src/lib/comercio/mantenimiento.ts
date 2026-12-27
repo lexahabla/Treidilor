@@ -50,6 +50,7 @@ import { leerEstadoMotor, leerProductosComerciales, rendimientoPorRaiz, reevalua
 import { actualizarPortada, leerEstadoPortada, productosARevisar } from './portada';
 import { filasEnCopia } from './feeds';
 import { leerFuentes, motivoDesactivada } from './fuentes';
+import { INCIDENCIAS } from './incidencias';
 import { leerVigilados, vigilar } from './reverificacion';
 
 export const ARCHIVO_MANTENIMIENTO = 'comercio-mantenimiento.json';
@@ -59,6 +60,8 @@ export const HORA_MANTENIMIENTO_UTC = 5;
 export const MINIMO_SUBCATEGORIA = MINIMO_SUBCATEGORIA_VISIBLE;
 export const MINIMO_RAIZ = 6;
 export const ALTAS_DIARIAS_VIGILANCIA = 25;
+/** Con muchas pendientes, un tercio al día (darlas de alta no consulta nada): ninguna ficha publicada espera más de unos días a que la vigilen. */
+const altasDeHoy = (pendientes: number): number => Math.max(ALTAS_DIARIAS_VIGILANCIA, Math.ceil(pendientes / 3));
 const MAX_EJECUCIONES = 60;
 const MAX_HALLAZGOS = 40;
 const MAX_INTENTOS_DIA = 3;
@@ -386,7 +389,7 @@ function preciosYDisponibilidad(ahora: Date, diasCaducado: number, corregir: boo
   const esAliExpress = (p: Any): boolean => p.network === 'aliexpress' || (!p.network && enlaceAliExpress(p));
   const pendientes = P.filter((p) => esAliExpress(p) && idAliExpress(p) && !vig[p.id]);
   let altas = 0;
-  if (corregir) for (const p of pendientes.slice(0, ALTAS_DIARIAS_VIGILANCIA)) {
+  if (corregir) for (const p of pendientes.slice(0, altasDeHoy(pendientes.length))) {
     vigilar({ productId: p.id, red: 'aliexpress', sourceId: idAliExpress(p)!, verificadoEn: null, inscritoEn: ahora.toISOString(), precio: typeof p.price === 'number' ? p.price : null } as never);
     altas++;
   }
@@ -399,6 +402,8 @@ function preciosYDisponibilidad(ahora: Date, diasCaducado: number, corregir: boo
   for (const [id, o] of sinDatos) hallar(t, { tipo: 'fuente_sin_datos_utiles', clase: 'detectado', objeto: id, detalle: `${o.estado.replace(/_/g, ' ').toLowerCase()}${o.incidencia ? `: ${String(o.incidencia).slice(0, 120)}` : ''}` });
   const retirados = Object.values(vig).filter((v) => v.retirado);
   for (const v of retirados) hallar(t, { tipo: 'retirada_por_reverificacion', clase: 'humano', objeto: v.productId, detalle: `${v.retirado!.motivo} (${v.retirado!.en.slice(0, 10)}). Reversible: se repone si vuelve a cumplir.` });
+  const enDuda = Object.values(vig).filter((v) => v.incidencia?.persona && !v.retirado);
+  for (const v of enDuda) hallar(t, { tipo: 'oferta_en_duda', clase: 'humano', objeto: v.productId, detalle: `${INCIDENCIAS[v.incidencia!.tipo].etiqueta} desde ${v.incidencia!.desde.slice(0, 10)}. Se decide en Abastecimiento, «Incidencias de las ofertas».` });
   t.datos = { porRed, vigiladas: Object.keys(vig).length, pendientesDeAlta: Math.max(0, pendientes.length - altas), altasHoy: altas, retiradasPorReverificacion: retirados.length, fuentesSinDatos: sinDatos.map(([k]) => k) };
   t.resumen = `${Object.keys(vig).length} fichas vigiladas (+${altas} hoy, ${Math.max(0, pendientes.length - altas)} pendientes de alta); ${retirados.length} retirada(s) por reverificación; ${sinDatos.length} fuente(s) sin datos útiles.`;
   return t;

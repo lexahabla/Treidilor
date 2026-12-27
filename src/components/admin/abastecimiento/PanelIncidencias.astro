@@ -1,0 +1,82 @@
+---
+/** TREIDILOR — Panel de abastecimiento · «Incidencias de las ofertas». Se pinta en el servidor; decidir va por /api/admin/abastecimiento/incidencias. */
+import BloquePlegable from '../BloquePlegable.astro';
+import { formatoFecha } from './datos';
+import type { verIncidencias } from '../../../lib/comercio/reverificacion';
+import { INCIDENCIAS } from '../../../lib/comercio/incidencias';
+
+export interface Props { vista: ReturnType<typeof verIncidencias> | null }
+const { vista: v } = Astro.props;
+const f = (x: string | null | undefined) => (x ? formatoFecha(x) : 'Nunca');
+const eur = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(n);
+const RETIRADA: Record<string, string> = { ausencia_confirmada: 'ausencia confirmada', la_api_no_devuelve_el_anuncio: 'el proveedor no lo devuelve', la_api_cotiza_otra_variante: 'otra variante', sin_verificacion_reciente: 'demasiado tiempo sin comprobar', sin_enlace_de_afiliado: 'sin afiliación', sin_existencias: 'agotado' };
+const personas = v?.filas.filter((x) => x.persona).length ?? 0;
+const TIENDA: Record<string, string> = { aliexpress: 'AliExpress', awin: 'Awin' };
+---
+
+<BloquePlegable id="ab-incidencias" nivel={2} variante="principal" icono="🩺" titulo="Incidencias de las ofertas"
+  descripcion="Qué ofertas publicadas no se han podido confirmar, por qué, y qué hace falta decidir.">
+  {!v ? <p class="ab-vacio">No se pudieron leer las incidencias.</p> : (
+    <div class="in" data-incidencias-panel>
+      <ul class="in-tarjetas">
+        <li><span class="in-etq">Abiertas</span><strong>{v.filas.length}</strong><span class="in-ayuda">de {v.vigiladas} fichas vigiladas.</span></li>
+        <li><span class="in-etq">Necesitan una decisión</span><strong>{personas}</strong><span class="in-ayuda">El resto se resuelve solo.</span></li>
+        <li><span class="in-etq">Recuperadas</span><strong>{v.recuperadas}</strong><span class="in-ayuda">Volvieron sin intervención.</span></li>
+        {Object.entries(v.proveedores).map(([red, p]) => <li><span class="in-etq">{TIENDA[red] ?? red}</span><strong>{p.ultimoError ? INCIDENCIAS[p.ultimoError.tipo].etiqueta : 'Responde'}</strong><span class="in-ayuda">Última respuesta: {f(p.ultimaRespuesta)}.</span></li>)}
+      </ul>
+      {v.filas.length === 0 ? <p class="ab-vacio">No hay ninguna incidencia abierta.</p> : (
+        <ul class="in-filas">{v.filas.map((x) => (
+          <li class="in-fila" data-incidencia={x.productId}>
+            <div class="in-cuerpo">
+              <p class="in-titulo"><strong>{x.titulo}</strong></p>
+              <p><span class:list={['in-tipo', x.persona && 'in-persona']}>{x.etiqueta}</span> {x.retirada ? `Retirada: ${RETIRADA[x.retirada] ?? x.retirada.replace(/_/g, ' ')}.` : x.precioOculto ? 'Visible sin precio.' : 'Visible con precio.'}</p>
+              <p class="in-ayuda">{x.explicacion}</p>
+              {x.lectura && <p>Publicado: <strong>{x.precio === null ? 'sin precio' : eur(x.precio)}</strong> · ahora ofrecen: <strong>{eur(x.lectura.precio)}</strong></p>}
+              <p class="in-ayuda">Última lectura correcta: {f(x.ultimaCorrecta)} · desde {f(x.desde)} · {x.dias} {x.dias === 1 ? 'día' : 'días'} · próxima: {f(x.proxima)}</p>
+              <details><summary>Pruebas ({x.evidencias.length})</summary><ul class="in-pruebas">{x.evidencias.map((e) => <li>{f(e.en)}: {e.detalle} <span class="in-ayuda">({e.fuente})</span></li>)}</ul></details>
+            </div>
+            <div class="in-acciones">
+              {x.url && <a class="in-boton" href={x.url} target="_blank" rel="noopener noreferrer nofollow">Abrir el anuncio</a>}
+              {x.aceptable && <button type="button" class="in-boton" data-incidencia-accion="aceptar">Es correcto</button>}
+              <button type="button" class="in-boton" data-incidencia-accion="comprobar">Comprobar antes</button>
+            </div>
+          </li>
+        ))}</ul>
+      )}
+      <p class="in-ayuda" role="status" data-incidencias-estado></p>
+    </div>
+  )}
+</BloquePlegable>
+
+<script>
+  const panel = document.querySelector<HTMLElement>('[data-incidencias-panel]'), estado = panel?.querySelector<HTMLElement>('[data-incidencias-estado]');
+  panel?.addEventListener('click', async (ev) => {
+    const b = (ev.target as Element).closest<HTMLButtonElement>('button[data-incidencia-accion]'), fila = b?.closest<HTMLElement>('[data-incidencia]'); if (!b || !fila || !estado) return;
+    b.disabled = true; estado.textContent = 'Guardando…';
+    try {
+      const r = await fetch('/api/admin/abastecimiento/incidencias', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: b.dataset.incidenciaAccion, id: fila.dataset.incidencia }) }); const d = await r.json();
+      estado.textContent = d.message ?? 'No se pudo guardar.'; if (!d.success) b.disabled = false; else b.textContent = 'Guardado';
+    } catch { estado.textContent = 'No se pudo conectar con el panel.'; b.disabled = false; }
+  });
+</script>
+
+<style>
+  .in { display: flex; flex-direction: column; gap: 0.8rem; font-size: 0.85rem; }
+  .in p { margin: 0; }
+  .in-tarjetas, .in-filas, .in-pruebas { list-style: none; margin: 0; padding: 0; }
+  .in-tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem; }
+  .in-tarjetas li { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.75rem 0.9rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-md); }
+  .in-etq { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-text-muted); }
+  .in-ayuda { font-size: 0.75rem; color: var(--color-text-muted); }
+  .in-filas { display: flex; flex-direction: column; }
+  .in-fila { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 0.85rem 0; border-bottom: 1px solid var(--color-border); }
+  .in-cuerpo { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+  .in-titulo { overflow-wrap: anywhere; }
+  .in-tipo { font-weight: 700; }
+  .in-tipo.in-persona::before { content: '● '; color: var(--color-warning, #f59e0b); }
+  .in-acciones { display: flex; flex-direction: column; gap: 0.4rem; flex: 0 0 9.5rem; }
+  .in-boton { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: 0.4rem 0.8rem; border-radius: var(--border-radius-sm); border: 1px solid var(--color-border-hover); background: var(--color-surface-subtle); color: var(--color-text-main); font: inherit; font-size: 0.82rem; font-weight: 700; text-decoration: none; cursor: pointer; }
+  .in-boton:disabled { opacity: 0.5; cursor: default; }
+  summary { cursor: pointer; }
+  @media (max-width: 640px) { .in-fila { flex-direction: column; } .in-acciones { flex: none; flex-direction: row; flex-wrap: wrap; width: 100%; } .in-acciones > * { flex: 1 1 8rem; } }
+</style>

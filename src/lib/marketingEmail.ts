@@ -21,6 +21,7 @@ import { getSmtpConfig, sendGenericMailSmtp } from './mailer';
 import { getAllRadarUsers, markBirthdayGreetingSent, markCartReminderSent } from './radarAuth';
 import { getRadar } from './radarStore';
 import { findCatalogProductInterno, productKey } from './catalog';
+import { dudaDe } from './comercio/ofertaEnDuda';
 import { esAmazonRestringido, esGuardadoDeAmazon } from './amazonCumplimiento';
 import type { PublicRadarUser } from './radarAuth';
 import type { PendingExit } from '../types/radar';
@@ -195,7 +196,7 @@ export function buildCartRecoveryHtml(name: string, exits: PendingExit[]): strin
         ? `${origin}/api/redirect?id=${encodeURIComponent(productKey(product))}&src=cart-reminder`
         : productUrl;
       const image = product?.image || '';
-      const price = product?.price;
+      const price = product && dudaDe(product) ? undefined : product?.price; // sin oferta demostrada no se envía un importe
       const merchant = product?.merchant || '';
       const money = typeof price === 'number' && price > 0
         ? `${price.toFixed(2)} €`

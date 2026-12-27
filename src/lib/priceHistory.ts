@@ -20,6 +20,7 @@
 
 import { esAmazonRestringido } from './amazonCumplimiento';
 import { esEbay } from './ebay/caducidad';
+import { dudaDe } from './comercio/ofertaEnDuda';
 import { caducidadActiva } from './ebay/config';
 import { readProductsFromFile, updateCatalog } from './productStore';
 
@@ -73,6 +74,8 @@ export function recordPricePoint(productId: string, price: number): boolean {
   if (esAmazonRestringido(target)) return false;
   // eBay vigilado: el historial lo escriben sólo sus lecturas reales (lib/ebay/vigilancia.ts), no las visitas.
   if (caducidadActiva() && esEbay(target)) return false;
+  // Oferta sin demostrar: el importe guardado no es el de hoy.
+  if (dudaDe(target)) return false;
   // Si la oferta se verifica con su fuente (servicio de actualización), el
   // histórico lo alimentan SÓLO esas lecturas confirmadas: el precio guardado
   // que ve un visitante no es una observación.

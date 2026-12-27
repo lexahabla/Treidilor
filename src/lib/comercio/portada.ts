@@ -54,7 +54,7 @@ export function productosElegibles(ahora = new Date()): Any[] {
   return Object.values(leerVigilados())
     .filter((v) => !v.retirado && !aRevisar.has(v.productId) && v.verificadoEn && ahora.getTime() - Date.parse(v.verificadoEn) <= HORAS_VIGENCIA * 3_600_000)
     .map((v) => porId.get(v.productId))
-    .filter((p): p is Any => Boolean(p && !p.retirado && typeof p.price === 'number' && p.price > 0 && p.category_id && hasAffiliateTracking(String(p.affiliateUrl ?? '')) && isSafeImageUrl(String(p.image ?? ''))));
+    .filter((p): p is Any => Boolean(p && !p.retirado && !p.ofertaEnDuda && typeof p.price === 'number' && p.price > 0 && p.category_id && hasAffiliateTracking(String(p.affiliateUrl ?? '')) && isSafeImageUrl(String(p.image ?? ''))));
 }
 
 export function temporada(ahora: Date): { tema: string; titular: string; rotulo: string; campana?: { titular: string; cifra: string; rotulo: string } } {

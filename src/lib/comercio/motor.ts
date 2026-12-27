@@ -30,6 +30,7 @@ import { asinsDeInvestigacion, buscarAmazon, registroDeAsin } from './amazon';
 import { puertaCatalogo } from '../networks/amazon/puertas';
 import { descubrirFuentes, leerFuentes, listaDeFuentes, motivoDesactivada, observar } from './fuentes';
 import { actualizarPortada, leerEstadoPortada } from './portada';
+import type { TipoIncidencia } from './incidencias';
 import { leerVigilados, marcarPrecioComprobado, reverificar, vigilar, type GrupoConsultado } from './reverificacion';
 import { cargarPolitica, evaluarCandidato, interruptorComercialActivo, motivosPublicacion, titulosCasiIdenticos } from '../abastecimiento/politica';
 import type { Candidato, Politica } from '../abastecimiento/tipos';
@@ -103,7 +104,7 @@ export interface Ejecucion {
   portada?: string;
   amazon?: string;
   /** Consultas de la reverificación de este ciclo (una entrada por grupo de AliExpress). */
-  reverificacion?: { revisadas: number; actualizadas: number; retiradas: number; grupos: GrupoConsultado[] };
+  reverificacion?: { revisadas: number; actualizadas: number; retiradas: number; grupos: GrupoConsultado[]; ocultadas?: number; confirmaciones?: number; incidencias?: Partial<Record<TipoIncidencia, number>> };
   publicacion: { mensaje: string; seleccion: string[]; excluidos: Record<string, number>; productos: string[] } | null;
   errores: string[];
   /** Fases en orden, con su inicio y duración; la última sin `ms` es la que estaba en curso si el ciclo se cortó. */
@@ -501,7 +502,7 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
     try {
       const r = await reverificar({ ahora, politica, fetchImpl: ctx.fetchImpl, detalleAliExpress: ctx.detalleAliExpress, pausaMs: ctx.pausaMs });
       Object.assign(ej.metricas, { revalidados: r.revisadas, actualizados: r.actualizadas, retirados: r.retiradas, repuestos: r.repuestas });
-      ej.reverificacion = { revisadas: r.revisadas, actualizadas: r.actualizadas, retiradas: r.retiradas, grupos: r.grupos };
+      ej.reverificacion = { revisadas: r.revisadas, actualizadas: r.actualizadas, retiradas: r.retiradas, grupos: r.grupos, ocultadas: r.ocultadas, confirmaciones: r.confirmaciones, incidencias: r.incidencias };
       r.errores.forEach((e) => fallo(`reverificacion:${e}`));
     } catch (error) { fallo(`reverificacion:${(error as Error).message}`); }
     guardarEjecucion(ej);

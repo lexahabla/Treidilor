@@ -27,6 +27,7 @@ export const prerender = false;
 import type { APIRoute } from 'astro';
 import { findCatalogProductInterno, getCatalogProductsInterno, productKey } from '../../lib/catalog';
 import { precioOculto } from '../../lib/amazonCumplimiento';
+import { dudaDe } from '../../lib/comercio/ofertaEnDuda';
 import { resolveOfferDestination } from '../../lib/offerRedirect';
 import { trackEvent } from '../../lib/analytics';
 import { buildPurchaseUrl } from '../../lib/purchaseUrl';
@@ -54,7 +55,7 @@ function buildClickPayload(
 ) {
   const base = { event: 'delegated_checkout_exit', id: product.id, slug: productKey(product), source: source || 'direct', clickedAt: new Date().toISOString() };
   // De Amazon sólo sale el clic: ni importe, ni textos, ni enlace de afiliado viajan a un servicio externo.
-  if (precioOculto(product)) return base;
+  if (precioOculto(product) || dudaDe(product)) return base;
   return {
     ...base,
     title: product.title,

@@ -260,7 +260,7 @@ export function publicStories(stories: readonly Story[], src: ReferenceSources, 
       // El texto de una historia es fijo: si habla de una ficha de Amazon, no se publica su importe, descuento ni valoración (lo guardado no cambia).
       const ficha = l?.type === 'product' ? src.products.get(l.target) : undefined;
       // Texto guardado: un importe de Amazon no se publica y uno de eBay, con la caducidad activa, no tiene fecha que lo respalde.
-      const deAmazon = esRedAmazon(ficha?.network) || (caducidadActiva() && esEbay(ficha)) || /\bamazon\b/i.test(`${sc.title} ${sc.text ?? ''}`);
+      const deAmazon = esRedAmazon(ficha?.network) || (caducidadActiva() && esEbay(ficha)) || Boolean(ficha && !ficha.price) /* oferta en duda */ || /\bamazon\b/i.test(`${sc.title} ${sc.text ?? ''}`);
       const title = deAmazon ? recortarClausulas(sc.title) : sc.title;
       const text = deAmazon ? recortarClausulas(sc.text) : sc.text;
       if (!title && !text && !href) continue;

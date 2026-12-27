@@ -13,6 +13,7 @@
  */
 import { CADUCA_ANUNCIO_MS, CADUCA_CONTENIDO_MS, caducidadActiva } from './config';
 import { claveVigilancia, vigilanciaEnMemoria, type Item } from './estado';
+import { sinDatosDeOferta } from '../comercio/ofertaEnDuda';
 
 type Any = Record<string, any>;
 export const esEbay = (p: unknown): boolean => /^ebay(?:$|[^a-z])/i.test(String((p as Any)?.network ?? '')) || /^https?:\/\/(?:[a-z0-9-]+\.)*ebay\.[a-z.]{2,6}\//i.test(String((p as Any)?.affiliateUrl ?? ''));
@@ -46,9 +47,7 @@ export function vistaEbay<T>(producto: T, item: Item | undefined, ahora: number)
     out.priceHistory = (p.priceHistory ?? []).filter((x: Any) => desde && String(x?.date) >= desde);
     return out as T;
   }
-  Object.assign(out, { price: 0, priceHistory: [], precioOculto: true, precioOcultoTienda: 'eBay', originalPrice: undefined, inStock: undefined, freeShipping: undefined, shippingInfo: undefined, condition: undefined, lastPriceSync: undefined, conversion_score: undefined });
-  if (p.pricing) out.pricing = { ...p.pricing, price: 0, currentPrice: 0, originalPrice: undefined, discountPercentage: undefined, priceLastChecked: undefined, stockStatus: undefined, freeShipping: undefined };
-  return out as T;
+  return sinDatosDeOferta(out, 'eBay') as T;
 }
 
 let memoria: { origen: unknown; clave: string; hasta: number; salida: unknown[] } | null = null;

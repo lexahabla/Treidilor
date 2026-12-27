@@ -126,11 +126,13 @@ test('reverificación: un alta nueva que falla no se retira de inmediato; una va
   assert.equal(r.retiradas, 0, 'no se retira en bloque');
   assert.ok(r.errores.some((x) => /retirada_masiva_aplazada/.test(x)));
   assert.ok(JSON.parse(fs.readFileSync(path.join(DATOS, 'products.json'), 'utf8')).every((p) => !p.retirado));
-  // una sola ficha que desaparece sí se retira (de forma reversible)
+  // una sola ficha que desaparece: el primer día, confirmado preguntando sólo por ella, se oculta el precio; el segundo se retira (reversible)
   const solo = productos.slice(0, 2);
   sembrar({ productos: solo });
   for (const p of solo) R.vigilar({ productId: p.id, red: 'aliexpress', sourceId: p.sourceId.slice(3), verificadoEn: hace(5), precio: 50 });
   r = await R.reverificar({ ahora, politica, pausaMs: 0, detalleAliExpress: detalle({ [solo[0].sourceId.slice(3)]: ok(50) }) });
+  assert.deepEqual([r.retiradas, r.ocultadas, r.confirmaciones], [0, 1, 1]);
+  r = await R.reverificar({ ahora: new Date(ahora.getTime() + 86_400_000), politica, pausaMs: 0, detalleAliExpress: detalle({ [solo[0].sourceId.slice(3)]: ok(50) }) });
   assert.equal(r.retiradas, 1);
 });
 
@@ -282,7 +284,8 @@ test('historias: sólo se regeneran con fichas de precio reciente; si el resulta
   else assert.equal(guardada.status, 'borrador', 'sin material presentable no se publica');
 });
 
-test('historias: las regeneradas nunca citan una ficha de Amazon, aunque su lectura sea de hoy', async () => {
+test('historias: las regeneradas nunca citan una ficha de Amazon, aunque su lectura sea de hoy', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: AHORA }); // el catálogo público caduca precios con el reloj real
   // Son las más baratas a propósito: el generador elegiría la primera como «el más económico del catálogo».
   const amazon = [1, 2, 3, 4].map((n) => producto(n, { id: `amazon-b0prueba0${n}`, network: 'amazon', affiliateUrl: `https://www.amazon.es/dp/B0PRUEBA0${n}`, price: 1 + n / 100, lastPriceSync: hace(0) }));
   const otras = [5, 6, 7, 8, 9, 10].map((n) => producto(n, { lastPriceSync: hace(0) }));

@@ -21,6 +21,7 @@ import { readDeletedIds, DELETED_FILE_PATH } from './deletedProducts';
 import { withResolvedBrand } from './brandResolve';
 import { sinRolesDePrecio, vistaPublica } from './amazonVistaPublica';
 import { conCaducidadEbay } from './ebay/caducidad';
+import { dudaDe, vistaEnDuda } from './comercio/ofertaEnDuda';
 
 const DATA_FILE_PATH = dataFile('products.json');
 
@@ -144,7 +145,8 @@ export function getCatalogProductsInterno(): Product[] {
 function cargarCatalogo(): NonNullable<typeof catalogCache> {
   // Caché por mtime: si ninguno de los dos ficheros cambió desde la última
   // llamada, se devuelve el resultado ya calculado (ver comentario arriba).
-  const cacheKey = `${statMtime(DATA_FILE_PATH)}:${statMtime(DELETED_FILE_PATH)}`;
+  // La fecha entra en la clave: un precio caduca aunque nadie escriba en el catálogo.
+  const cacheKey = `${statMtime(DATA_FILE_PATH)}:${statMtime(DELETED_FILE_PATH)}:${new Date().toISOString().slice(0, 10)}`;
   if (catalogCache && catalogCache.key === cacheKey) return catalogCache;
 
   // Lectura tolerante: si el JSON está a medio escribir, `readJsonArrayFile`
@@ -154,6 +156,7 @@ function cargarCatalogo(): NonNullable<typeof catalogCache> {
 
   const mergedRaw: unknown[] = [];
   const liveIds = new Set<string>();
+  const enDuda = new Map<string, unknown>(); // marca de la reverificación; la validación descarta los campos que no conoce
 
   const deletedIds = new Set(readDeletedIds());
 
@@ -170,6 +173,7 @@ function cargarCatalogo(): NonNullable<typeof catalogCache> {
     // asignados a categorías). El filtro de rechazo queda desactivado.
     // if (String((entry as Product).audit_status || '').trim() === 'rejected') continue;
 
+    if ((entry as { ofertaEnDuda?: unknown }).ofertaEnDuda) enDuda.set(probe.id, (entry as { ofertaEnDuda?: unknown }).ofertaEnDuda);
     const live = entry as Product;
     const curated = staticProducts.find((sp) => sp.id === probe.id);
 
@@ -188,8 +192,10 @@ function cargarCatalogo(): NonNullable<typeof catalogCache> {
     `[Catalog] Loaded ${merged.length} products (${mergedRaw.length} live + ${curatedOnly.length} curated)`
   );
 
-  const { visibles, duplicados } = separarDuplicados(merged);
-  const publicos = visibles.map((p) => vistaPublica(p));
+  const separados = separarDuplicados(merged);
+  const visibles = enDuda.size ? separados.visibles.map((p) => (enDuda.has(p.id) ? { ...p, ofertaEnDuda: enDuda.get(p.id) } : p)) : separados.visibles;
+  const { duplicados } = separados;
+  const publicos = visibles.map((p) => vistaPublica(dudaDe(p) ? vistaEnDuda(p) : p));
   const ocultas = new Set(publicos.filter((p) => (p as { precioOculto?: boolean }).precioOculto).map((p) => p.id));
   catalogCache = { products: publicos.map((p) => sinRolesDePrecio(p, (id) => ocultas.has(id))), internos: visibles, key: cacheKey, duplicados };
   return catalogCache;
@@ -235,7 +241,7 @@ export function productKey(product: Product): string {
  * nuevas basadas en slug (/producto/auriculares-wireless-pro).
  */
 export function findCatalogProduct(key?: string | null): Product | undefined {
-  return buscarFicha(key, getCatalogProducts(), (p) => conCaducidadEbay([vistaPublica(p)])[0]);
+  return buscarFicha(key, getCatalogProducts(), (p) => conCaducidadEbay([vistaPublica(dudaDe(p) ? vistaEnDuda(p) : p)])[0]);
 }
 
 /** Como `findCatalogProduct`, con los datos guardados completos. Mismas restricciones de uso que `getCatalogProductsInterno`. */
@@ -273,7 +279,7 @@ function buscarFicha(key: string | null | undefined, products: Product[], vista:
     });
     if (rawMatch && !rawMatch.retirado) {
       const probe = validateSingleProduct(rawMatch);
-      return vista((probe ?? rawMatch) as Product);
+      return vista((rawMatch.ofertaEnDuda ? { ...(probe ?? rawMatch), ofertaEnDuda: rawMatch.ofertaEnDuda } : probe ?? rawMatch) as Product);
     }
   } catch (err) {
     console.warn('[Catalog] Error en fallback de findCatalogProduct:', err);

@@ -76,7 +76,7 @@ export interface FilaCobertura {
 export interface FilaRaiz { id: string; nombre: string; fichas: number; validos: number; vendedores: number; sinProductos: number; insuficientes: number; suficientes: number }
 export interface Cobertura { generadoEn: string; objetivos: Objetivos; raices: FilaRaiz[]; subcategorias: FilaCobertura[]; sinSubcategoria: number }
 
-const SOLO_VERIFICACION = new Set(['precio_sin_verificar', 'precio_caducado']);
+const SOLO_VERIFICACION = new Set(['precio_sin_verificar', 'precio_caducado', 'oferta_en_duda']);
 const sumar = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1; };
 /** Subcategoría (nivel 2) del árbol a la que pertenece un id del árbol (subcategoría o familia). */
 const nivel2De = (id: string | null | undefined): string | null => (id ? rutaDe(id)[1]?.id ?? null : null);
