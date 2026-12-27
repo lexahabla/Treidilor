@@ -3,17 +3,22 @@
  * Lo pone sobre «Ver precio en Amazon» con su fecha, su hora y la exoneración que pide la Licencia §2(i), y lo quita al caducar (1 h). No se
  * guarda en ningún almacén del navegador.
  */
-interface Oferta { precio?: number; moneda?: string; condicion?: string; disponibilidad?: string; vendedor?: string; consultadoEn: string; caducaEn: string }
+interface Oferta { precio?: number; moneda?: string; condicion?: string; disponibilidad?: string; vendedor?: string; enlace: string; consultadoEn: string; caducaEn: string }
 
 export function montarOfertaOficial(): void {
   const bloque = document.querySelector<HTMLElement>('[data-oferta-oficial]'), importe = bloque?.querySelector<HTMLElement>('.price-main'), nota = bloque?.querySelector<HTMLElement>('[data-oferta-nota]');
   const avisoBase = bloque?.querySelector<HTMLElement>('.price-disclaimer');
   if (!bloque || !importe || !nota) return;
-  const propio = importe.textContent ?? ''; let hasta = 0, pidiendo = false;
+  const propio = importe.textContent ?? '', destino = importe.getAttribute('href'); let hasta = 0, pidiendo = false;
   const linea = (texto: string, clase: string) => { const p = document.createElement('p'); p.className = clase; p.textContent = texto; nota.append(p); };
-  const quitar = () => { hasta = 0; importe.textContent = propio; importe.classList.add('is-consulta'); nota.replaceChildren(); nota.hidden = true; if (avisoBase) avisoBase.hidden = false; };
+  /** Con dato oficial a la vista, el importe lleva a Amazon y a ningún otro sitio. */
+  const enlazar = (a: string | null) => {
+    if (!(importe instanceof HTMLAnchorElement)) return;
+    if (a) { importe.href = a; importe.target = '_blank'; importe.rel = 'sponsored nofollow noopener'; } else { importe.setAttribute('href', destino ?? ''); importe.removeAttribute('target'); importe.removeAttribute('rel'); }
+  };
+  const quitar = () => { hasta = 0; enlazar(null); importe.textContent = propio; importe.classList.add('is-consulta'); nota.replaceChildren(); nota.hidden = true; if (avisoBase) avisoBase.hidden = false; };
   const poner = (o: Oferta) => {
-    hasta = Date.parse(o.caducaEn); nota.replaceChildren();
+    hasta = Date.parse(o.caducaEn); enlazar(o.enlace); nota.replaceChildren();
     if (o.precio !== undefined) { importe.textContent = new Intl.NumberFormat('es-ES', { style: 'currency', currency: o.moneda ?? 'EUR' }).format(o.precio); importe.classList.remove('is-consulta'); } else { importe.textContent = propio; importe.classList.add('is-consulta'); }
     const detalle = [o.condicion, o.disponibilidad, o.vendedor && `Vendido por ${o.vendedor}`].filter(Boolean).join(' · ');
     if (detalle) linea(detalle, 'oferta-detalle');

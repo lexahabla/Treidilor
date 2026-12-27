@@ -8,7 +8,7 @@
  *   sincronizacion_masiva  sincronización general y build-catalog, que guardan lo recibido en la caché de afiliados
  *   acumulacion            conservar contenido de Amazon (Licencia §2(e)): aprobación escrita
  *   descubrimiento         búsquedas automáticas: rondas de abastecimiento y ciclo comercial (`comercio/motor.ts`)
- *   imagenes               enseñar en la tienda la foto oficial, por su enlace y sin guardarla (imagenes.ts)
+ *   imagenes               enseñar en la ficha la foto oficial, por su enlace y sin guardarla (imagenes.ts); en listados, además AMAZON_CREATORS_IMAGENES_LISTADOS
  *   ofertas                enseñar en la ficha el precio y la disponibilidad oficiales, como mucho 1 h y sin guardarlos (ofertas.ts)
  *   actualizacion          comprobar solo, cada cierto tiempo, que los ASIN publicados siguen existiendo (vigilancia.ts)
  *   publicacion            que una persona publique una ficha creada como oculta (lib/publicacionAmazon.ts)
@@ -26,8 +26,8 @@ const PERMISOS = {
   sincronizacion_masiva: [[CATALOGO, FALTA_CATALOGO], [APROBACION, FALTA_APROBACION]],
   acumulacion: [[APROBACION, FALTA_APROBACION]],
   descubrimiento: [['AMAZON_CREATORS_DESCUBRIMIENTO', 'el descubrimiento automático está desactivado'], [CATALOGO, FALTA_CATALOGO], [APROBACION, FALTA_APROBACION]],
-  imagenes: [['AMAZON_CREATORS_IMAGENES', 'las fotos oficiales en la tienda están desactivadas']],
   // Una web que también se ve en el móvil necesita la aprobación escrita de la Licencia §2(d) para enseñar contenido de Amazon.
+  imagenes: [['AMAZON_CREATORS_IMAGENES', 'las fotos oficiales en la tienda están desactivadas'], [APROBACION, FALTA_APROBACION]],
   ofertas: [['AMAZON_CREATORS_OFERTAS', 'los precios oficiales en la tienda están desactivados'], [APROBACION, FALTA_APROBACION]],
   actualizacion: [['AMAZON_CREATORS_ACTUALIZACION', 'la actualización automática está desactivada'], [APROBACION, FALTA_APROBACION]],
   publicacion: [['AMAZON_CREATORS_PUBLICACION', 'la publicación está desactivada'], [APROBACION, FALTA_APROBACION]],

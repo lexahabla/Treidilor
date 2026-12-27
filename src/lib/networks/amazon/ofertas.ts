@@ -15,6 +15,8 @@ export interface OfertaOficial {
   condicion?: string;
   disponibilidad?: string;
   vendedor?: string;
+  /** Página del producto en Amazon: el importe enlaza sólo ahí (Licencia §2(c)iii). */
+  enlace: string;
   consultadoEn: string; caducaEn: string;
 }
 
@@ -22,7 +24,7 @@ const CONDICION: Record<string, string> = { New: '', Used: 'Usado', Refurbished:
 const DISPONIBILIDAD: Record<string, string> = { IN_STOCK: 'En stock en Amazon', IN_STOCK_SCARCE: 'Quedan pocas unidades en Amazon', OUT_OF_STOCK: 'Agotado en Amazon', UNAVAILABLE: 'No disponible en Amazon', PREORDER: 'En reserva en Amazon', LEADTIME: 'Amazon lo envía más tarde', AVAILABLE_DATE: 'Disponible más adelante en Amazon' };
 
 /** Qué se puede decir de un producto. null = nada: se queda «Ver precio en Amazon». */
-export function presentable(item: Pick<ItemAmazon, 'ofertas'>): Omit<OfertaOficial, 'consultadoEn' | 'caducaEn'> | null {
+export function presentable(item: Pick<ItemAmazon, 'ofertas'>): Omit<OfertaOficial, 'enlace' | 'consultadoEn' | 'caducaEn'> | null {
   const o: OfertaAmazon | undefined = item.ofertas.find((x) => x.destacada); if (!o) return null;
   const condicion = o.condicion === undefined ? undefined : CONDICION[o.condicion] ?? o.condicion;
   // Sin saber si es nuevo, o si no lo paga cualquiera, no se enseña el importe.
@@ -35,6 +37,6 @@ export function presentable(item: Pick<ItemAmazon, 'ofertas'>): Omit<OfertaOfici
 export async function ofertasOficiales(pedidos: string[]): Promise<Record<string, OfertaOficial>> {
   return Object.fromEntries(Object.entries(await dePaso('ofertas', pedidos)).flatMap(([a, v]) => {
     const o = presentable(v.item);
-    return o ? [[a, { ...o, consultadoEn: new Date(Date.parse(v.ofertaCaducaEn) - 3_600_000).toISOString(), caducaEn: v.ofertaCaducaEn }]] : [];
+    return o ? [[a, { ...o, enlace: v.item.enlace, consultadoEn: new Date(Date.parse(v.ofertaCaducaEn) - 3_600_000).toISOString(), caducaEn: v.ofertaCaducaEn }]] : [];
   }));
 }

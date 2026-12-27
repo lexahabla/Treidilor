@@ -1,5 +1,5 @@
 /**
- * GET /api/amazon/ofertas?asins=A  (máx. 10) → { ofertas: { ASIN: { precio?, moneda?, condicion?, disponibilidad?, vendedor?, consultadoEn, caducaEn } } }
+ * GET /api/amazon/ofertas?asins=A  (máx. 10) → { ofertas: { ASIN: { precio?, moneda?, condicion?, disponibilidad?, vendedor?, enlace, consultadoEn, caducaEn } } }
  * Oferta destacada oficial, de paso, para las fichas PUBLICADAS de Amazon. Con el permiso cerrado (por defecto) responde 404. Sin caché en ningún punto.
  */
 import type { APIRoute } from 'astro';

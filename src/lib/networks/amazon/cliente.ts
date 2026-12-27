@@ -27,6 +27,8 @@ export const MAX_PAGINA = 10;
 type Any = Record<string, any>;
 export interface OpcionesCliente {
   credenciales: CredencialesAmazon;
+  /** Nombre del proceso cuando nadie lo pide a mano: las «Condiciones para agentes» exigen «Agent/nombre» en el user agent. */
+  agente?: string;
   fetchImpl?: typeof fetch;
   ahora?: () => number;
   dormir?: (ms: number) => Promise<void>;
@@ -110,7 +112,7 @@ async function pedir(operacion: 'getItems' | 'searchItems', cuerpo: Any, o: Opci
       return await conReintentos(o, async () => {
         comprobarEspera(clave, 'catalogo', ahora());
         await turno(ahora, o.dormir ?? esperar);
-        const r = await enviar(URL_API + operacion, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'x-marketplace': marketplace }, body: JSON.stringify({ partnerTag: etiqueta, marketplace, ...cuerpo }) }, 'catalogo', o);
+        const r = await enviar(URL_API + operacion, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'x-marketplace': marketplace, ...(o.agente ? { 'User-Agent': `Treidilor/1.0 Agent/${o.agente}` } : {}) }, body: JSON.stringify({ partnerTag: etiqueta, marketplace, ...cuerpo }) }, 'catalogo', o);
         if (!r.res.ok || !r.json) fallar(r, clave, 'catalogo', ahora());
         const j = r.json as Any;
         // Un 200 sin ninguna de las estructuras documentadas no se da por «sin resultados».

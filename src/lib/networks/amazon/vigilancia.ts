@@ -122,7 +122,7 @@ export async function pasadaAmazon(o: OpcionesPasada = {}): Promise<PasadaAmazon
     let parar = '';
     const preguntar = async (asins: string[]): Promise<ResultadoItems | null> => {
       try {
-        const x = await conCupoTienda('vigilancia', 4, () => { r.llamadas += 1; return getItems(asins, { credenciales, recursos }); });
+        const x = await conCupoTienda('vigilancia', 4, () => { r.llamadas += 1; return getItems(asins, { credenciales, recursos, agente: 'TreidilorVigilante' }); });
         recibir(x, ahora.getTime()); for (const i of x.items) recibidos.set(i.asin, i.asinPadre ?? null);
         for (const i of x.items) { if (!i.ofertas.length) r.ofertas.sinOferta += 1; else if (!i.ofertas.some((f) => f.destacada)) r.ofertas.sinDestacada += 1; else if (i.disponibilidad === 'out_of_stock') r.ofertas.agotadas += 1; }
         e.ultimaRespuesta = reloj().toISOString(); return x;

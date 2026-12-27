@@ -58,7 +58,7 @@ export async function buscarAmazon(palabras: string, opts: { fetchImpl?: typeof 
   const { credenciales, motivo } = resolverCredencialesAmazon(opts.env ? { env: opts.env, panel: null } : {});
   if (!credenciales) return { estado: 'sin_credenciales', mensaje: motivo, productos: [] };
   try {
-    const { items } = await searchItems({ palabras, recursos: RECURSOS.ciclo }, { credenciales, fetchImpl: opts.fetchImpl });
+    const { items } = await searchItems({ palabras, recursos: RECURSOS.ciclo }, { credenciales, fetchImpl: opts.fetchImpl, agente: 'TreidilorAbastecimiento' });
     const productos = items.map((i) => producto(i, opts.ahora ?? new Date()));
     return { estado: 'ok', mensaje: `${productos.length} producto(s).`, productos };
   } catch (error) {

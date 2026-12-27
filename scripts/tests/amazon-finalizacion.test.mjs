@@ -33,6 +33,7 @@ const { altaOculta, MOTIVO_ALTA_OCULTA } = await import('../../src/lib/altaOcult
 const P = await import('../../src/lib/publicacionAmazon.ts');
 const { getCatalogProducts } = await import('../../src/lib/catalog.ts');
 const rutaOfertas = await import('../../src/pages/api/amazon/ofertas.ts');
+const { resolverCredencialesAmazon } = await import('../../src/lib/networks/amazon/credenciales.ts');
 const rutaPublicar = await import('../../src/pages/api/admin/catalog/publicar-amazon.ts');
 const rutaCatalogo = await import('../../src/pages/api/admin/catalog/index.ts');
 const cookie = await adminCookie();
@@ -81,6 +82,7 @@ test('una sola llamada sirve la foto y el precio de la misma ficha, y nada queda
     const [f, o] = await Promise.all([imagenesOficiales([asin(1)]), rutaOfertas.GET({ url: new URL(`http://x/?asins=${asin(1)},B0AJENO001`) }).then((r) => r.json())]);
     assert.equal(s.vistas.length, 1);
     assert.match(f[asin(1)].url, /media-amazon/);
+    assert.match(f[asin(1)].enlace, /^https:\/\/www\.amazon\.es\/.*tag=tradylor-21&linkCode=/); assert.equal(o.ofertas[asin(1)].enlace, f[asin(1)].enlace);
     const x = o.ofertas[asin(1)];
     assert.deepEqual([x.precio, x.moneda, x.condicion, x.disponibilidad, x.vendedor], [49.9, 'EUR', undefined, 'En stock en Amazon', 'Vendedor Ficticio']);
     assert.equal(Date.parse(x.caducaEn) - Date.parse(x.consultadoEn), 3_600_000);
@@ -88,9 +90,17 @@ test('una sola llamada sirve la foto y el precio de la misma ficha, y nada queda
     assert.deepEqual(atributosOfertaOficial(ficha(1)), { 'data-oferta-oficial': asin(1) });
     sinContenidoEnDisco();
     assert.equal(consumoTienda().ultimas24h, 2, 'token y catálogo, en el cupo de la tienda');
-    abrir('IMAGENES');
+    abrir('IMAGENES', 'APROBACION_ESCRITA');
     assert.deepEqual(await ofertasOficiales([asin(1)]), {}, 'cerrar el permiso borra lo recibido');
   } finally { s.restore(); }
+});
+
+test('consultas automáticas: se identifican como agente; las de una persona, no', async () => {
+  const { getItems } = await import('../../src/lib/networks/amazon/cliente.ts'); const vistos = [];
+  const fetchImpl = async (u, o) => { if (String(u).includes('token')) return R({ access_token: 't', expires_in: 3600 }); vistos.push(o.headers['User-Agent'] ?? null); return R({ itemsResult: { items: [] } }); };
+  const { credenciales } = resolverCredencialesAmazon();
+  for (const agente of [undefined, 'TreidilorVigilante']) await getItems([asin(1)], { credenciales, fetchImpl, agente });
+  assert.deepEqual(vistos, [null, 'Treidilor/1.0 Agent/TreidilorVigilante']);
 });
 
 test('pasada una hora el precio no se enseña hasta volver a preguntar', async (t) => {

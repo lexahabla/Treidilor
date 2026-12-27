@@ -245,7 +245,7 @@ test('fotos: cerradas por defecto (404, sin atributo y sin llamar)', async () =>
 test('fotos con el permiso abierto: sólo fichas publicadas, un enlace con caducidad, sin repetir y sin tocar la ficha', async () => {
   fs.rmSync(path.join(dir, 'abastecimiento-estado.json'), { force: true });
   for (const f of fs.readdirSync(dir)) if (/estado/.test(f) && /abastecimiento/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
-  abrir('IMAGENES');
+  abrir('IMAGENES'); abrir('APROBACION_ESCRITA');
   const antes = fs.readFileSync(path.join(dir, 'products.json'), 'utf8');
   const s = amazon();
   const pedir = async (a) => rutaImagenes.GET({ url: new URL(`http://x/api/amazon/imagenes?asins=${a}`) });
@@ -262,8 +262,10 @@ test('fotos con el permiso abierto: sólo fichas publicadas, un enlace con caduc
     await pedir('B0PUB00001');
     assert.equal(s.vistas.length, 1);
     assert.deepEqual(atributosImagenOficial({ ...ficha(1), image: '/ilustraciones/producto-general.svg' }), { 'data-imagen-oficial': 'B0PUB00001' });
+    assert.deepEqual(atributosImagenOficial({ ...ficha(1), image: '/ilustraciones/producto-general.svg' }, true), {}, 'en listados, la tarjeta lleva a nuestra ficha: interruptor propio');
+    abrir('APROBACION_ESCRITA', false); assert.equal((await pedir('B0PUB00001')).status, 404, 'la web se ve en móvil: hace falta la aprobación escrita'); abrir('APROBACION_ESCRITA');
     assert.deepEqual(atributosImagenOficial({ network: 'ebay', sourceId: 'B0PUB00001', image: '/ilustraciones/producto-general.svg' }), {});
-    abrir('IMAGENES', false);
+    abrir('IMAGENES', false); abrir('APROBACION_ESCRITA', false);
     assert.equal((await pedir('B0PUB00001')).status, 404);
     const { imagenesOficiales } = await import('../../src/lib/networks/amazon/imagenes.ts');
     assert.deepEqual(await imagenesOficiales(['B0PUB00001']), {}, 'cerrar el permiso las olvida');
@@ -286,7 +288,7 @@ test('comercio que se enseña: ni «[object Object]» ni una empresa de transpor
 test('fotos: el lote se completa con lo más visitado, sin adelantar lo que aún tiene vida de sobra', async (t) => {
   const { imagenesOficiales } = await import('../../src/lib/networks/amazon/imagenes.ts');
   abrir('IMAGENES', false); await imagenesOficiales([]);
-  abrir('IMAGENES', true);
+  abrir('IMAGENES', true); abrir('APROBACION_ESCRITA');
   const s = amazon();
   try {
     await imagenesOficiales(['B0PUB00001']);
@@ -295,7 +297,7 @@ test('fotos: el lote se completa con lo más visitado, sin adelantar lo que aún
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 23.5 * 3_600_000 });
     await imagenesOficiales(['B0PUB00002']);
     assert.deepEqual(s.vistas.at(-1).itemIds, ['B0PUB00002', 'B0PUB00001'], 'el otro, a punto de caducar, viaja en la misma llamada');
-  } finally { s.restore(); abrir('IMAGENES', false); }
+  } finally { s.restore(); abrir('IMAGENES', false); abrir('APROBACION_ESCRITA', false); }
 });
 
 test('pasada una hora la oferta deja de valer y se borra, aunque la ficha siga vigente', async () => {

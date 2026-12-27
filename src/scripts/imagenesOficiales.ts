@@ -3,7 +3,7 @@
  * Sólo pide las de productos que están a la vista, de 10 en 10. El enlace no se guarda en ningún almacén: vive en esta página, se renueva
  * antes de caducar y, si no se puede, vuelve la ilustración propia.
  */
-interface Imagen { url: string; caducaEn: string }
+interface Imagen { url: string; enlace: string; caducaEn: string }
 const RENOVAR_ANTES_MS = 30 * 60_000;
 const LOTE = 10;
 
@@ -14,13 +14,20 @@ export function montarImagenesOficiales(): void {
   const cola = new Set<HTMLImageElement>();
   let espera = 0;
 
-  const nota = (img: HTMLImageElement, oficial: boolean) => { const n = img.closest('.product-gallery')?.querySelector<HTMLElement>('.gallery-note'); if (n) n.hidden = oficial; };
+  /** En la ficha, la foto oficial va con su enlace a Amazon (Licencia §2(c)iii). */
+  const nota = (img: HTMLImageElement, enlace?: string) => {
+    const n = img.closest('.product-gallery')?.querySelector<HTMLElement>('.gallery-note'); if (!n) return;
+    n.dataset.propia ??= n.textContent ?? '';
+    if (!enlace) { n.textContent = n.dataset.propia; return; }
+    const a = Object.assign(document.createElement('a'), { href: enlace, target: '_blank', rel: 'sponsored nofollow noopener', textContent: 'Ver el producto en Amazon' });
+    n.replaceChildren('Foto de Amazon. ', a);
+  };
   const ilustracion = (img: HTMLImageElement) => {
     vence.delete(img);
     if (!img.dataset.ilustracion) return;
     img.src = img.dataset.ilustracion;
     img.alt = img.dataset.altIlustracion ?? '';
-    nota(img, false);
+    nota(img);
   };
   const oficial = (img: HTMLImageElement, i: Imagen) => {
     img.dataset.ilustracion ??= img.getAttribute('src') ?? '';
@@ -29,7 +36,7 @@ export function montarImagenesOficiales(): void {
     img.src = i.url;
     img.alt = img.dataset.altIlustracion.replace(/^Ilustración:\s*/, '');
     vence.set(img, Date.parse(i.caducaEn));
-    nota(img, true);
+    nota(img, i.enlace);
   };
 
   const pedir = async () => {

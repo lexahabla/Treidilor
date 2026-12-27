@@ -1,5 +1,5 @@
 /**
- * GET /api/amazon/imagenes?asins=A,B  (máx. 10) → { imagenes: { ASIN: { url, caducaEn } } }
+ * GET /api/amazon/imagenes?asins=A,B  (máx. 10) → { imagenes: { ASIN: { url, enlace, caducaEn } } }
  * Fotos oficiales de paso para las fichas PUBLICADAS de Amazon. Con el permiso cerrado (por defecto) responde 404. Sin caché en ningún punto.
  */
 import type { APIRoute } from 'astro';
