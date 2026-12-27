@@ -3,6 +3,7 @@
  * TREIDILOR — Panel de abastecimiento · «Verificación de productos».
  * Todos los candidatos con su clase, lo que está demostrado y lo que falta. Empieza por el lote que más subcategorías abre. Una persona abre
  * el anuncio y lo verifica (uno a uno), o rechaza y corrige la subcategoría de varios a la vez.
+ * «Revisión rápida» enseña uno cada vez, con lo que falta, atajos de teclado y sin recargar; cada producto se sigue verificando por separado.
  * POST /api/admin/abastecimiento/verificar-candidato. No importa ni publica: eso lo hace el lote diario.
  */
 import BloquePlegable from '../BloquePlegable.astro';
@@ -27,10 +28,12 @@ const f = v?.filtros;
 /** Enlace al mismo panel con otros filtros (siempre vuelve a la primera página salvo que se diga). */
 const ir = (cambios: Record<string, string>) => {
   const q = new URLSearchParams();
-  const base: Record<string, string> = f ? { vvista: f.vista, vclase: f.clase, vnivel: f.nivel ?? '', vmotivo: f.motivo, vsub: f.sub, vtexto: f.texto } : {};
+  const base: Record<string, string> = f ? { vvista: f.vista, vclase: f.clase, vnivel: f.nivel ?? '', vmotivo: f.motivo, vsub: f.sub, vtexto: f.texto, vrapida: f.rapida ? '1' : '' } : {};
   for (const [k, x] of Object.entries({ ...base, ...cambios })) if (x) q.set(k, x);
   return `?${q}#ab-verificacion`;
 };
+const rapida = f?.rapida === true;
+const minutos = (s: number) => (s < 90 ? `${s} s` : `${(s / 60).toFixed(1).replace('.', ',')} min`);
 const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
 ---
 
@@ -39,7 +42,23 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
   {!v || !f ? (
     <p class="ab-vacio">No se pudo leer la lista de verificación{error ? `: ${error}` : ''}.</p>
   ) : (
-    <div class="vf" data-vf data-vf-maximo={MAXIMO_POR_LOTE}>
+    <div class="vf" data-vf data-vf-maximo={MAXIMO_POR_LOTE} data-vf-rapida={rapida ? '1' : undefined} data-vf-pagina={f.pagina} data-vf-paginas={v.paginas}>
+      {rapida ? (
+        <div class="vf-barra">
+          <p class="vf-progreso" role="status"><strong data-vf-quedan>{v.coincidencias}</strong> por revisar{v.ritmo.hoy > 0 && <> · {v.ritmo.hoy} hoy</>}{v.ritmo.medianaSegundos !== null && <> · {minutos(v.ritmo.medianaSegundos)} por producto</>}</p>
+          <div class="vf-barra-botones">
+            <button type="button" data-vf-tecla="k">Anterior <kbd>K</kbd></button>
+            <button type="button" data-vf-tecla="j">Saltar <kbd>J</kbd></button>
+            <button type="button" data-vf-tecla="r" aria-expanded="false" aria-controls="vf-rechazo">Rechazar <kbd>R</kbd></button>
+            <button type="button" data-vf-tecla="c" aria-expanded="false" aria-controls="vf-mover">Otra subcategoría <kbd>C</kbd></button>
+            <a href={ir({ vrapida: '', vpag: '' })}>Ver la lista</a>
+          </div>
+          <div id="vf-rechazo" class="vf-elegir" hidden role="group" aria-label="Motivo del rechazo">{MOTIVOS_RECHAZO.map((m, i) => <button type="button" data-vf-motivo-rapido={m}><kbd>{i + 1}</kbd> {m}</button>)}</div>
+          <div id="vf-mover" class="vf-elegir" hidden><label>Mover a <select data-vf-destino-rapido><option value="">Elige subcategoría</option>{raices.map((r) => <optgroup label={r}>{v.destinos.filter((d) => d.raiz === r).map((d) => <option value={d.id}>{d.nombre}</option>)}</optgroup>)}</select></label></div>
+          <p class="vf-aviso" role="status"><span data-vf-aviso-rapido></span> <button type="button" data-vf-deshacer hidden>Deshacer</button></p>
+          <p class="vf-teclas"><kbd>A</kbd> abrir el anuncio · <kbd>V</kbd> verificar · <kbd>B</kbd> usar el borrador · <kbd>Ctrl</kbd>+<kbd>Intro</kbd> guardar · <kbd>Esc</kbd> salir del campo</p>
+        </div>
+      ) : (<>
       <p class="vf-nota">
         Verificando <strong>{v.apertura.necesarios}</strong> candidatos se abrirían <strong>{v.apertura.abre}</strong> subcategorías más en la web
         (3 productos de 2 vendedores en cada una). Hay {v.apertura.suplentes} suplentes por si alguno no vale.
@@ -66,11 +85,15 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
         <button type="submit" class="btn-secondary btn-sm">Filtrar</button>
       </form>
 
-      <p class="vf-meta" role="status">{v.coincidencias} candidato(s) · página {f.pagina} de {v.paginas}</p>
+      <div class="vf-botones">
+        <a class="vf-ir-rapida" href={ir({ vrapida: '1', vpag: '' })}>Revisar uno a uno</a>
+        <p class="vf-meta" role="status">{v.coincidencias} candidato(s) · página {f.pagina} de {v.paginas}</p>
+      </div>
+      </>)}
 
-      {v.filas.length === 0 ? <p class="ab-vacio">Ningún candidato coincide con estos filtros.</p> : (
+      {v.filas.length === 0 ? <p class="ab-vacio">{rapida ? 'No queda nada por revisar aquí.' : 'Ningún candidato coincide con estos filtros.'}</p> : (
         <>
-          <div class="vf-lote" role="group" aria-label="Acciones para los marcados">
+          {!rapida && <div class="vf-lote" role="group" aria-label="Acciones para los marcados">
             <label class="vf-marca"><input type="checkbox" data-vf-todos /> Marcar la página</label>
             <span data-vf-marcados>0 marcados</span>
             <div class="vf-accion">
@@ -83,25 +106,26 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
             </div>
             <datalist id="vf-motivos">{MOTIVOS_RECHAZO.map((m) => <option value={m} />)}</datalist>
             <p class="vf-aviso" role="status" data-vf-aviso-lote></p>
-          </div>
+          </div>}
 
           <ul class="vf-lista">{v.filas.map((c) => (
-            <li class="vf-fila">
+            <li class="vf-fila" data-vf-fila={c.clave} data-vf-precio={c.precio ?? ''} hidden={rapida}>
               <div class="vf-cab">
-                <input type="checkbox" data-vf-marca value={c.clave} aria-label={`Marcar ${c.titulo.slice(0, 80)}`} />
-                {c.imagen && <img src={c.imagen} alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" />}
+                {!rapida && <input type="checkbox" data-vf-marca value={c.clave} aria-label={`Marcar ${c.titulo.slice(0, 80)}`} />}
+                {c.imagen && <img src={c.imagen} alt="" width={rapida ? 128 : 64} height={rapida ? 128 : 64} loading="lazy" referrerpolicy="no-referrer" />}
                 <div class="vf-datos">
                   <strong>{c.titulo}</strong>
+                  {c.impacto && <div class="vf-impacto">{c.impacto}</div>}
                   <div class="vf-meta">
-                    <span class:list={['vf-clase', `vf-clase--${LETRA[c.clase]}`]}>{ETIQUETA_CLASE[c.clase]}</span>
+                    {(!rapida || c.clase !== 'pendiente_actualizacion') && <span class:list={['vf-clase', `vf-clase--${LETRA[c.clase]}`]}>{ETIQUETA_CLASE[c.clase]}</span>}
                     {c.puesto && <span>{c.suplente ? 'Suplente' : 'Prioridad'} {c.puesto}</span>}
                     <span>{precio(c.precio, c.moneda)}</span><span>{c.comercio}</span><span>{c.red}</span>
                     {c.senales.ventas && <span>{c.senales.ventas.toLocaleString('es-ES')} ventas declaradas</span>}
-                    {c.enlace && <a href={c.enlace} target="_blank" rel="noopener noreferrer nofollow">Abrir el anuncio ↗</a>}
+                    {c.enlace && <a href={c.enlace} data-vf-anuncio target="_blank" rel="noopener noreferrer nofollow">Abrir el anuncio ↗</a>}
                   </div>
                   <div class="vf-meta">{c.subcategoria ?? 'Sin subcategoría'}{c.correccion ? ` (corregida por ${c.correccion.actor})` : c.confianza !== 'segura' ? ` (${c.confianza === 'probable' ? 'probable' : 'dudosa'})` : ''}{c.subcategoria && !c.destinoExiste && ' · no existe en administración'}</div>
-                  <div class="vf-meta"><strong>{ETIQUETA_NIVEL[c.nivel]}</strong>{c.nivelMotivo && <span>{etiquetaCandidato(c.nivelMotivo) === c.nivelMotivo.split(':')[0].replace(/_/g, ' ') ? c.nivelMotivo : etiquetaCandidato(c.nivelMotivo)}</span>}</div>
-                  {c.motivos.length > 0 && <div class="vf-porque">{[...new Set(c.motivos.map(etiquetaCandidato))].join(' · ')}</div>}
+                  {!rapida && <div class="vf-meta"><strong>{ETIQUETA_NIVEL[c.nivel]}</strong>{c.nivelMotivo && <span>{etiquetaCandidato(c.nivelMotivo) === c.nivelMotivo.split(':')[0].replace(/_/g, ' ') ? c.nivelMotivo : etiquetaCandidato(c.nivelMotivo)}</span>}</div>}
+                  {c.motivos.length > 0 && (!rapida || c.clase === 'revision_humana') && <div class="vf-porque">{[...new Set(c.motivos.map(etiquetaCandidato))].join(' · ')}</div>}
                   {c.duplicado && <div class="vf-porque">Se parece a la ficha publicada «{c.duplicado.titulo.slice(0, 100)}».</div>}
                   {c.copias > 0 && <div class="vf-meta">Otros {c.copias} anuncio(s) parecen el mismo producto.</div>}
                   {c.rechazo && <div class="vf-porque">Rechazado por {c.rechazo.actor}: {c.rechazo.motivo}</div>}
@@ -113,6 +137,10 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
                 {c.rechazo && <button type="button" class="btn-secondary btn-sm" data-vf-uno="restaurar" data-vf-clave={c.clave}>Restaurar</button>}
                 {c.correccion && <button type="button" class="btn-secondary btn-sm" data-vf-uno="quitar_correccion" data-vf-clave={c.clave}>Quitar corrección</button>}
               </div>
+              {rapida && (
+                <div class="vf-pendiente"><h4>Falta por comprobar</h4>
+                  <ul>{c.requisitos.filter((r) => r.obligatorio && r.estado !== 'probado').map((r) => <li class={`vf-req--${r.estado}`}><span aria-hidden="true">{ESTADO[r.estado][0]}</span><span>{r.nombre}<small>{evidencia(r)}</small></span></li>)}</ul></div>
+              )}
               <details>
                 <summary>Evidencias ({c.requisitos.filter((r) => r.estado === 'probado').length} de {c.requisitos.length} demostradas)</summary>
                 <div class="vf-evidencias">{GRUPOS.map(([nombre, es]) => {
@@ -126,7 +154,7 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
                 })}</div>
               </details>
               {c.verificable && (
-                <details>
+                <details open={rapida}>
                   <summary>{c.verificadoEn ? 'Volver a verificar' : 'Verificar este producto'}</summary>
                   <form class="vf-form" data-vf-form>
                     <input type="hidden" name="clave" value={c.clave} />
@@ -134,7 +162,7 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
                     <div class="vf-campos">
                       <label>Variante que has visto <input name="varianteNombre" required maxlength="200" value={c.sugerido?.varianteNombre || c.anterior?.varianteNombre} placeholder="p. ej. Negro · 128 GB, o Única" /></label>
                       <label>SKU (opcional) <input name="sku" maxlength="80" pattern="[\w.:\/\-]*" value={c.sugerido?.sku || c.anterior?.sku} /></label>
-                      <label>Precio en la página <input name="precio" required inputmode="decimal" placeholder={typeof c.precio === 'number' ? c.precio.toFixed(2).replace('.', ',') : ''} /></label>
+                      <label>Precio en la página <input name="precio" required inputmode="decimal" autocomplete="off" placeholder={typeof c.precio === 'number' ? c.precio.toFixed(2).replace('.', ',') : ''} /><small data-vf-compara>La API dice {precio(c.precio, c.moneda)}</small></label>
                       <fieldset><legend>Existencias</legend>
                         <label><input type="radio" name="disponibilidad" value="in_stock" required checked={c.sugerido?.existencias} /> Hay</label>
                         <label><input type="radio" name="disponibilidad" value="out_of_stock" /> Agotado</label>
@@ -143,7 +171,8 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
                     <label class="vf-desc"><span>Descripción tuya, en español, sin ofertas, garantías ni rankings. Entre 80 y 2000 caracteres; llevas <b data-vf-cuenta>{c.anterior?.descripcion.length ?? 0}</b>.</span>
                       <textarea name="descripcion" required minlength="80" maxlength="2000" rows="4">{c.anterior?.descripcion}</textarea>
                     </label>
-                    <label class="vf-conf"><input type="checkbox" name="nuevo" required /> El artículo es nuevo.</label>
+                    <button type="button" data-vf-borrador={c.borrador}>Usar el borrador</button>
+                    <label class="vf-conf"><input type="checkbox" name="nuevo" required checked={c.sugerido?.nuevo} /> El artículo es nuevo.</label>
                     {c.duplicado && <label class="vf-conf"><input type="checkbox" name="noEsDuplicado" required /> No es el mismo producto que la ficha a la que se parece.</label>}
                     <label class="vf-conf"><input type="checkbox" name="confirmo" required /> He abierto el anuncio, es de «{c.subcategoria}» y lo anterior es lo que he visto.</label>
                     <button type="submit" class="btn-primary btn-sm">Guardar verificación</button>
@@ -154,7 +183,8 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
             </li>
           ))}</ul>
 
-          {v.paginas > 1 && (
+          {rapida && <p class="ab-vacio" data-vf-fin hidden>Has pasado por todos. <button type="button" data-vf-saltados>Volver a los saltados</button></p>}
+          {!rapida && v.paginas > 1 && (
             <nav class="vf-paginas" aria-label="Páginas de candidatos">
               {f.pagina > 1 && <a class="btn-secondary btn-sm" href={ir({ vpag: String(f.pagina - 1) })}>Anterior</a>}
               {f.pagina < v.paginas && <a class="btn-secondary btn-sm" href={ir({ vpag: String(f.pagina + 1) })}>Siguiente</a>}
@@ -162,7 +192,7 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
           )}
         </>
       )}
-      {v.historial.length > 0 && (
+      {!rapida && v.historial.length > 0 && (
         <details>
           <summary>Últimas decisiones ({v.historial.length})</summary>
           <ul class="vf-hist">{v.historial.map((h) => <li>{fecha(h.en)} · {h.actor.replace(/^admin:/, '')} {ACCION[h.accion] ?? h.accion}{h.resultado === 'rechazada' ? ' (no se guardó)' : ''}{h.motivos[0] ? ` · ${h.motivos[0]}` : ''} · <code>{h.clave}</code></li>)}</ul>
@@ -173,12 +203,18 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
 </BloquePlegable>
 
 <script>
+  const pedir = async (cuerpo: Record<string, unknown>) => {
+    const res = await fetch('/api/admin/abastecimiento/verificar-candidato', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    const r = await res.json().catch(() => ({}));
+    return { ok: res.ok, texto: [r.message, ...(r.motivos ?? []).slice(1)].filter(Boolean).join(' ') || 'No se pudo completar.' };
+  };
+  /** Sustituye al envío normal en la revisión rápida: guarda sin recargar y pasa al siguiente. */
+  let alGuardar: ((form: HTMLFormElement, cuerpo: Record<string, unknown>) => void) | null = null;
   const enviar = async (cuerpo: Record<string, unknown>, aviso: HTMLElement | null) => {
     try {
-      const res = await fetch('/api/admin/abastecimiento/verificar-candidato', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
-      const r = await res.json().catch(() => ({}));
-      if (aviso) aviso.textContent = [r.message, ...(r.motivos ?? []).slice(1)].filter(Boolean).join(' ') || 'No se pudo completar.';
-      if (res.ok) window.setTimeout(() => window.location.reload(), 1500);
+      const r = await pedir(cuerpo);
+      if (aviso) aviso.textContent = r.texto;
+      if (r.ok) window.setTimeout(() => window.location.reload(), 1500);
     } catch {
       if (aviso) aviso.textContent = 'Error de red.';
     }
@@ -220,13 +256,110 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
       form.addEventListener('submit', (evento) => {
         evento.preventDefault();
         const d = new FormData(form);
-        enviar({
+        const cuerpo = {
           accion: 'verificar', clave: d.get('clave'), varianteNombre: d.get('varianteNombre'), sku: d.get('sku'),
           precio: Number(String(d.get('precio') ?? '').replace(',', '.')), disponibilidad: d.get('disponibilidad'),
           descripcion: d.get('descripcion'), confirmo: d.get('confirmo') === 'on', nuevo: d.get('nuevo') === 'on', noEsDuplicado: d.get('noEsDuplicado') === 'on',
-        }, form.querySelector<HTMLElement>('[data-vf-aviso]'));
+        };
+        if (alGuardar) alGuardar(form, cuerpo); else enviar(cuerpo, form.querySelector<HTMLElement>('[data-vf-aviso]'));
+      });
+      // Precio: se compara mientras se escribe con el que dio la API. El servidor lo vuelve a comprobar.
+      const campo = form.elements.namedItem('precio') as HTMLInputElement; const compara = form.querySelector<HTMLElement>('[data-vf-compara]');
+      const deLaApi = Number(form.closest<HTMLElement>('[data-vf-fila]')?.dataset.vfPrecio); const original = compara?.textContent ?? '';
+      const comparar = () => {
+        const n = Number(campo.value.trim().replace(',', '.')); const vacio = !campo.value.trim() || !Number.isFinite(n); const igual = Math.abs(n - deLaApi) < 0.005;
+        if (compara) { compara.textContent = vacio ? original : igual ? '✓ Coincide con la API' : '✕ No coincide: elige la variante con el precio de la API'; compara.dataset.estado = vacio ? '' : igual ? 'bien' : 'mal'; }
+      };
+      campo.addEventListener('input', comparar);
+      form.querySelector<HTMLButtonElement>('[data-vf-borrador]')?.addEventListener('click', (e) => {
+        if (!texto || (texto.value.trim() && !window.confirm('¿Sustituir lo escrito por el borrador?'))) return;
+        texto.value = (e.currentTarget as HTMLElement).dataset.vfBorrador ?? '';
+        texto.dispatchEvent(new Event('input', { bubbles: true })); texto.focus();
+        // Queda marcado lo que falta por escribir: al teclear se sustituye.
+        const i = texto.value.indexOf('[completa:'); if (i >= 0) texto.setSelectionRange(i, texto.value.length);
       });
     });
+
+    if (raiz.dataset.vfRapida) {
+      /* ── Revisión rápida ── Lo que está a medias y lo saltado se recuerda en este navegador; las decisiones, en el servidor. */
+      const DIA = 86_400_000;
+      const leer = (k: string): Record<string, any> => { try { return JSON.parse(localStorage.getItem(k) ?? '{}') ?? {}; } catch { return {}; } };
+      const guardar = (k: string, x: Record<string, any>) => { try { localStorage.setItem(k, JSON.stringify(x)); } catch { /* sin almacenamiento: se sigue sin recordar */ } };
+      const vivos = (x: Record<string, any>) => Object.fromEntries(Object.entries(x).filter(([, y]) => Date.now() - (y?.en ?? 0) < 2 * DIA));
+      const saltados = vivos(leer('vf-saltados')); const aMedias = vivos(leer('vf-a-medias'));
+      const filas = [...raiz.querySelectorAll<HTMLElement>('[data-vf-fila]')]; const hechos = new Set<string>();
+      const claveDe = (x: HTMLElement) => x.dataset.vfFila!;
+      const aviso = raiz.querySelector<HTMLElement>('[data-vf-aviso-rapido]')!; const deshacer = raiz.querySelector<HTMLButtonElement>('[data-vf-deshacer]')!;
+      const quedan = raiz.querySelector<HTMLElement>('[data-vf-quedan]')!; const fin = raiz.querySelector<HTMLElement>('[data-vf-fin]');
+      const pagina = Number(raiz.dataset.vfPagina); const paginas = Number(raiz.dataset.vfPaginas);
+      let actual: HTMLElement | null = null; let desde = 0; let ocupado = false; let ultimoRechazo = '';
+      const irAPagina = (n: number) => { const u = new URL(window.location.href); u.searchParams.set('vpag', String(n)); u.hash = 'ab-verificacion'; if (u.href === window.location.href) window.location.reload(); else window.location.href = u.href; };
+      const cerrar = () => raiz.querySelectorAll<HTMLElement>('.vf-elegir').forEach((x) => { x.hidden = true; raiz.querySelector(`[aria-controls="${x.id}"]`)?.setAttribute('aria-expanded', 'false'); });
+      const ver = (x: HTMLElement) => {
+        filas.forEach((y) => { y.hidden = y !== x; }); actual = x; desde = Date.now(); cerrar(); if (fin) fin.hidden = true;
+        guardar('vf-actual', { clave: claveDe(x), en: Date.now() });
+      };
+      const libre = (x: HTMLElement) => !hechos.has(claveDe(x)) && !saltados[claveDe(x)];
+      const siguiente = () => {
+        const i = actual ? filas.indexOf(actual) : -1;
+        const x = [...filas.slice(i + 1), ...filas.slice(0, Math.max(0, i))].find(libre);
+        if (x) return ver(x);
+        // Lo decidido sale de la lista: la misma página trae otros. Si todo se ha saltado, se pasa a la siguiente.
+        if (hechos.size) return irAPagina(pagina);
+        if (pagina < paginas) return irAPagina(pagina + 1);
+        filas.forEach((y) => { y.hidden = true; }); actual = null; if (fin) fin.hidden = false;
+      };
+      const decidido = (clave: string, texto: string, deshacible: boolean) => {
+        hechos.add(clave); delete aMedias[clave]; guardar('vf-a-medias', aMedias);
+        quedan.textContent = String(Math.max(0, Number(quedan.textContent) - 1));
+        aviso.textContent = texto; deshacer.hidden = !deshacible; siguiente();
+      };
+      const mandar = async (cuerpo: Record<string, unknown>, donde: HTMLElement, bien: (texto: string) => void) => {
+        if (ocupado) return; ocupado = true;
+        try { const r = await pedir(cuerpo); if (r.ok) bien(r.texto); else donde.textContent = r.texto; } catch { donde.textContent = 'Error de red: no se ha guardado.'; } finally { ocupado = false; }
+      };
+      alGuardar = (form, cuerpo) => { mandar({ ...cuerpo, segundos: Math.round((Date.now() - desde) / 1000) }, form.querySelector<HTMLElement>('[data-vf-aviso]')!, () => decidido(String(cuerpo.clave), 'Verificación guardada.', false)); };
+      const rechazar = (motivo: string) => { if (!actual) return; const clave = claveDe(actual); mandar({ accion: 'rechazar', claves: [clave], motivo }, aviso, () => { ultimoRechazo = clave; decidido(clave, `Rechazado: ${motivo}.`, true); }); };
+      deshacer.addEventListener('click', () => mandar({ accion: 'restaurar', claves: [ultimoRechazo] }, aviso, () => {
+        hechos.delete(ultimoRechazo); quedan.textContent = String(Number(quedan.textContent) + 1); aviso.textContent = 'Rechazo deshecho.'; deshacer.hidden = true;
+        const x = filas.find((y) => claveDe(y) === ultimoRechazo); if (x) ver(x);
+      }));
+      const abrir = (id: string) => { const x = raiz.querySelector<HTMLElement>('#' + id)!; const estaba = x.hidden; cerrar(); x.hidden = !estaba; raiz.querySelector(`[aria-controls="${id}"]`)?.setAttribute('aria-expanded', String(estaba)); if (estaba) x.querySelector<HTMLElement>('button, select')?.focus(); };
+      raiz.querySelectorAll<HTMLButtonElement>('[data-vf-motivo-rapido]').forEach((b) => b.addEventListener('click', () => rechazar(b.dataset.vfMotivoRapido!)));
+      raiz.querySelector<HTMLSelectElement>('[data-vf-destino-rapido]')?.addEventListener('change', (e) => {
+        const s = e.currentTarget as HTMLSelectElement; if (!s.value || !actual) return;
+        // Al cambiar de subcategoría cambia lo que se puede verificar: se vuelve a leer y se sigue en el mismo producto.
+        mandar({ accion: 'corregir', claves: [claveDe(actual)], subcategoriaId: s.value }, aviso, () => irAPagina(pagina));
+      });
+      const TECLAS: Record<string, () => void> = {
+        j: () => { if (!actual) return; saltados[claveDe(actual)] = { en: Date.now() }; guardar('vf-saltados', saltados); aviso.textContent = 'Saltado: lo tendrás al final.'; deshacer.hidden = true; siguiente(); },
+        k: () => { const i = actual ? filas.indexOf(actual) : filas.length; const x = filas.slice(0, i).reverse().find((y) => !hechos.has(claveDe(y))); if (x) { delete saltados[claveDe(x)]; guardar('vf-saltados', saltados); ver(x); } },
+        r: () => abrir('vf-rechazo'), c: () => abrir('vf-mover'),
+        a: () => actual?.querySelector<HTMLAnchorElement>('[data-vf-anuncio]')?.click(),
+        v: () => { const form = actual?.querySelector<HTMLFormElement>('[data-vf-form]'); (form && [...form.querySelectorAll<HTMLInputElement>('input:not([type=hidden]), textarea')].find((x) => x.required && x.type !== 'radio' && x.type !== 'checkbox' && !x.value))?.focus(); },
+        b: () => actual?.querySelector<HTMLButtonElement>('[data-vf-borrador]')?.click(),
+      };
+      raiz.querySelectorAll<HTMLButtonElement>('[data-vf-tecla]').forEach((b) => b.addEventListener('click', () => TECLAS[b.dataset.vfTecla!]()));
+      raiz.querySelector('[data-vf-saltados]')?.addEventListener('click', () => { guardar('vf-saltados', {}); irAPagina(1); });
+      document.addEventListener('keydown', (e) => {
+        const en = e.target as HTMLElement; const escribiendo = Boolean(en.closest?.('textarea, select, input:not([type=checkbox]):not([type=radio])'));
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { const form = en.closest?.<HTMLFormElement>('[data-vf-form]') ?? actual?.querySelector<HTMLFormElement>('[data-vf-form]'); if (form) { e.preventDefault(); form.requestSubmit(); } return; }
+        if (e.key === 'Escape') { cerrar(); if (escribiendo) en.blur(); return; }
+        if (escribiendo || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+        const n = Number(e.key); const motivos = raiz.querySelector<HTMLElement>('#vf-rechazo');
+        if (motivos && !motivos.hidden && n >= 1) { const b = motivos.querySelectorAll<HTMLButtonElement>('button')[n - 1]; if (b) { e.preventDefault(); b.click(); } return; }
+        const accion = TECLAS[e.key.toLowerCase()]; if (accion) { e.preventDefault(); accion(); }
+      });
+      const CAMPOS = ['varianteNombre', 'sku', 'precio', 'descripcion'];
+      filas.forEach((x) => {
+        const form = x.querySelector<HTMLFormElement>('[data-vf-form]'); if (!form) return;
+        const previo = aMedias[claveDe(x)]?.campos; const campo = (k: string) => form.elements.namedItem(k) as HTMLInputElement | null;
+        if (previo) for (const k of CAMPOS) if (typeof previo[k] === 'string' && campo(k)) { campo(k)!.value = previo[k]; campo(k)!.dispatchEvent(new Event('input')); }
+        form.addEventListener('input', () => { aMedias[claveDe(x)] = { en: Date.now(), campos: Object.fromEntries(CAMPOS.map((k) => [k, campo(k)?.value ?? ''])) }; guardar('vf-a-medias', aMedias); });
+      });
+      const ultimo = leer('vf-actual').clave; const x = filas.find((y) => claveDe(y) === ultimo && libre(y)) ?? filas.find(libre);
+      if (x) ver(x); else if (filas.length) siguiente();
+    }
   }
 </script>
 
@@ -278,12 +411,32 @@ const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
   .vf .btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
   .vf :is(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
   .vf-form { padding: 0.5rem 0; display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.84rem; align-items: flex-start; }
-  .vf-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0.7rem; width: 100%; align-items: end; }
-  .vf-campos fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 0.9rem; min-height: 40px; align-items: center; }
-  .vf-campos legend { font-size: 0.8rem; color: var(--color-text-muted); float: left; }
+  .vf-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0.7rem; width: 100%; align-items: start; }
+  .vf-campos fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 0.9rem; flex-wrap: wrap; min-height: 40px; align-items: center; }
+  .vf-campos legend { font-size: 0.8rem; color: var(--color-text-muted); padding: 0; }
   .vf-campos fieldset label { flex-direction: row; align-items: center; color: var(--color-text-main); }
   .vf-desc { width: 100%; }
   .vf-hist { font-size: 0.8rem; overflow-wrap: anywhere; }
   .vf-hist li { padding: 0.2rem 0; }
   .vf-paginas { display: flex; gap: 0.6rem; }
+  .vf-botones .vf-meta { align-self: center; }
+  .vf-ir-rapida { display: inline-flex; align-items: center; min-height: 40px; padding: 0.4rem 1rem; border-radius: var(--border-radius-sm); background: var(--color-primary); color: #fff; font-size: 0.84rem; font-weight: 700; text-decoration: none; }
+  .vf-impacto { font-size: 0.84rem; font-weight: 600; }
+  .vf small { font-size: 0.76rem; color: var(--color-text-muted); }
+  .vf [data-estado='bien'] { color: var(--color-success, #22c55e); }
+  .vf [data-estado='mal'] { color: var(--color-danger, #ef4444); }
+  .vf [hidden] { display: none !important; }
+  .vf-barra { display: flex; flex-direction: column; gap: 0.6rem; }
+  .vf-progreso, .vf-teclas { margin: 0; font-size: 0.88rem; }
+  .vf-teclas { font-size: 0.78rem; color: var(--color-text-muted); line-height: 1.9; }
+  .vf-barra-botones, .vf-elegir { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .vf-barra-botones button, .vf-elegir button { gap: 0.45rem; }
+  .vf-barra-botones a { color: var(--color-primary); font-size: 0.84rem; padding: 0.6rem 0.4rem; }
+  .vf-elegir label { flex: 1 1 260px; font-size: 0.8rem; }
+  .vf kbd { font: inherit; font-size: 0.74rem; padding: 0.05rem 0.4rem; border: 1px solid var(--color-border-hover); border-radius: 4px; color: var(--color-text-muted); }
+  .vf-pendiente h4 { margin: 0.4rem 0 0.2rem; font-size: 0.84rem; }
+  .vf-pendiente ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; font-size: 0.84rem; }
+  .vf-pendiente li { display: flex; gap: 0.45rem; }
+  .vf-pendiente small { display: block; }
+  @media (hover: none) { .vf-teclas, .vf kbd { display: none; } }
 </style>

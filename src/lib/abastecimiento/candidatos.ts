@@ -41,6 +41,7 @@ import { matchDeletedProduct } from '../deletedIdentity';
 import type { Candidato, ResultadoClasificacion } from './tipos';
 import type { Clasificador } from './clasificacion';
 import type { Correccion } from './memoria';
+import { comprobarFeed } from './comprobacion';
 
 type Any = Record<string, any>;
 
@@ -302,6 +303,8 @@ export function construirCandidato(p: Any, opts: OpcionesCandidatos, ctx: { cata
     ? 'publicado'
     : duros.length ? 'descartado' : motivos.some((m) => m.startsWith('revision:')) ? 'revision' : 'valido';
 
+  // Awin entrega el catálogo de la tienda: lo que ésta declara (existencias, estado) vale como dato suyo.
+  const delFeed = red === 'awin' && sincronizadoEn ? comprobarFeed({ precio, moneda, mercado }, { red, existencias: p.availability ?? null, condicion: condicion || null, leidoEn: sincronizadoEn }) : null;
   return {
     clave,
     red,
@@ -322,7 +325,7 @@ export function construirCandidato(p: Any, opts: OpcionesCandidatos, ctx: { cata
     envioAMercado,
     disponible,
     verificacion: p.verificacion && typeof p.verificacion === 'object' ? p.verificacion : null,
-    ...(p.comprobacion && typeof p.comprobacion === 'object' ? { comprobacion: p.comprobacion } : {}),
+    ...(p.comprobacion && typeof p.comprobacion === 'object' ? { comprobacion: p.comprobacion } : delFeed ? { comprobacion: delFeed } : {}),
     origen: { archivo: opts.archivo ?? 'affiliate-catalog.json', sincronizadoEn },
     estado,
     motivos: motivos.map((m) => m.replace(/^revision:/, '')),

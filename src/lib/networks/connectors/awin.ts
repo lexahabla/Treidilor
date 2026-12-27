@@ -464,6 +464,8 @@ function toNumber(value: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+/** Textos que afirman existencias. Uno que no se reconoce (p. ej. «consultar») no las demuestra. */
+const HAY_EXISTENCIAS = /^\s*(in[ _-]?stock|instock|en stock|con stock|disponible|available|yes|y|true|s[ií]|[1-9]\d*)\s*$/i;
 function parseStock(value: string): boolean {
   if (!value) return true;
   return !/(sin stock|agotad|no disponible|unavailable|outofstock|out of stock|nostock|^no$|^0$|^false$)/i.test(value);
@@ -589,7 +591,7 @@ function mapFeedRow(row: FeedRow, feed: AwinFeed, syncedAt: string, mercado: str
     discountPercentage,
     inStock: parseStock(pick(row, ...FEED_ALIASES.stock)),
     // Sin columna de existencias la disponibilidad es desconocida: nunca «en stock» por omisión.
-    availability: !pick(row, ...FEED_ALIASES.stock) ? 'unknown' : parseStock(pick(row, ...FEED_ALIASES.stock)) ? 'in_stock' : 'out_of_stock',
+    availability: !parseStock(pick(row, ...FEED_ALIASES.stock) || 'sin columna') ? 'out_of_stock' : HAY_EXISTENCIAS.test(pick(row, ...FEED_ALIASES.stock)) ? 'in_stock' : 'unknown',
     commissionRate,
     estimatedCommission,
     epc: toNumber(pick(row, ...FEED_ALIASES.epc)),

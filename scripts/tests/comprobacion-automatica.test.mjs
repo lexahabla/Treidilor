@@ -139,6 +139,6 @@ test('ronda: comprueba los prioritarios dentro del cupo, guarda lo que dice la A
     assert.equal(con[0].comprobacion.sku, '12000031234567891', 'el SKU largo no pierde dígitos'); assert.equal(con[0].comprobacion.existencias.estado, 'sin_respuesta');
     assert.equal(fs.readFileSync(path.join(DATOS, 'products.json'), 'utf8'), '[]');
     const vista = B.bandeja({ filas: D.vistaDescubrimiento(manana).subcategorias.subcategorias, filtros: B.leerFiltros(new URLSearchParams('vnivel=automatica_parcial')), ahora: manana, politica: p });
-    assert.equal(vista.coincidencias, con.length, JSON.stringify(vista.porNivel)); assert.deepEqual(vista.filas[0].sugerido, { varianteNombre: 'Negro', sku: '12000031234567891', existencias: false });
+    assert.equal(vista.coincidencias, con.length, JSON.stringify(vista.porNivel)); assert.deepEqual(vista.filas[0].sugerido, { varianteNombre: 'Negro', sku: '12000031234567891', existencias: false, nuevo: false });
   } finally { restaurar(); }
 });

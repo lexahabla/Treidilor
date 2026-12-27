@@ -19,7 +19,7 @@ import { seleccionarParaCobertura, type FilaCobertura, type Senales } from './se
 import { comprobacionVigente } from './comprobacion';
 import { agruparMismoProducto, nivelDe, posiblesDuplicados, soloFaltaVerificar, triar, type Clase, type Nivel, type Requisito, type Triaje } from './triaje';
 import type { Candidato, Politica } from './tipos';
-import { candidatosVigentes, enlaceDirecto, historialVerificacion, registrar, verificable, verificacionesAnteriores, type AccionRegistrada, type RegistroVerificacion, type VerificacionAnterior } from './verificacion';
+import { borradorDescripcion, candidatosVigentes, enlaceDirecto, historialVerificacion, registrar, ritmoVerificacion, verificable, verificacionesAnteriores, type AccionRegistrada, type RegistroVerificacion, type RitmoVerificacion, type VerificacionAnterior } from './verificacion';
 
 export const POR_PAGINA = 20;
 export const MAXIMO_POR_LOTE = 50;
@@ -29,7 +29,7 @@ export const MOTIVOS_RECHAZO = ['Recambio o accesorio, no el aparato', 'Duplicad
 /** Orden para enseñar los niveles, del más cercano a publicarse al más lejano. */
 export const NIVELES_VISIBLES: readonly Nivel[] = ['verificado_por_persona', 'automatica_completa', 'automatica_parcial', 'pendiente_humana', 'informacion_insuficiente', 'caducada', 'duplicado', 'incompatible', 'rechazado'];
 
-export interface FiltrosBandeja { vista: 'prioritarios' | 'todos'; clase: Clase | ''; nivel?: Nivel | ''; motivo: string; sub: string; texto: string; pagina: number }
+export interface FiltrosBandeja { vista: 'prioritarios' | 'todos'; clase: Clase | ''; nivel?: Nivel | ''; motivo: string; sub: string; texto: string; pagina: number; /** Uno a uno: sólo lo que espera una decisión. */ rapida?: boolean }
 export function leerFiltros(q: URLSearchParams): FiltrosBandeja {
   const clase = q.get('vclase') ?? '';
   const hayFiltro = ['vclase', 'vnivel', 'vmotivo', 'vsub', 'vtexto'].some((k) => q.get(k));
@@ -38,6 +38,7 @@ export function leerFiltros(q: URLSearchParams): FiltrosBandeja {
     clase: (['verificado', 'revision_humana', 'rechazado', 'pendiente_actualizacion'] as const).find((c) => c === clase) ?? '',
     nivel: NIVELES_VISIBLES.find((n) => n === q.get('vnivel')) ?? '',
     motivo: (q.get('vmotivo') ?? '').slice(0, 80), sub: (q.get('vsub') ?? '').slice(0, 120), texto: (q.get('vtexto') ?? '').trim().slice(0, 80),
+    rapida: q.get('vrapida') === '1',
     pagina: Math.max(1, Math.min(9999, Number.parseInt(q.get('vpag') ?? '1', 10) || 1)),
   };
 }
@@ -46,7 +47,11 @@ export interface FilaBandeja {
   clave: string; titulo: string; precio: number | null; moneda: string | null; red: string; comercio: string; imagen: string | null; enlace: string | null;
   clase: Clase; nivel: Nivel; nivelMotivo: string; motivos: string[]; requisitos: Requisito[]; verificable: boolean;
   /** Lo que ya ha demostrado una API: se ofrece relleno, pero lo confirma la persona. */
-  sugerido: { varianteNombre: string; sku: string; existencias: boolean } | null;
+  sugerido: { varianteNombre: string; sku: string; existencias: boolean; nuevo: boolean } | null;
+  /** Principio de descripción con lo que dice el anuncio; incompleto a propósito. */
+  borrador: string;
+  /** Qué cambia en la web si se verifica. */
+  impacto: string | null;
   subcategoriaId: string | null; subcategoria: string | null; confianza: string;
   /** Subcategoría que existe en administración: sin ella el lote no puede importarlo. */
   destinoExiste: boolean;
@@ -59,7 +64,7 @@ export interface Bandeja {
   porClase: Record<Clase, number>; porNivel: Partial<Record<Nivel, number>>; motivos: Array<{ motivo: string; n: number }>; subcategorias: Array<{ id: string; nombre: string; raiz: string; n: number }>;
   destinos: Array<{ id: string; nombre: string; raiz: string }>;
   apertura: { abre: number; necesarios: number; suplentes: number; sinReserva: Array<{ nombre: string; motivo: string }> };
-  historial: RegistroVerificacion[]; diasValidez: number;
+  historial: RegistroVerificacion[]; diasValidez: number; ritmo: RitmoVerificacion;
 }
 
 const sinDetalle = (m: string) => m.split(':')[0];
@@ -97,6 +102,13 @@ export function bandeja(e: { filas: FilaCobertura[]; filtros: FiltrosBandeja; ca
   const N = new Map(candidatos.map((c) => [c.clave, nivelDe(T.get(c.clave)!)]));
   const copias = new Map<string, number>(); for (const g of grupo.values()) copias.set(g, (copias.get(g) ?? 0) + 1);
   const elegido = new Map(sel.elegidos.map((x) => [x.clave, x]));
+  const porVerificar = (clave: string) => T.get(clave)!.clase !== 'verificado';
+  const apertura = new Map(sel.aperturas.map((a) => [a.id, { nombre: a.nombre, faltan: a.elegidos.filter(porVerificar).length, abre: a.abre }]));
+  const impactoDe = (clave: string): string | null => {
+    const x = elegido.get(clave); const a = x && apertura.get(x.subcategoriaId);
+    if (!x || !a?.abre) return null;
+    return !x.titular ? `Suplente de «${a.nombre}»` : a.faltan <= 1 ? `Es el último que falta para abrir «${a.nombre}»` : `Faltan ${a.faltan} para abrir «${a.nombre}»`;
+  };
 
   const porClase: Record<Clase, number> = { verificado: 0, revision_humana: 0, rechazado: 0, pendiente_actualizacion: 0 };
   const porNivel: Partial<Record<Nivel, number>> = {};
@@ -109,7 +121,7 @@ export function bandeja(e: { filas: FilaCobertura[]; filtros: FiltrosBandeja; ca
   const { filtros: f } = e; const texto = f.texto.toLowerCase();
   const lista = candidatos.filter((c) => {
     const t = T.get(c.clave)!;
-    return (f.vista === 'todos' || elegido.has(c.clave)) && (!f.clase || t.clase === f.clase) && (!f.nivel || N.get(c.clave)!.nivel === f.nivel) && (!f.motivo || t.motivos.some((m) => sinDetalle(m) === f.motivo))
+    return (!f.rapida || (t.clase !== 'verificado' && t.clase !== 'rechazado')) && (f.vista === 'todos' || elegido.has(c.clave)) && (!f.clase || t.clase === f.clase) && (!f.nivel || N.get(c.clave)!.nivel === f.nivel) && (!f.motivo || t.motivos.some((m) => sinDetalle(m) === f.motivo))
       && (!f.sub || subDe(c)?.id === f.sub) && (!texto || c.titulo.toLowerCase().includes(texto) || c.comercio.toLowerCase().includes(texto) || c.clave.includes(texto));
   }).sort((a, b) => (elegido.get(a.clave)?.puesto ?? 1e9) - (elegido.get(b.clave)?.puesto ?? 1e9) || (senales.get(b.clave)?.ventas ?? 0) - (senales.get(a.clave)?.ventas ?? 0) || a.clave.localeCompare(b.clave));
   const paginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA)); const pagina = Math.min(f.pagina, paginas);
@@ -121,7 +133,8 @@ export function bandeja(e: { filas: FilaCobertura[]; filtros: FiltrosBandeja; ca
     return {
       clave: c.clave, titulo: c.titulo, precio: c.precio, moneda: c.moneda, red: c.red, comercio: c.comercio, imagen: c.imagen, enlace: enlaceDirecto(c),
       clase: t.clase!, nivel: N.get(c.clave)!.nivel, nivelMotivo: N.get(c.clave)!.motivo,
-      sugerido: k && (k.variante.estado === 'probado' || k.existencias.estado === 'probado') ? { varianteNombre: k.variante.estado === 'probado' ? k.variante.valor : '', sku: k.sku ?? '', existencias: k.existencias.estado === 'probado' } : null,
+      sugerido: k && (k.variante.estado === 'probado' || k.existencias.estado === 'probado') ? { varianteNombre: k.variante.estado === 'probado' ? k.variante.valor : '', sku: k.sku ?? '', existencias: k.existencias.estado === 'probado', nuevo: k.condicion.estado === 'probado' } : null,
+      borrador: borradorDescripcion(c, k), impacto: impactoDe(c.clave),
       motivos: t.motivos, requisitos: t.requisitos, verificable: verificable(c, politica, ahora).ok,
       subcategoriaId: s?.id ?? null, subcategoria: s?.nombre ?? null, confianza: c.clasificacion?.confianza ?? 'sin_clasificar', destinoExiste: Boolean(s && existe.has(s.id)),
       duplicado: t.posibleDuplicado ? { id: t.posibleDuplicado, titulo: titulo.get(t.posibleDuplicado) ?? t.posibleDuplicado } : null,
@@ -136,7 +149,7 @@ export function bandeja(e: { filas: FilaCobertura[]; filtros: FiltrosBandeja; ca
     subcategorias: [...subs].map(([id, n]) => ({ id, nombre: nodoPorId(id)!.nombre, raiz: nodoPorId(nodoPorId(id)!.padre)?.nombre ?? '', n })).sort((a, b) => a.raiz.localeCompare(b.raiz, 'es') || a.nombre.localeCompare(b.nombre, 'es')),
     destinos,
     apertura: { abre: sel.abre, necesarios: sel.necesarios, suplentes: sel.elegidos.length - sel.necesarios, sinReserva: sel.aperturas.filter((a) => !a.abre).map((a) => ({ nombre: a.nombre, motivo: a.motivo! })) },
-    historial: historialVerificacion(), diasValidez: DIAS_VERIFICACION,
+    historial: historialVerificacion(), diasValidez: DIAS_VERIFICACION, ritmo: ritmoVerificacion(ahora),
   };
 }
 

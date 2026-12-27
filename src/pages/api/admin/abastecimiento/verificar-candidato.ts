@@ -6,7 +6,7 @@
  *   → { success, vista }: candidatos admisibles por verificar, por subcategoría (sólo lectura).
  * POST /api/admin/abastecimiento/verificar-candidato
  *   { "accion": "verificar", "clave", "varianteNombre", "sku"?, "precio", "disponibilidad": "in_stock"|"out_of_stock",
- *     "descripcion", "confirmo": true, "nuevo": true, "noEsDuplicado"?: true }
+ *     "descripcion", "confirmo": true, "nuevo": true, "noEsDuplicado"?: true, "segundos"?: number }
  *   { "accion": "anular", "clave" }
  *   { "accion": "rechazar"|"restaurar"|"corregir"|"quitar_correccion", "claves": [hasta 50], "motivo"?, "subcategoriaId"? }
  * La verificación la aporta una PERSONA que ha abierto el anuncio: sólo con sesión de administrador (no con el token de
@@ -67,6 +67,7 @@ export const POST: APIRoute = async ({ request }) => {
       disponibilidad: body.disponibilidad === 'in_stock' ? 'in_stock' : body.disponibilidad === 'out_of_stock' ? 'out_of_stock' : ('' as never),
       descripcion: String(body.descripcion ?? ''), confirmo: body.confirmo === true,
       nuevo: body.nuevo === true, noEsDuplicado: body.noEsDuplicado === true,
+      segundos: typeof body.segundos === 'number' ? body.segundos : undefined,
     }, actor);
     return json({ success: r.ok, message: r.mensaje, motivos: r.motivos ?? [], publicable: r.publicable ?? false }, r.ok ? 200 : 422);
   } catch (error) {

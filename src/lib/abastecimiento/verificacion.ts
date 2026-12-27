@@ -19,6 +19,7 @@ import { rutaDe } from '../taxonomia/arbol';
 import { PLAN_BUSQUEDAS } from '../taxonomia/busquedas';
 import { ARCHIVO_CANDIDATOS, escribirJson, leerJson } from './almacen';
 import { cargarPolitica, DESCRIPCION_MINIMA, DIAS_VERIFICACION, motivosPublicacion } from './politica';
+import type { Comprobacion } from './comprobacion';
 import { veredictoDe } from './veredicto';
 import { conCorreccion } from './candidatos';
 import { leerCorrecciones, leerRechazados } from './memoria';
@@ -41,6 +42,23 @@ const AFIRMACIONES_NO_COMPROBABLES: ReadonlyArray<[RegExp, string]> = [
 ];
 const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+/** Hueco que deja el borrador: mientras siga en el texto, la verificación no se guarda. */
+export const POR_COMPLETAR = '[completa:';
+const MEDIDAS = /(?<![\w.,/-])(\d{1,5}(?:[.,]\d{1,2})?)\s?(W|mAh|GB|TB|kg|ml|cm|mm|pulgadas|Hz)(?![\w/])/gi;
+const CONEXIONES: ReadonlyArray<[RegExp, string]> = [[/\bbluetooth\b/i, 'Bluetooth'], [/\b(?:usb[ -]?c|tipo c|type[ -]c)\b/i, 'USB-C'], [/\bwi-?fi\b/i, 'wifi'], [/\bhdmi\b/i, 'HDMI']];
+
+/**
+ * Principio de la descripción con lo que dicen el título y la API, para no volver a teclearlo. No afirma nada propio («según el anuncio») y
+ * termina en un hueco que sólo puede llenar quien ha visto el anuncio: tal cual no se puede guardar ni publicar.
+ */
+export function borradorDescripcion(c: Pick<Candidato, 'titulo' | 'atributos'>, comprobado: Pick<Comprobacion, 'variante'> | null = null): string {
+  const medidas = [...new Map([...c.titulo.matchAll(MEDIDAS)].map((m) => [m[2].toLowerCase(), `${m[1].replace('.', ',')} ${m[2]}`])).values()].slice(0, 3);
+  const conexiones = CONEXIONES.filter(([re]) => re.test(c.titulo)).map(([, n]) => n).slice(0, 2);
+  const datos = [...medidas, ...conexiones]; const marca = c.atributos?.marca;
+  const variante = comprobado?.variante.estado === 'probado' && comprobado.variante.valor !== 'Única' ? comprobado.variante.valor : '';
+  return [marca ? `Producto de la marca ${marca}.` : '', variante ? `Variante: ${variante}.` : '', datos.length ? `Según el anuncio: ${datos.join(', ')}.` : '', `${POR_COMPLETAR} qué es, para qué sirve y qué incluye la caja]`].filter(Boolean).join(' ');
+}
+
 export interface EntradaVerificacion {
   clave: string;
   /** SKU o identificador de la variante, si la página lo muestra; si no, se usa el id del anuncio. */
@@ -56,13 +74,17 @@ export interface EntradaVerificacion {
   nuevo: boolean;
   /** Sólo si se parece a una ficha publicada: confirma que no es el mismo producto. */
   noEsDuplicado?: boolean;
+  /** Tiempo medido por el panel, entre 1 s y 1 h; fuera de eso no se anota. */
+  segundos?: number;
 }
 
 /** Lo último que escribió quien verificó: se ofrece al volver a verificar (la verificación caduca a los pocos días). */
 export interface VerificacionAnterior { varianteNombre: string; sku: string; descripcion: string; en: string }
 
 export type AccionRegistrada = 'verificar' | 'anular' | 'rechazar' | 'restaurar' | 'corregir' | 'quitar_correccion';
-export interface RegistroVerificacion { en: string; actor: string; accion: AccionRegistrada; clave: string; resultado: 'guardada' | 'rechazada'; motivos: string[] }
+export interface RegistroVerificacion { en: string; actor: string; accion: AccionRegistrada; clave: string; resultado: 'guardada' | 'rechazada'; motivos: string[];
+  /** Lo que ha tardado la persona con ese candidato delante (sólo en la revisión rápida). Es la única medida real del trabajo humano. */
+  segundos?: number }
 
 /** Enlace directo al anuncio (sin afiliado: abrirlo no cuenta como clic de la tienda). */
 export function enlaceDirecto(c: Pick<Candidato, 'red' | 'sourceId'> & { mercado?: string | null }): string | null {
@@ -91,7 +113,8 @@ export function construirVerificacion(c: Candidato, e: EntradaVerificacion, acto
   if (typeof e.precio !== 'number' || !Number.isFinite(e.precio) || e.precio <= 0) m.push('Indica el precio que ves en la página.');
   else if (typeof c.precio !== 'number' || Math.abs(e.precio - c.precio) >= 0.005) m.push(`El precio de la página (${e.precio.toFixed(2)}) no coincide con el de la API (${typeof c.precio === 'number' ? c.precio.toFixed(2) : 'sin precio'} ${c.moneda ?? ''}). Elige la variante con ese precio o espera a la próxima sincronización: el precio no se corrige a mano.`);
   if (e.disponibilidad !== 'in_stock' && e.disponibilidad !== 'out_of_stock') m.push('Indica si la variante tiene existencias.');
-  if (descripcion.length < DESCRIPCION_MINIMA) m.push(`La descripción necesita al menos ${DESCRIPCION_MINIMA} caracteres (tiene ${descripcion.length}).`);
+  if (descripcion.includes(POR_COMPLETAR)) m.push('Completa el borrador: falta escribir qué es, para qué sirve y qué incluye según el anuncio.');
+  else if (descripcion.length < DESCRIPCION_MINIMA) m.push(`La descripción necesita al menos ${DESCRIPCION_MINIMA} caracteres (tiene ${descripcion.length}).`);
   else if (descripcion.length > DESCRIPCION_MAXIMA) m.push(`La descripción admite hasta ${DESCRIPCION_MAXIMA} caracteres.`);
   else if (!estaEnEspanol(descripcion)) m.push('La descripción debe estar en español.');
   const t = sinTildes(descripcion);
@@ -117,6 +140,14 @@ export function registrar(r: RegistroVerificacion | RegistroVerificacion[], ulti
   escribirJson(ARCHIVO_VERIFICACIONES, { historial: [...(previo.historial ?? []), ...[r].flat()].slice(-HISTORIAL_MAXIMO), ultimas: Object.fromEntries(ultimas) });
 }
 export const verificacionesAnteriores = (): Record<string, VerificacionAnterior> => leerArchivo().ultimas ?? {};
+export interface RitmoVerificacion { hoy: number; medidos: number; medianaSegundos: number | null }
+/** Decisiones guardadas hoy (hora de Madrid) y mediana de los tiempos medidos: con menos de 5 no se da una cifra. */
+export function ritmoVerificacion(ahora = new Date(), historial: RegistroVerificacion[] = leerArchivo().historial ?? []): RitmoVerificacion {
+  const dia = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
+  const utiles = historial.filter((r) => r.resultado === 'guardada' && (r.accion === 'verificar' || r.accion === 'rechazar'));
+  const t = utiles.filter((r) => r.accion === 'verificar' && r.segundos).map((r) => r.segundos!).slice(-100).sort((a, b) => a - b);
+  return { hoy: utiles.filter((r) => dia(new Date(r.en)) === dia(ahora)).length, medidos: t.length, medianaSegundos: t.length >= 5 ? t[Math.floor(t.length / 2)] : null };
+}
 export const historialVerificacion = (n = 20): RegistroVerificacion[] => (leerArchivo().historial ?? []).slice(-n).reverse();
 
 /** Sustituye la verificación del candidato en el archivo de candidatos guardados (lo que ve el panel hasta la próxima ronda). */
@@ -152,7 +183,7 @@ export function verificarCandidato(e: EntradaVerificacion, actor: string, ahora 
   const cat = anotarVerificacionEnCatalogo(c.red, c.sourceId, r.verificacion as unknown as Record<string, unknown>);
   if (!cat.ok) return rechazo([cat.mensaje]);
   anotarEnGuardados(c.clave, r.verificacion);
-  registrar({ en: ahora.toISOString(), actor, accion: 'verificar', clave: c.clave, resultado: 'guardada', motivos: [] },
+  registrar({ en: ahora.toISOString(), actor, accion: 'verificar', clave: c.clave, resultado: 'guardada', motivos: [], ...(Number.isFinite(e.segundos) && e.segundos! >= 1 && e.segundos! <= 3600 ? { segundos: Math.round(e.segundos!) } : {}) },
     [c.clave, { varianteNombre: r.verificacion.varianteNombre, sku: String(e.sku ?? '').trim(), descripcion: r.verificacion.descripcion, en: ahora.toISOString() }]);
   const faltan = motivosPublicacion(politica, { ...c, verificacion: r.verificacion }, ahora);
   return {

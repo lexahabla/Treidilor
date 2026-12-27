@@ -75,6 +75,17 @@ export function comprobarEbay(c: Pick<Candidato, 'precio' | 'moneda' | 'mercado'
   return { ...base, variante, existencias, condicion, envio };
 }
 
+/**
+ * Lo que la tienda declara en su propio catálogo (Awin). Sólo cuentan las columnas que ha rellenado: sin columna no hay dato, y la fila no dice
+ * si hay otras variantes. La fecha es la de la lectura del catálogo, no la de hoy.
+ */
+export function comprobarFeed(c: Pick<Candidato, 'precio' | 'moneda' | 'mercado'>, f: { red: string; existencias: string | null; condicion: string | null; leidoEn: string }): Comprobacion | null {
+  const existencias = f.existencias === 'in_stock' ? H('probado', 'Con existencias', 'La tienda lo declara en su catálogo') : f.existencias === 'out_of_stock' ? H('en_contra', 'Agotado', 'La tienda lo declara en su catálogo') : NO_LO_DICE('existencias');
+  const condicion = f.condicion === 'Nuevo' ? H('probado', 'Nuevo', 'La tienda lo declara en su catálogo') : NO_LO_DICE('el estado del artículo');
+  if (typeof c.precio !== 'number' || (existencias.estado === 'sin_respuesta' && condicion.estado === 'sin_respuesta')) return null;
+  return { en: f.leidoEn, procedencia: `${f.red}:catalogo_de_la_tienda`, precio: c.precio, moneda: String(c.moneda), variante: NO_LO_DICE('las variantes'), existencias, condicion, envio: NO_LO_DICE('el envío') };
+}
+
 /** Comprobación que aún vale para el precio y la fecha actuales del candidato; null si no hay o ya no sirve. */
 export function comprobacionVigente(c: Pick<Candidato, 'precio' | 'moneda' | 'comprobacion'>, ahora = new Date()): Comprobacion | null {
   const k = c.comprobacion;
