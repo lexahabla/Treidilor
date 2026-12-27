@@ -11,7 +11,7 @@ const f = (x: string | null | undefined) => (x ? formatoFecha(x) : 'Nunca');
 const eur = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(n);
 const RETIRADA: Record<string, string> = { ausencia_confirmada: 'ausencia confirmada', la_api_no_devuelve_el_anuncio: 'el proveedor no lo devuelve', la_api_cotiza_otra_variante: 'otra variante', sin_verificacion_reciente: 'demasiado tiempo sin comprobar', sin_enlace_de_afiliado: 'sin afiliación', sin_existencias: 'agotado' };
 const personas = v?.filas.filter((x) => x.persona).length ?? 0;
-const TIENDA: Record<string, string> = { aliexpress: 'AliExpress', awin: 'Awin' };
+const TIENDA: Record<string, string> = { aliexpress: 'AliExpress', awin: 'Awin', ebay: 'eBay' };
 ---
 
 <BloquePlegable id="ab-incidencias" nivel={2} variante="principal" icono="🩺" titulo="Incidencias de las ofertas"
@@ -19,7 +19,7 @@ const TIENDA: Record<string, string> = { aliexpress: 'AliExpress', awin: 'Awin' 
   {!v ? <p class="ab-vacio">No se pudieron leer las incidencias.</p> : (
     <div class="in" data-incidencias-panel>
       <ul class="in-tarjetas">
-        <li><span class="in-etq">Abiertas</span><strong>{v.filas.length}</strong><span class="in-ayuda">de {v.vigiladas} fichas vigiladas.</span></li>
+        <li><span class="in-etq">Abiertas</span><strong>{v.filas.length}</strong><span class="in-ayuda">en {v.vigiladas} fichas de AliExpress y Awin, más las de eBay si se vigilan.</span></li>
         <li><span class="in-etq">Necesitan una decisión</span><strong>{personas}</strong><span class="in-ayuda">El resto se resuelve solo.</span></li>
         <li><span class="in-etq">Recuperadas</span><strong>{v.recuperadas}</strong><span class="in-ayuda">Volvieron sin intervención.</span></li>
         {Object.entries(v.proveedores).map(([red, p]) => <li><span class="in-etq">{TIENDA[red] ?? red}</span><strong>{p.ultimoError ? INCIDENCIAS[p.ultimoError.tipo].etiqueta : 'Responde'}</strong><span class="in-ayuda">Última respuesta: {f(p.ultimaRespuesta)}.</span></li>)}
@@ -29,7 +29,7 @@ const TIENDA: Record<string, string> = { aliexpress: 'AliExpress', awin: 'Awin' 
           <li class="in-fila" data-incidencia={x.productId}>
             <div class="in-cuerpo">
               <p class="in-titulo"><strong>{x.titulo}</strong></p>
-              <p><span class:list={['in-tipo', x.persona && 'in-persona']}>{x.etiqueta}</span> {x.retirada ? `Retirada: ${RETIRADA[x.retirada] ?? x.retirada.replace(/_/g, ' ')}.` : x.precioOculto ? 'Visible sin precio.' : 'Visible con precio.'}</p>
+              <p><span class:list={['in-tipo', x.persona && 'in-persona']}>{x.etiqueta}</span> {TIENDA[x.red] ?? x.red}. {x.retirada ? `Retirada: ${RETIRADA[x.retirada] ?? x.retirada.replace(/^ebay_/, '').replace(/_/g, ' ')}.` : x.precioOculto ? 'Visible sin precio.' : 'Visible con precio.'}</p>
               <p class="in-ayuda">{x.explicacion}</p>
               {x.lectura && <p>Publicado: <strong>{x.precio === null ? 'sin precio' : eur(x.precio)}</strong> · ahora ofrecen: <strong>{eur(x.lectura.precio)}</strong></p>}
               <p class="in-ayuda">Última lectura correcta: {f(x.ultimaCorrecta)} · desde {f(x.desde)} · {x.dias} {x.dias === 1 ? 'día' : 'días'} · próxima: {f(x.proxima)}</p>
@@ -38,7 +38,7 @@ const TIENDA: Record<string, string> = { aliexpress: 'AliExpress', awin: 'Awin' 
             <div class="in-acciones">
               {x.url && <a class="in-boton" href={x.url} target="_blank" rel="noopener noreferrer nofollow">Abrir el anuncio</a>}
               {x.aceptable && <button type="button" class="in-boton" data-incidencia-accion="aceptar">Es correcto</button>}
-              <button type="button" class="in-boton" data-incidencia-accion="comprobar">Comprobar antes</button>
+              {x.red === 'ebay' ? <a class="in-boton" href="#ab-ebay">Decidir en eBay</a> : <button type="button" class="in-boton" data-incidencia-accion="comprobar">Comprobar antes</button>}
             </div>
           </li>
         ))}</ul>

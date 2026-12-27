@@ -11,7 +11,8 @@ import PanelMotorComercial from '../../../components/admin/abastecimiento/PanelM
 import PanelMantenimiento from '../../../components/admin/abastecimiento/PanelMantenimiento.astro';
 import PanelEbay from '../../../components/admin/abastecimiento/PanelEbay.astro';
 import PanelIncidencias from '../../../components/admin/abastecimiento/PanelIncidencias.astro';
-import { verIncidencias } from '../../../lib/comercio/reverificacion';
+import { ordenarIncidencias, verIncidencias } from '../../../lib/comercio/reverificacion';
+import { filasEbay } from '../../../lib/ebay/incidencias';
 import { diagnostico as diagnosticoEbay } from '../../../lib/ebay/vigilancia';
 import { vistaMantenimiento } from '../../../lib/comercio/mantenimiento';
 import { vistaMotor } from '../../../lib/comercio/motor';
@@ -61,7 +62,7 @@ try { mantenimiento = vistaMantenimiento(); } catch { mantenimiento = null; }
 let ebay: ReturnType<typeof diagnosticoEbay> | null = null;
 try { ebay = diagnosticoEbay(); } catch { ebay = null; }
 let incidencias: ReturnType<typeof verIncidencias> | null = null;
-try { incidencias = verIncidencias(); } catch { incidencias = null; }
+try { incidencias = verIncidencias(); incidencias.filas = ordenarIncidencias([...incidencias.filas, ...filasEbay()]); } catch { incidencias = null; }
 ---
 
 <Layout

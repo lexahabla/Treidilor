@@ -65,4 +65,17 @@ test('un alta oculta del panel no la publica el actualizador', async () => {
   const oculta = { motivo: 'alta_oculta', en: '2026-12-27T09:00:00Z' };
   preparar(ficha({ retirado: oculta })); await pasar(anuncio()); assert.deepEqual(guardada().retirado, oculta); assert.equal(guardada().price, 24.9);
 });
+test('las incidencias de eBay salen en el panel común con los mismos tipos y sin cambiar nada', async () => {
+  const { filasEbay } = await import('../../src/lib/ebay/incidencias.ts');
+  preparar(); assert.deepEqual(filasEbay(reloj()), [], 'sin lecturas todavía no hay incidencia');
+  await pasar(anuncio()); assert.deepEqual(filasEbay(reloj()), []);
+  const antes = fs.readFileSync(ESTADO, 'utf8'); t = T0 + 7 * H; const [caducada] = filasEbay(reloj());
+  assert.deepEqual([caducada.red, caducada.tipo, caducada.persona, caducada.precioOculto], ['ebay', 'precio_caducado', false, true]); assert.equal(caducada.url, `https://www.ebay.es/itm/${ID}`);
+  assert.equal(fs.readFileSync(ESTADO, 'utf8'), antes, 'sólo lee');
+  await pasar(anuncio({ itemId: `v1|${ID}|999999999999` })); assert.deepEqual(filasEbay(reloj()).map((f) => [f.tipo, f.persona, f.aceptable]), [['variante_distinta', true, false]]);
+  preparar(); await pasar(anuncio()); await pasar(404); assert.equal(filasEbay(reloj())[0].tipo, 'ausente_en_grupo'); t += H;
+  await pasar(404); const [fuera] = filasEbay(reloj()); assert.equal(fuera.tipo, 'producto_eliminado'); assert.equal(fuera.retirada, 'ebay_anuncio_no_encontrado');
+  process.env.EBAY_REFRESH_ENABLED = 'false'; try { assert.deepEqual(filasEbay(reloj()), [], 'apagado no cuenta nada'); } finally { process.env.EBAY_REFRESH_ENABLED = 'true'; }
+});
+
 });

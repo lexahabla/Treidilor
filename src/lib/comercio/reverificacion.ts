@@ -119,14 +119,15 @@ export function decidirIncidencia(productId: string, accion: 'aceptar' | 'compro
 
 export interface FilaIncidencia { productId: string; titulo: string; red: string; tipo: TipoIncidencia; etiqueta: string; explicacion: string; desde: string; veces: number; dias: number; proxima: string; persona: boolean; precioOculto: boolean; retirada: string | null; ultimaCorrecta: string | null; precio: number | null; lectura: Incidencia['lectura'] | null; aceptable: boolean; url: string | null; evidencias: Incidencia['evidencias'] }
 /** Incidencias abiertas para el panel: antes las que necesitan a una persona y, dentro, las fichas todavía visibles. */
+export const ordenarIncidencias = (l: FilaIncidencia[]): FilaIncidencia[] => l.sort((a, b) => Number(b.persona) - Number(a.persona) || Number(Boolean(a.retirada)) - Number(Boolean(b.retirada)) || a.desde.localeCompare(b.desde));
 export function verIncidencias(): { filas: FilaIncidencia[]; porTipo: Partial<Record<TipoIncidencia, number>>; proveedores: Record<string, EstadoProveedor>; vigiladas: number; recuperadas: number } {
   const items = Object.values(leerVigilados()), porId = new Map((readProductsFromFile() as Array<Record<string, any>>).map((p) => [String(p.id), p]));
-  const filas = items.filter((v) => v.incidencia && porId.has(v.productId)).map((v): FilaIncidencia => {
+  const filas = ordenarIncidencias(items.filter((v) => v.incidencia && porId.has(v.productId)).map((v): FilaIncidencia => {
     const i = v.incidencia!, p = porId.get(v.productId)!, d = INCIDENCIAS[i.tipo];
     return { productId: v.productId, titulo: String(p.title ?? v.productId), red: v.red, tipo: i.tipo, etiqueta: d.etiqueta, explicacion: d.explicacion, desde: i.desde, veces: i.veces, dias: i.dias, proxima: i.proxima, persona: i.persona,
       precioOculto: Boolean(p.ofertaEnDuda), retirada: p.retirado?.motivo ?? null, ultimaCorrecta: v.verificadoEn, precio: v.precio, lectura: i.lectura ?? null, aceptable: Boolean(i.lectura) && d.ambito === 'oferta' && i.persona,
       url: v.red === 'aliexpress' ? `https://es.aliexpress.com/item/${encodeURIComponent(v.sourceId)}.html` : /^https:\/\//.test(String(v.urlComercio ?? '')) ? v.urlComercio! : null, evidencias: i.evidencias };
-  }).sort((a, b) => Number(b.persona) - Number(a.persona) || Number(Boolean(a.retirada)) - Number(Boolean(b.retirada)) || a.desde.localeCompare(b.desde));
+  }));
   return { filas, porTipo: contarIncidencias(items), proveedores: leerProveedores(), vigiladas: items.length, recuperadas: items.reduce((n, v) => n + (v.incidencias ?? []).filter((x) => x.resultado === 'recuperado').length, 0) };
 }
 
