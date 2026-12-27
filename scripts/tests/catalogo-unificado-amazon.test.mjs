@@ -55,14 +55,16 @@ const abrir = (...v) => v.forEach((k) => { process.env[`AMAZON_CREATORS_${k}`] =
 const cerrar = () => ['CONSULTA_MANUAL', 'ALTA_OCULTA', 'CATALOGO', 'APROBACION_ESCRITA', 'DESCUBRIMIENTO'].forEach((k) => delete process.env[`AMAZON_CREATORS_${k}`]);
 const amazonDe = (r) => r.products.filter((p) => p.network === 'amazon');
 
-test('permisos: los ocho cerrados por defecto, sólo «true» abre y ninguno abre otro', () => {
+test('permisos: los nueve cerrados por defecto, sólo «true» abre y ninguno abre otro', () => {
   assert.deepEqual(Object.entries(permisosAmazon({})).filter(([, p]) => p.abierta), []);
-  assert.equal(Object.keys(permisosAmazon({})).length, 8);
+  assert.equal(Object.keys(permisosAmazon({})).length, 9);
   assert.equal(puertaAmazon('consulta_manual', { AMAZON_CREATORS_CONSULTA_MANUAL: '1' }).abierta, false);
   const abiertos = (env) => Object.entries(permisosAmazon(env)).filter(([, p]) => p.abierta).map(([k]) => k);
   assert.deepEqual(abiertos({ AMAZON_CREATORS_CONSULTA_MANUAL: 'true' }), ['consulta_manual']);
   assert.deepEqual(abiertos({ AMAZON_CREATORS_ALTA_OCULTA: 'true' }), ['alta_oculta']);
   assert.deepEqual(abiertos({ AMAZON_CREATORS_CATALOGO: 'true' }), []);
+  assert.deepEqual(abiertos({ AMAZON_CREATORS_OFERTAS: 'true' }), []);
+  assert.deepEqual(abiertos({ AMAZON_CREATORS_OFERTAS: 'true', AMAZON_CREATORS_APROBACION_ESCRITA: 'true' }), ['ofertas']);
 });
 
 test('entrada: palabras, ASIN y URL de amazon.es; otros países y enlaces cortos se rechazan', () => {

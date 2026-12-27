@@ -9,6 +9,7 @@ setupIsolatedData('envios');
 const E = await import('../../src/lib/envio.ts');
 const F = await import('../../src/utils/aliCatalogFilters.ts');
 const { EbayProductAdapter } = await import('../../src/lib/networks/connectors/adapters/ebayProductAdapter.ts');
+const { costeEnvioPeninsular } = await import('../../src/lib/networks/connectors/ebay.ts');
 const { canonicalToUnified } = await import('../../src/lib/networks/connectors/base.ts');
 const { normalizeRecord } = await import('../../src/lib/jsonImport/normalize.ts');
 const { getComparableOffers } = await import('../../src/lib/comparableOffers.ts');
@@ -65,9 +66,7 @@ test('eBay: un coste ausente (calculado según destino) no se convierte en «Gra
 });
 
 test('eBay, refresco de ofertas: coste nulo o vacío es desconocido, no 0', () => {
-  const src = fs.readFileSync(new URL('../../src/lib/networks/connectors/ebay.ts', import.meta.url), 'utf8');
-  const trozo = src.match(/const envio = String[\s\S]*?Number\(envio\);/)[0];
-  const lee = (value) => vm.runInNewContext(`${trozo} Number.isFinite(ship) && ship >= 0 ? ship : null;`, { data: { shippingOptions: [{ shippingCost: { value } }] }, String, Number, NaN });
+  const lee = (value) => costeEnvioPeninsular([{ shippingCost: { value } }]);
   assert.deepEqual([undefined, null, '', '0.0', '3.5', 'x'].map(lee), [null, null, null, 0, 3.5, null]);
 });
 

@@ -28,7 +28,7 @@ import {
   roleIdsOf,
   computeBadge,
 } from '../../../lib/curation';
-import { esAltaOculta } from '../../../lib/altaOculta';
+import { nacidaDeAltaOculta } from '../../../lib/altaOculta';
 import { toHiResImageUrl } from '../../../lib/imageQuality';
 import { detectMerchantFromHost, defaultFulfillmentFor } from '../../../lib/merchant';
 
@@ -282,7 +282,7 @@ export const POST: APIRoute = async ({ request }) => {
   // Las altas ocultas de Amazon, publicadas o no, no pasan por la IA: buscarles contenido significaría enviarle el de Amazon.
   const targets = (ids.length
     ? allProducts.filter((p) => ids.includes(p.id))
-    : allProducts).filter((p) => !esAltaOculta(p) && (p as { altaOculta?: boolean }).altaOculta !== true);
+    : allProducts).filter((p) => !nacidaDeAltaOculta(p));
 
   if (!targets.length) {
     return jsonResponse({ success: false, message: 'No hay productos que enriquecer.' }, 400);

@@ -247,6 +247,10 @@ test('ilustración: manda la subcategoría cuando el nombre de categoría es de 
   const de = (x) => vistaPublica(ficha(1, { image: 'https://m.media-amazon.com/a.jpg', ...x })).image;
   assert.match(de({ category: 'Fotografía y Vídeo', subcategory_id: 'electronica-y-tecnologia--portatiles-y-sobremesa' }), /informatica/);
   assert.match(de({ category: 'Gaming', subcategory_id: 'x--y' }), /gaming/);
+  // Creada oculta desde la API: sin foto guardada. Nunca un hueco roto, aunque las imágenes antiguas se muestren.
+  const antes = process.env.AMAZON_IMAGENES_OCULTAS;
+  for (const v of ['true', 'false']) { process.env.AMAZON_IMAGENES_OCULTAS = v; assert.match(de({ image: '', category: 'Motor y movilidad', subcategory_id: 'x--y' }), /^\/ilustraciones\/producto-general\.svg$/); }
+  if (antes === undefined) delete process.env.AMAZON_IMAGENES_OCULTAS; else process.env.AMAZON_IMAGENES_OCULTAS = antes;
 });
 
 /* ───────────── Publicación ───────────── */
@@ -286,6 +290,22 @@ test('publicar: comprueba, exige confirmación y permiso, es reversible y no esc
     assert.equal((await pedir({ id, accion: 'ocultar' })).success, true);
     assert.deepEqual({ ...leer()[0], retirado: { ...leer()[0].retirado, en: 'x' } }, { ...JSON.parse(antes)[0], retirado: { ...JSON.parse(antes)[0].retirado, en: 'x' } }, 'vuelve a quedar como estaba');
   } finally { s.restore(); abrir(); }
+});
+
+test('editar una ficha nacida del alta oculta: ni descarga su página de Amazon, ni IA, ni foto de relleno', async () => {
+  const { POST: guardarFicha } = await import('../../src/pages/api/products/add.ts');
+  const oculta = ficha(1, { image: '', gallery: [], retirado: { motivo: 'alta_oculta_pendiente_de_revision', en: 'x' } }), real = globalThis.fetch;
+  for (const inicial of [oculta, { ...oculta, retirado: undefined, altaOculta: true }]) {
+    limpiar(); poner([JSON.parse(JSON.stringify(inicial))]); const fuera = [];
+    globalThis.fetch = async (u) => { fuera.push(new URL(String(u?.url ?? u)).hostname); throw new TypeError('sin red'); };
+    try {
+      const r = await guardarFicha({ request: apiRequest('/api/products/add', { cookie, body: { id: oculta.id, affiliateUrl: oculta.affiliateUrl, asin: asin(1), price: 0, currency: 'EUR', image: '', merchant: 'Amazon', network: 'amazon', category: 'Motor y movilidad', ...PROPIO } }) });
+      const cuerpo = await r.clone().json(); assert.equal(cuerpo.success, true, JSON.stringify(cuerpo).slice(0, 300));
+    } finally { globalThis.fetch = real; }
+    const p = leer()[0];
+    assert.deepEqual(fuera, []); assert.equal(p.title, PROPIO.title); assert.equal(p.image, ''); assert.deepEqual(p.gallery, []);
+    assert.equal(Boolean(p.retirado), Boolean(inicial.retirado)); assert.equal(p.altaOculta, inicial.altaOculta);
+  }
 });
 
 test('publicar: ni sin sesión, ni desde otro sitio, ni fichas que no vienen del alta oculta', async () => {

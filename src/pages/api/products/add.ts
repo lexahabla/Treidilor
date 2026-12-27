@@ -10,6 +10,8 @@ import {
   commitOwnChanges,
   type Product,
 } from '../../../lib/productStore';
+import { nacidaDeAltaOculta } from '../../../lib/altaOculta';
+import { asinDe } from '../../../lib/imagenesAmazon';
 import { deletionBlockMessage, matchDeletedProduct, recordProductDeletion } from '../../../lib/deletedIdentity';
 import { conflictsMessage, resolveFormEdit, type FormConflict } from '../../../lib/formConflicts';
 import { enrichProductsForAdmin, autoLinkAlternatives, computeBadge } from '../../../lib/curation';
@@ -1008,6 +1010,9 @@ export async function complementProductFromPage(
   if (data?.complement === false) return;
   const pageUrl = String(data?.url ?? data?.productUrl ?? data?.affiliateUrl ?? '').trim();
   if (!/^https?:\/\//i.test(pageUrl)) return;
+  // Ficha nacida del alta oculta de Amazon: no se descarga su página ni se pasa su texto a la IA.
+  const asin = asinDe(data) ?? /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:[/?#]|$)/i.exec(pageUrl)?.[1]?.toUpperCase();
+  if (readProductsFromFile().some((p) => nacidaDeAltaOculta(p) && (p.id === data.id || (asin && asinDe(p) === asin)))) return;
 
   const emptyStr = (value: unknown): boolean => value == null || String(value).trim() === '';
   const galleryList: unknown[] = Array.isArray(data.gallery) ? data.gallery : [];
@@ -1456,7 +1461,8 @@ export const POST: APIRoute = async ({ request }) => {
       const resolvedImage = String(
         dataToSave.image ||
           existingProduct?.image ||
-          'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?q=80&w=800&auto=format&fit=crop'
+          // Nacida del alta oculta: sin foto propia se enseña la ilustración de su categoría, no una foto genérica de otro producto.
+          (nacidaDeAltaOculta(existingProduct) ? '' : 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?q=80&w=800&auto=format&fit=crop')
       ).trim();
 
       // La imagen principal debe formar parte de la galería (primera posición).

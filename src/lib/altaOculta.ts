@@ -21,6 +21,8 @@ type ProductoOculto = Product & { retirado: { motivo: string; en: string } };
 
 /** Ficha creada por aquí y todavía sin revisar: sin contenido propio, no debe ir a la IA ni rellenarse sola. */
 export const esAltaOculta = (p: unknown): boolean => (p as Partial<ProductoOculto> | null)?.retirado?.motivo === MOTIVO_ALTA_OCULTA;
+/** Nacida del alta oculta, siga oculta o ya publicada: su contenido lo escribe una persona. Ni leer la página de Amazon, ni IA, ni fotos de relleno. */
+export const nacidaDeAltaOculta = (p: unknown): boolean => esAltaOculta(p) || (p as { altaOculta?: boolean } | null)?.altaOculta === true;
 
 export interface PeticionAlta { network: string; externalIds: string[]; categoryId: string; subcategoryId?: string; simular?: boolean }
 export interface ResultadoAlta {

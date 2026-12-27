@@ -116,9 +116,11 @@ function vistaDeAmazon(p: Any): Any {
   const out: Any = { ...p, price: 0, priceHistory: [], precioOculto: true };
   for (const k of CAMPOS_RETIRADOS) if (k in out) out[k] = undefined;
   for (const k of ['badge', 'awardBadge']) if (INSIGNIA.test(String(out[k] ?? ''))) out[k] = undefined;
+  // La subcategoría manda: hay portátiles con el nombre de categoría antiguo «Fotografía y Vídeo».
+  const tema = ilustracionDeCategoria(p.subcategory_id) === ilustracionDeCategoria() ? p.category : p.subcategory_id;
+  if (!p.image) out.image = ilustracionDeCategoria(tema); // creada oculta desde la API: no guarda ninguna foto
   if (imagenesAmazonOcultas()) {
-    // La subcategoría manda: hay portátiles con el nombre de categoría antiguo «Fotografía y Vídeo».
-    out.image = imagenPublicable(p.image, ilustracionDeCategoria(p.subcategory_id) === ilustracionDeCategoria() ? p.category : p.subcategory_id);
+    if (p.image) out.image = imagenPublicable(p.image, tema);
     if (Array.isArray(p.gallery)) out.gallery = p.gallery.filter((u: unknown) => imagenPublicable(u) === u);
   }
   if ('description' in p) out.description = sinFrases(p.description);
