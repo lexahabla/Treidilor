@@ -58,6 +58,9 @@ export function evaluarElegibilidad(p: Any, ahora: Date = new Date()): Elegibili
   return { elegible: motivos.length === 0, motivos, verificadoEn: verificado };
 }
 
+/** Las mismas fichas en el mismo orden. `getCatalogProducts()` entrega cada vez una lista nueva con los mismos objetos: comparar la lista en sí no acertaría nunca. */
+export const mismasFichas = (a: readonly unknown[], b: readonly unknown[]): boolean => a === b || (a.length === b.length && a.every((x, i) => x === b[i]));
+
 /** Recuento de motivos de exclusión (un producto puede sumar en varios) para explicar el inventario en el panel. */
 export function resumirExclusiones(productos: Any[], ahora: Date = new Date()): { total: number; elegibles: number; motivos: Record<string, number> } {
   const motivos: Record<string, number> = {};

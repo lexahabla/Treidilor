@@ -1,5 +1,5 @@
 // Módulo editorial, campañas/banners, rendimiento y mantenimiento. Datos aislados; sin red.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +20,7 @@ const Mt = await lib('comercio/mantenimiento.ts');
 const { nodoPorId, RAICES_APROBADAS } = await lib('taxonomia/arbol.ts');
 
 const AHORA = new Date('2026-12-07T10:00:00Z');
+mock.timers.enable({ apis: ['Date'], now: AHORA }); // el catálogo público caduca los precios con el reloj real
 const hace = (d) => new Date(AHORA.getTime() - d * 86_400_000).toISOString();
 const raiz = (id) => ({ id, name: nodoPorId(id).nombre, slug: id, icon: '·', keywords: [], parentId: null });
 const prod = (n, extra = {}) => ({ id: `p-${n}`, slug: `producto-${n}`, title: `Auriculares de prueba modelo ${n} bluetooth`, price: 20 + n, image: `https://cdn.example.com/img${n}.jpg`, description: 'Descripción suficiente del producto de prueba, con más de cuarenta caracteres.', category_id: 'electronica-tecnologia', category: 'Electrónica y tecnología', affiliateUrl: 'https://s.click.aliexpress.com/e/_oAbC123', link_status: 'active', network: 'aliexpress', merchant: 'AliExpress', sourceId: `AE-${1005000000000 + n}`, inStock: true, specs: { Autonomía: `${10 + n} h`, Peso: `${50 + n} g` }, lastPriceSync: hace(1), extra: { refresh: { lastVerifiedAt: hace(1) } }, ...extra });

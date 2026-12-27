@@ -28,7 +28,7 @@ import { RAICES_APROBADAS, CATEGORIAS_LEGADO, TAXONOMIA, MINIMO_SUBCATEGORIA_VIS
 import { getCategories, type Category } from './categories';
 import { getCatalogProducts } from './catalog';
 import { makeCategoryResolver } from './catalogListing';
-import { evaluarElegibilidad } from './comercial/elegibilidad';
+import { evaluarElegibilidad, mismasFichas } from './comercial/elegibilidad';
 import { anuncioDe, tiendasConocidas, vendedorDe } from './comercial/vendedor';
 
 /**
@@ -239,7 +239,18 @@ export { MINIMO_SUBCATEGORIA_VISIBLE };
 export const MINIMO_VENDEDORES_VISIBLE = 2;
 
 /** Productos válidos y vendedores distintos por categoría asignada. */
-export function validosPorCategoria(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), ahora = new Date()): Map<string, { validos: number; vendedores: number }> {
+export function validosPorCategoria(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), ahora?: Date): Map<string, { validos: number; vendedores: number }> {
+  // La cabecera de cada página lo pide con las mismas fichas: se reutiliza durante un minuto. Con una fecha dada se calcula siempre.
+  if (ahora) return contarValidos(categorias, productos, ahora);
+  const ts = Date.now(), arbol = JSON.stringify(categorias);
+  if (!(conteoMemo && ts >= conteoMemo.ts && ts - conteoMemo.ts < 60_000 && conteoMemo.arbol === arbol && mismasFichas(conteoMemo.productos, productos))) {
+    conteoMemo = { productos, arbol, ts, conteo: contarValidos(categorias, productos, new Date(ts)) };
+  }
+  return conteoMemo.conteo;
+}
+let conteoMemo: { productos: readonly unknown[]; arbol: string; ts: number; conteo: Map<string, { validos: number; vendedores: number }> } | null = null;
+
+function contarValidos(categorias: Category[], productos: Array<Record<string, any>>, ahora: Date): Map<string, { validos: number; vendedores: number }> {
   const resolver = makeCategoryResolver(categorias);
   const tiendas = tiendasConocidas();
   const acumulado = new Map<string, { anuncios: Set<string>; tiendas: Set<string> }>();
@@ -272,7 +283,7 @@ export const EN_PREPARACION = 'En preparación';
  * Las MISMAS subcategorías que hay en administración (`categories.json`), en su mismo orden y con su mismo nombre. Se muestran todas;
  * la regla 3/2 sólo decide su estado comercial.
  */
-export function subcategoriasDeAdministracion(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), ahora = new Date()): SubcategoriaDeAdministracion[] {
+export function subcategoriasDeAdministracion(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), ahora?: Date): SubcategoriaDeAdministracion[] {
   const conteos = validosPorCategoria(categorias, productos, ahora);
   const out: SubcategoriaDeAdministracion[] = [];
   for (const cat of categorias) {
@@ -289,7 +300,7 @@ export function subcategoriasDeAdministracion(categorias: Category[] = getCatego
   return out;
 }
 
-export function categoriasVisibles(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), minimoSub = MINIMO_SUBCATEGORIA_VISIBLE, ahora = new Date()): Category[] {
+export function categoriasVisibles(categorias: Category[] = getCategories(), productos: Array<Record<string, any>> = obtenerProductos(), minimoSub = MINIMO_SUBCATEGORIA_VISIBLE, ahora?: Date): Category[] {
   const resolver = makeCategoryResolver(categorias);
   const conFichas = new Set<string>();
   for (const p of productos) {

@@ -3,14 +3,14 @@
  * TREIDILOR — SELECCIÓN COMERCIAL DEL CATÁLOGO (criterio único + ranking por demanda, con caché)
  * ==============================================================================
  * `estadoComercial()` es el ÚNICO punto que decide qué productos son elegibles y en qué orden se destacan. Portada, historias, catálogo y
- * panel lo consumen; ninguno filtra por su cuenta. Caché de 10 minutos por identidad del catálogo: el orden no cambia al paginar ni al
+ * panel lo consumen; ninguno filtra por su cuenta. Caché de 10 minutos mientras las fichas sean las mismas: el orden no cambia al paginar ni al
  * recargar, y se renueva solo cuando cambian los datos o pasa el tiempo.
  * ==============================================================================
  */
 import { getCatalogProducts } from '../catalog';
 import { getAnalyticsEvents } from '../analytics';
 import { resolverRaizComercial } from '../categoriasComerciales';
-import { evaluarElegibilidad, type Elegibilidad } from './elegibilidad';
+import { evaluarElegibilidad, mismasFichas, type Elegibilidad } from './elegibilidad';
 import { calcularDemanda, etiquetaDemanda, type Demanda, type EventoDemanda } from './demanda';
 import { rankear, type DetalleRanking, type ItemRanking } from './ranking';
 import { leerAjustes, type AjustesComerciales } from './ajustes';
@@ -62,13 +62,13 @@ export function calcularEstado(deps: DepsComercial = {}): EstadoComercial {
   return { generadoEn: ahora.toISOString(), total: productos.length, elegibles: ids.length, orden: ids, posicion: new Map(ids.map((id, i) => [id, i])), detalle, demanda, raiz, porRaiz, exclusiones, etiquetas };
 }
 
-let cache: { clave: unknown; ts: number; estado: EstadoComercial } | null = null;
+let cache: { clave: readonly unknown[]; ts: number; estado: EstadoComercial } | null = null;
 const TTL_MS = 10 * 60_000;
 export function estadoComercial(deps: DepsComercial = {}): EstadoComercial {
   if (deps.productos || deps.eventos) return calcularEstado(deps);
   const productos = getCatalogProducts() as unknown as Any[];
   const ahora = deps.ahora?.getTime() ?? Date.now();
-  if (cache && cache.clave === productos && ahora - cache.ts < TTL_MS) return cache.estado;
+  if (cache && ahora >= cache.ts && ahora - cache.ts < TTL_MS && mismasFichas(cache.clave, productos)) return cache.estado;
   const estado = calcularEstado({ ...deps, productos });
   cache = { clave: productos, ts: ahora, estado };
   return estado;

@@ -123,8 +123,20 @@ function withBluetoothToken(attr: AttrValue | null): AttrValue | null {
   return /bluetooth/.test(String(attr.value)) ? { ...attr, value: 'bluetooth', raw: 'Bluetooth' } : attr;
 }
 
-/** Atributos estructurados de un producto (specs + estado + marca/modelo). */
+/**
+ * Atributos estructurados de un producto (specs + estado + marca/modelo). Un listado los pide una vez por ficha Y por filtro: se guardan mientras
+ * viva la ficha en memoria (la caché del catálogo reutiliza los mismos objetos entre visitas) y se recalculan si cambian sus datos.
+ */
+const ATRIBUTOS = new WeakMap<object, { specs: unknown; condicion: unknown; extra: unknown; valor: AttrValue[] }>();
 export function productAttributes(product: FacetProduct): AttrValue[] {
+  const previo = ATRIBUTOS.get(product);
+  if (previo && previo.specs === product.specs && previo.condicion === product.condition && previo.extra === product.extra) return previo.valor;
+  const valor = calcularAtributos(product);
+  ATRIBUTOS.set(product, { specs: product.specs, condicion: product.condition, extra: product.extra, valor });
+  return valor;
+}
+
+function calcularAtributos(product: FacetProduct): AttrValue[] {
   const specSource = String((product.extra?.fieldSources as AnyRecord | undefined)?.specs ?? '');
   const source: AttrSource = specSource.includes('provider') ? 'provider' : specSource === 'ai' ? 'ai' : 'unknown';
   const out: AttrValue[] = [];

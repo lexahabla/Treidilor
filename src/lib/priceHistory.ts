@@ -31,7 +31,8 @@ export interface PricePoint {
 
 /** Máximo de puntos conservados por producto (más de medio año a 1/día). */
 const MAX_POINTS = 200;
-const FLUSH_DELAY_MS = 3_000;
+/** Cada volcado reescribe products.json entero y obliga a releer el catálogo: se agrupan las visitas de un minuto. Si el proceso se para antes, la próxima visita vuelve a anotar el punto del día. */
+const FLUSH_DELAY_MS = 60_000;
 
 let queue = new Map<string, PricePoint>();
 let timer: ReturnType<typeof setTimeout> | null = null;

@@ -27,11 +27,14 @@ const fold = (v: unknown): string =>
 
 /* ───────────────────────────── Fechas ───────────────────────────── */
 
+// Un solo formateador: crearlo cuesta mucho más que usarlo, y la portada formatea varias fechas por ficha.
+const FECHA_ES = new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' });
+
 /** dd/mm/aaaa (hora de Madrid) o '' si la fecha no es válida. */
 export function formatDateEs(iso: unknown): string {
   const ms = Date.parse(String(iso ?? ''));
   if (!Number.isFinite(ms)) return '';
-  return new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Madrid' }).format(new Date(ms));
+  return FECHA_ES.format(new Date(ms));
 }
 
 const validIso = (v: unknown): string | null => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null);

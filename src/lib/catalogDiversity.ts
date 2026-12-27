@@ -92,111 +92,53 @@ export function applyCatalogDiversity<T = any>(
   const rowSize = Math.max(1, options?.rowSize ?? 4);
   const pageSize = Math.max(rowSize, options?.pageSize ?? 40);
 
-  const pool = [...products];
-  const result: T[] = [];
-  let currentPageModels = new Set<string>();
+  // Las claves se calculan una sola vez por producto: hacerlo en cada posición multiplicaba el coste por el tamaño del catálogo.
+  const pool = products.map((item) => ({ item, modelo: getProductModelKey(item), tipo: getProductTypeKey(item) }));
+  const quedanPorTipo = new Map<string, number>();
+  for (const x of pool) quedanPorTipo.set(x.tipo, (quedanPorTipo.get(x.tipo) ?? 0) + 1);
+  const result: Array<(typeof pool)[number]> = [];
+  const currentPageModels = new Set<string>();
 
   while (pool.length > 0) {
     const nextIdx = result.length;
     // Al comenzar una nueva página, se limpia el conjunto de modelos vistos en la página
-    if (nextIdx > 0 && nextIdx % pageSize === 0) {
-      currentPageModels.clear();
-    }
+    if (nextIdx > 0 && nextIdx % pageSize === 0) currentPageModels.clear();
 
-    const prevItem = result.length > 0 ? result[result.length - 1] : null;
-    const prevType = prevItem ? getProductTypeKey(prevItem) : null;
-    const prevModel = prevItem ? getProductModelKey(prevItem) : null;
-
-    // Modelos presentes en la misma línea/fila actual (últimos rowSize - 1 elementos de la fila)
-    const currentPositionInRow = nextIdx % rowSize;
-    const recentWindowSize = currentPositionInRow > 0 ? currentPositionInRow : 0;
+    const prev = result[nextIdx - 1] ?? null;
+    // Modelos presentes en la misma línea/fila actual
     const recentRowModels = new Set<string>();
-    if (recentWindowSize > 0) {
-      for (let k = result.length - recentWindowSize; k < result.length; k++) {
-        if (k >= 0) recentRowModels.add(getProductModelKey(result[k]));
-      }
+    for (let k = nextIdx - (nextIdx % rowSize); k < nextIdx; k++) recentRowModels.add(result[k].modelo);
+    // Si todo lo que queda es del mismo tipo que el anterior, no se busca otro tipo.
+    const hayOtroTipo = !prev || (quedanPorTipo.get(prev.tipo) ?? 0) < pool.length;
+
+    /*
+     * Un solo recorrido; gana el primer producto de la prioridad más alta que exista:
+     *  0. fuera de la fila, sin repetir en la página y de tipo distinto al anterior
+     *  1. fuera de la fila y sin repetir en la página
+     *  2. fuera de la fila y de tipo distinto al anterior
+     *  3. fuera de la fila (estricto: no repetir en la misma línea)
+     *  4. distinto al inmediatamente anterior
+     * Si no hay ninguno, el siguiente del orden recibido.
+     */
+    const mejor = [-1, -1, -1, -1, -1];
+    const tope = hayOtroTipo ? 0 : 1;
+    for (let i = 0; i < pool.length && mejor[tope] < 0; i++) {
+      const { modelo, tipo } = pool[i];
+      if (prev && modelo === prev.modelo) continue;
+      if (mejor[4] < 0) mejor[4] = i;
+      if (recentRowModels.has(modelo)) continue;
+      if (mejor[3] < 0) mejor[3] = i;
+      const otroTipo = !prev || tipo !== prev.tipo;
+      if (otroTipo && mejor[2] < 0) mejor[2] = i;
+      if (currentPageModels.has(modelo)) continue;
+      if (mejor[1] < 0) mejor[1] = i;
+      if (otroTipo) mejor[0] = i;
     }
-
-    let bestIndex = -1;
-
-    // Prioridad 1:
-    //  - No está en la misma línea/fila
-    //  - No está repetido en la misma página (evitar duplicidades dentro de la página)
-    //  - Tipo alternado respecto al producto inmediatamente anterior
-    for (let i = 0; i < pool.length; i++) {
-      const item = pool[i];
-      const mKey = getProductModelKey(item);
-      const tKey = getProductTypeKey(item);
-      if (!recentRowModels.has(mKey) && mKey !== prevModel && !currentPageModels.has(mKey) && tKey !== prevType) {
-        bestIndex = i;
-        break;
-      }
-    }
-
-    // Prioridad 2:
-    //  - No está en la misma línea/fila
-    //  - No está repetido en la misma página
-    if (bestIndex === -1) {
-      for (let i = 0; i < pool.length; i++) {
-        const item = pool[i];
-        const mKey = getProductModelKey(item);
-        if (!recentRowModels.has(mKey) && mKey !== prevModel && !currentPageModels.has(mKey)) {
-          bestIndex = i;
-          break;
-        }
-      }
-    }
-
-    // Prioridad 3:
-    //  - No está en la misma línea/fila
-    //  - Tipo alternado respecto al producto inmediatamente anterior
-    if (bestIndex === -1) {
-      for (let i = 0; i < pool.length; i++) {
-        const item = pool[i];
-        const mKey = getProductModelKey(item);
-        const tKey = getProductTypeKey(item);
-        if (!recentRowModels.has(mKey) && mKey !== prevModel && tKey !== prevType) {
-          bestIndex = i;
-          break;
-        }
-      }
-    }
-
-    // Prioridad 4:
-    //  - No está en la misma línea/fila (estricto: no repetir en la misma línea/fila)
-    if (bestIndex === -1) {
-      for (let i = 0; i < pool.length; i++) {
-        const item = pool[i];
-        const mKey = getProductModelKey(item);
-        if (!recentRowModels.has(mKey) && mKey !== prevModel) {
-          bestIndex = i;
-          break;
-        }
-      }
-    }
-
-    // Prioridad 5:
-    //  - Distinto al anterior inmediato (si todos los restantes del pool coinciden con la fila)
-    if (bestIndex === -1) {
-      for (let i = 0; i < pool.length; i++) {
-        const item = pool[i];
-        const mKey = getProductModelKey(item);
-        if (mKey !== prevModel) {
-          bestIndex = i;
-          break;
-        }
-      }
-    }
-
-    // Fallback absoluto: el siguiente disponible en el pool ordenado
-    if (bestIndex === -1) {
-      bestIndex = 0;
-    }
-
-    const [chosen] = pool.splice(bestIndex, 1);
+    const [chosen] = pool.splice(mejor.find((i) => i >= 0) ?? 0, 1);
+    quedanPorTipo.set(chosen.tipo, quedanPorTipo.get(chosen.tipo)! - 1);
     result.push(chosen);
-    currentPageModels.add(getProductModelKey(chosen));
+    currentPageModels.add(chosen.modelo);
   }
 
-  return result;
+  return result.map((x) => x.item);
 }

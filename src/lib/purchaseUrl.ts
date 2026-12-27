@@ -76,8 +76,10 @@ export function ebayCampaignId(): string {
  * Fuera de los dominios oficiales de eBay no se toca. Una campaña distinta de la configurada no verifica la atribución (politica.ts).
  */
 export function withEbayCampaign(value: string): string {
-  const url = parseHttpUrl(value); const campid = ebayCampaignId();
-  if (!url || !campid || !deDominio(url.hostname, DOMINIOS_EBAY) || url.searchParams.has('campid')) return value;
+  const url = parseHttpUrl(value);
+  if (!url || !deDominio(url.hostname, DOMINIOS_EBAY) || url.searchParams.has('campid')) return value;
+  const campid = ebayCampaignId(); // sólo si es de eBay: consultarla lee la configuración de Redes
+  if (!campid) return value;
   const sitio = EBAY_SITIOS[url.hostname.replace(/^www\./, '')];
   url.searchParams.set('mkcid', '1'); if (sitio) { url.searchParams.set('mkrid', sitio.mkrid); url.searchParams.set('siteid', sitio.siteid); }
   url.searchParams.set('campid', campid); url.searchParams.set('toolid', '10001'); url.searchParams.set('mkevt', '1');
