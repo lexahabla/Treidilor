@@ -213,9 +213,10 @@ test('rendimiento: 5 000 operaciones sintéticas → consulta completa rápida y
     fechaPedido: `2026-${String(1 + (i % 11)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`,
     importeVenta: 10 + (i % 90), comision: Math.round((0.5 + (i % 30) / 10) * 100) / 100, moneda: i % 50 === 0 ? 'USD' : 'EUR',
   }));
-  const inicio = performance.now();
-  const v = C.consultarPanel(almacen(ops), peticion({}, { agrupacion: 'semana' }), null, new Date(AHORA));
-  const ms = performance.now() - inicio;
+  // Se exige el límite a la MEJOR de tres medidas: una pausa del equipo (otras pruebas en paralelo) no es lentitud del código; una regresión
+  // real afecta a las tres.
+  const mejorDeTres = (f) => { let ms = Infinity, r; for (let i = 0; i < 3; i++) { const t = performance.now(); r = f(); ms = Math.min(ms, performance.now() - t); } return { ms, r }; };
+  const { ms, r: v } = mejorDeTres(() => C.consultarPanel(almacen(ops), peticion({}, { agrupacion: 'semana' }), null, new Date(AHORA)));
   assert.ok(ms < 1500, `consulta en ${Math.round(ms)} ms`);
   assert.equal(v.operacionesFiltradas, 5000);
   assert.equal(v.operaciones.filas.length, 10);
@@ -226,10 +227,9 @@ test('rendimiento: 5 000 operaciones sintéticas → consulta completa rápida y
   const totalOps = v.resumen.reduce((s, r) => s + r.operaciones, 0);
   assert.equal(totalOps, 5000);
   // Fusión de 5 000 con reimportación completa: idempotente y rápida.
-  const t2 = performance.now();
-  const r = M.fusionarOperaciones(ops, ops, 'imp', AHORA);
+  const { ms: msFusion, r } = mejorDeTres(() => M.fusionarOperaciones(ops, ops, 'imp', AHORA));
   assert.equal(r.sinCambios, 5000);
-  assert.ok(performance.now() - t2 < 1500);
+  assert.ok(msFusion < 1500, `fusión en ${Math.round(msFusion)} ms`);
 });
 
 test('exportación CSV: separador «;», decimales con coma, BOM y sin fórmulas inyectables', () => {

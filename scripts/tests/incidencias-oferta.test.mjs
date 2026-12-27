@@ -48,6 +48,20 @@ const pasar = (c, cuando = T0, x = {}) => R.reverificar({ ahora: cuando, politic
 describe('incidencias de la oferta', { concurrency: 1 }, () => {
 test.after(() => fs.rmSync(DATOS, { recursive: true, force: true }));
 
+test('si el catálogo no se puede guardar, la vigilancia tampoco avanza y la noche siguiente se aplica entero', async () => {
+  reset(fichas(8));
+  const c = proveedor({ p1: { skuId: 'otra', price: 9 }, p2: { price: 22.5 } });
+  fs.mkdirSync(`${RUTA}.tmp`); // el archivo temporal no se puede escribir
+  const antes = JSON.stringify(R.leerVigilados()), error = console.error; console.error = () => {};
+  let r; try { r = await pasar(c); } finally { console.error = error; fs.rmSync(`${RUTA}.tmp`, { recursive: true }); }
+  assert.equal(r.errores[0], 'catalogo_no_guardado');
+  assert.deepEqual([r.actualizadas, r.ocultadas, r.retiradas, r.repuestas], [0, 0, 0, 0]);
+  assert.equal(JSON.stringify(R.leerVigilados()), antes);
+  assert.equal(de('p2').price, 22);
+  const s = await pasar(c, dia(1));
+  assert.deepEqual([s.ocultadas, s.actualizadas, de('p2').price, de('p1').ofertaEnDuda?.motivo], [1, 1, 22.5, 'variante_distinta']);
+});
+
 test('los errores del proveedor se distinguen entre sí', () => {
   const t = (m) => { const e = N.clasificarError(new Error(m)); return [e.tipo, e.esperarMs]; };
   assert.deepEqual(t('AliExpress: Api access frequency exceeds the limit. this ban will last 1 seconds [api-sg.aliexpress.com]'), ['temporal_proveedor', 1000]);

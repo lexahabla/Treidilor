@@ -385,7 +385,12 @@ export async function reverificar(ctx: ContextoReverificacion): Promise<Resultad
     if (i >= tope) { out.errores.push(`${v.productId}:retirada_aplazada_por_tope`.slice(0, 160)); continue; }
     p.retirado = { motivo, en }; v.retirado = p.retirado; cambiado = true; out.retiradas += 1; anota(v, `retirada del escaparate: ${motivo}`);
   }
-  if (cambiado) writeProductsToFile(productos as never);
+  // Si el catálogo no se puede guardar, tampoco se guarda la vigilancia: quedaría diciendo que se aplicó algo que no está en la web.
+  if (cambiado && !writeProductsToFile(productos as never)) {
+    out.errores.unshift('catalogo_no_guardado');
+    Object.assign(out, { actualizadas: 0, retiradas: 0, repuestas: 0, ocultadas: 0, incidencias: contarIncidencias(lista) });
+    return out;
+  }
   const previo = leerProveedores();
   guardarVigilados(items, proveedor ? { ...previo, aliexpress: { ultimaRespuesta: proveedor.ultimaRespuesta ?? previo.aliexpress?.ultimaRespuesta ?? null, ultimoError: proveedor.ultimoError } } : previo);
   out.incidencias = contarIncidencias(Object.values(items));
