@@ -67,7 +67,7 @@ export interface OpcionesFusion {
   maximo?: number;
 }
 
-export interface ResultadoFusion { guardado: boolean; total: number; nuevos: number; actualizados: number; retirados: number; mensaje?: string }
+export interface ResultadoFusion { guardado: boolean; total: number; nuevos: number; actualizados: number; retirados: number; mensaje?: string; /** `red:externalId` de los que no estaban */ clavesNuevas?: string[] }
 
 const claveCache = (p: { network?: unknown; externalId?: unknown }) => `${p.network}:${p.externalId}`;
 
@@ -84,13 +84,16 @@ export function fusionarEnCatalogoAfiliados(productos: any[], opciones: Opciones
   const recibidos = new Set<string>();
   let nuevos = 0;
   let actualizados = 0;
+  const clavesNuevas: string[] = [];
   for (const p of productos) {
     if (!p || p.estimated === true || !p.externalId || !p.network) continue;
     const k = claveCache(p);
-    if (!recibidos.has(k)) { if (mapa.has(k)) actualizados += 1; else nuevos += 1; }
+    if (!recibidos.has(k)) { if (mapa.has(k)) actualizados += 1; else { nuevos += 1; clavesNuevas.push(k); } }
     recibidos.add(k);
     const anterior = mapa.get(k);
-    mapa.set(k, anterior?.verificacion && !p.verificacion && anterior.price === p.price && anterior.currency === p.currency ? { ...p, verificacion: anterior.verificacion } : p);
+    const igual = anterior && anterior.price === p.price && anterior.currency === p.currency;
+    mapa.set(k, igual && ((anterior.verificacion && !p.verificacion) || (anterior.comprobacion && !p.comprobacion))
+      ? { ...p, ...(anterior.verificacion && !p.verificacion ? { verificacion: anterior.verificacion } : {}), ...(anterior.comprobacion && !p.comprobacion ? { comprobacion: anterior.comprobacion } : {}) } : p);
   }
   let lista = stampFirstSeen([...mapa.values()], existentes, previo?.syncedAt, ahora);
   const antes = lista.length;
@@ -108,7 +111,40 @@ export function fusionarEnCatalogoAfiliados(productos: any[], opciones: Opciones
   } catch (error) {
     return { guardado: false, total: existentes.length, nuevos: 0, actualizados: 0, retirados: 0, mensaje: `No se pudo escribir la caché: ${(error as Error).message}` };
   }
-  return { guardado: true, total: lista.length, nuevos, actualizados, retirados: antes - lista.length };
+  return { guardado: true, total: lista.length, nuevos, actualizados, retirados: antes - lista.length, clavesNuevas };
+}
+
+/** Días desde la última BÚSQUEDA con envío al mercado: pasado este plazo, renovar el precio por id ya no mantiene vivo el candidato. */
+export const DIAS_EVIDENCIA_ENVIO = 30;
+export interface RenovacionAnuncio { precio: number; moneda: string; precioOriginal?: number; descuento?: number; comision?: number; enlaceAfiliado: string; ventas?: number; sku?: string }
+
+/**
+ * Renueva por identificador anuncios que YA están en la caché (precio, enlace, comisión y fecha). No añade ni quita ninguno: el anuncio que
+ * la red no devuelve se queda como estaba y caduca solo. Conserva la fecha de la última búsqueda (`encontradoEn`), que es la que acredita
+ * el envío. Si el precio cambia, la verificación comercial deja de valer y se quita, igual que al volver a encontrarlo en una búsqueda.
+ */
+export function renovarEnCatalogoAfiliados(network: string, datos: ReadonlyMap<string, RenovacionAnuncio>, ahora = new Date()): { guardado: boolean; renovados: number; precioCambiado: number; mensaje?: string } {
+  const previo = readAffiliateCatalog();
+  if (!previo) return { guardado: false, renovados: 0, precioCambiado: 0, mensaje: 'No se puede leer la caché de afiliados.' };
+  let renovados = 0, precioCambiado = 0;
+  const products = previo.products.map((p: any) => {
+    const d = String(p.network) === network ? datos.get(String(p.externalId)) : undefined;
+    if (!d || !(d.precio > 0) || d.moneda !== p.currency || !d.enlaceAfiliado) return p;
+    const encontradoEn = String(p.encontradoEn ?? p.syncedAt ?? '');
+    if (!(ahora.getTime() - Date.parse(encontradoEn) <= DIAS_EVIDENCIA_ENVIO * 86_400_000)) return p;
+    renovados += 1;
+    const cambia = d.precio !== p.price;
+    if (cambia) precioCambiado += 1;
+    const { verificacion, comprobacion, ...resto } = p;
+    return { ...resto, ...(cambia ? {} : { ...(verificacion ? { verificacion } : {}), ...(comprobacion ? { comprobacion } : {}) }),
+      price: d.precio, originalPrice: d.precioOriginal && d.precioOriginal > d.precio ? d.precioOriginal : d.precio,
+      discountPercentage: d.precioOriginal && d.precioOriginal > d.precio ? Math.round((1 - d.precio / d.precioOriginal) * 10_000) / 100 : 0,
+      affiliateUrl: d.enlaceAfiliado, ...(d.comision !== undefined ? { commissionRate: d.comision, estimatedCommission: Math.round(d.precio * d.comision) / 100 } : {}),
+      ...(d.ventas !== undefined ? { sales: d.ventas } : {}), ...(d.sku ? { skuCotizado: d.sku } : {}), encontradoEn, syncedAt: ahora.toISOString() };
+  });
+  if (!renovados) return { guardado: true, renovados, precioCambiado };
+  try { escribir({ syncedAt: previo.syncedAt, products }); } catch (error) { return { guardado: false, renovados: 0, precioCambiado: 0, mensaje: `No se pudo escribir la caché: ${(error as Error).message}` }; }
+  return { guardado: true, renovados, precioCambiado };
 }
 
 /**

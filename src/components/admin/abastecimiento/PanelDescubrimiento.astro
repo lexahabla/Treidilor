@@ -25,6 +25,7 @@ const MOTIVOS: Record<string, string> = {
   estado_ilegible: 'estado ilegible', parada_automatica_activa: 'parada automática activa', ronda_del_dia_terminada: 'la ronda de hoy ya terminó',
   otro_proceso_de_catalogo_en_marcha: 'otro proceso de catálogo en marcha', circuito_en_curso: 'circuito en curso',
 };
+const DESCANSO: Record<string, string> = { final_de_resultados: 'no quedan más resultados', resultados_repetidos: 'sólo daba repetidos', limite_de_paginas: 'límite de páginas' };
 const legible = (codigo: string) => MOTIVOS[codigo] ?? codigo.replace(/_/g, ' ');
 ---
 
@@ -82,6 +83,20 @@ const legible = (codigo: string) => MOTIVOS[codigo] ?? codigo.replace(/_/g, ' ')
         </table></div>
       )}
 
+      {v.busquedas.filas.length > 0 && (
+        <details class="de-detalle">
+          <summary>Qué dio cada búsqueda del {v.busquedas.dia} ({v.busquedas.filas.length}) · {v.busquedas.descansan} de {v.busquedas.usadas} términos descansan</summary>
+          <p>«Nuevos»: no estaban en la caché. «Candidatos»: cumplen las reglas y esperan verificación. «Publicables»: ya lo tienen todo demostrado.
+            {v.busquedas.refresco && v.busquedas.refresco.pedidos > 0 ? ` Además se renovó el precio de ${v.busquedas.refresco.renovados} de ${v.busquedas.refresco.pedidos} candidatos con ${v.busquedas.refresco.peticiones} petición(es).` : ''}</p>
+          <div class="de-tabla"><table>
+            <thead><tr><th>Búsqueda</th><th>Página</th><th>Encontrados</th><th>Nuevos</th><th>Candidatos</th><th>Publicables</th><th>Después</th></tr></thead>
+            <tbody>{v.busquedas.filas.map((f) => (
+              <tr><th scope="row">{f.termino} <small>{f.red}</small></th><td>{f.pagina}</td><td>{f.encontrados}</td><td>{f.nuevos}</td><td>{f.admisibles}</td><td>{f.publicables}</td><td>{f.descanso ? `Descansa: ${DESCANSO[f.descanso] ?? f.descanso}` : 'Página siguiente'}</td></tr>
+            ))}</tbody>
+          </table></div>
+        </details>
+      )}
+
       <h3 class="de-titulo">Necesitan decisión ({v.revision.total}; se muestran {v.revision.muestra.length})</h3>
       {v.revision.muestra.length === 0 ? <p class="ab-vacio">Nada pendiente.</p> : (
         <ul class="de-lista">{v.revision.muestra.map((c) => (
@@ -137,6 +152,9 @@ const legible = (codigo: string) => MOTIVOS[codigo] ?? codigo.replace(/_/g, ' ')
   .de .ab-tarjeta-ayuda { font-size: 0.75rem; color: var(--color-text-muted); }
   .de-titulo { margin: 0.5rem 0 0; font-size: 0.95rem; }
   .de-tabla { overflow-x: auto; }
+  .de-detalle summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; padding: 0.35rem 0; }
+  .de-detalle p { margin: 0.25rem 0 0.5rem; font-size: 0.85rem; color: var(--color-text-muted); }
+  .de-detalle small { color: var(--color-text-muted); font-weight: 400; }
   .de table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
   .de th, .de td { padding: 0.35rem 0.5rem; text-align: left; border-bottom: 1px solid var(--color-border); }
   .de-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.85rem; }

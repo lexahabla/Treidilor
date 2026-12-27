@@ -62,6 +62,8 @@ export function filtrosEbay(params: UnifiedSearchParams, mercado: MercadoEbay): 
   const filtros = [`deliveryCountry:${mercado.pais}`];
   if (params.paisOrigen) filtros.push(`itemLocationCountry:${normalizarMercado(params.paisOrigen)}`);
   if (params.inStockOnly) filtros.push('buyingOptions:{FIXED_PRICE}');
+  // Sólo el descubrimiento, y sólo si la política enciende los filtros del proveedor.
+  if (params.uso === 'descubrimiento' && params.minPrice && params.minPrice > 0) filtros.push(`price:[${params.minPrice}..]`, `priceCurrency:${mercado.moneda}`);
   return filtros.join(',');
 }
 
@@ -224,6 +226,8 @@ export class EbayConnector implements NetworkConnector {
     }
 
     const data = (await response.json()) as EbaySearchResponse;
+    const total = Number((data as { total?: unknown }).total);
+    params.alResponder?.({ total: Number.isFinite(total) && total >= 0 ? total : null });
     return data.itemSummaries ?? [];
   }
 
@@ -305,5 +309,6 @@ export function anotarMercadoEbay(
     paisOrigen: paisArticulo,
     envioAMercado,
     categoriaOrigen: item?.categories?.[0]?.categoryName?.trim() || null,
+    ...(item?.categories?.[0]?.categoryId ? { categoriaOrigenId: String(item.categories[0].categoryId) } : {}),
   };
 }

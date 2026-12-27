@@ -320,12 +320,30 @@ export function parametrosMercadoAliExpress(mercado: MercadoAliExpress): Record<
   };
 }
 
+/** `total_record_count` de product.query, o null si la respuesta no lo trae. */
+function totalDeclarado(payload: Record<string, unknown>): number | null {
+  try {
+    const n = Number(responseNode(payload, 'aliexpress.affiliate.product.query').total_record_count);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch { return null; }
+}
+
+/** Filtros opcionales de product.query, sólo para el descubrimiento: precio en céntimos de la moneda pedida y categoría oficial numérica. */
+export function filtrosAliExpress(params: Pick<UnifiedSearchParams, 'uso' | 'minPrice' | 'category'>): Record<string, string> {
+  if (params.uso !== 'descubrimiento') return {};
+  return {
+    ...(params.minPrice && params.minPrice > 0 ? { min_sale_price: String(Math.round(params.minPrice * 100)) } : {}),
+    ...(/^\d{1,15}$/.test(params.category ?? '') ? { category_ids: params.category as string } : {}),
+  };
+}
+
 async function queryRaw(
   creds: Record<string, string>,
   keywords: string,
   pageSize: number,
   page = 1,
   mercado: MercadoAliExpress = mercadoAliExpress(MERCADO_POR_DEFECTO),
+  extra: { filtros?: Record<string, string>; alResponder?: UnifiedSearchParams['alResponder'] } = {},
 ): Promise<AliProduct[]> {
   const payload = await callApi('aliexpress.affiliate.product.query', creds, {
     keywords: keywords || 'best seller',
@@ -333,8 +351,11 @@ async function queryRaw(
     page_size: String(Math.min(Math.max(pageSize, 1), 50)),
     page_no: String(Math.max(1, page)),
     sort: 'LAST_VOLUME_DESC',
+    ...extra.filtros,
   });
-  return extractProducts(payload);
+  const lista = extractProducts(payload);
+  extra.alResponder?.({ total: totalDeclarado(payload) });
+  return lista;
 }
 
 async function queryProducts(
@@ -429,6 +450,7 @@ function mapCanonicalProduct(item: AliProduct, currency: string, mercado?: Merca
           // ship_to_country en la petición: la API sólo devuelve lo enviable allí
           envioAMercado: true,
           categoriaOrigen: text(item.second_level_category_name) || text(item.first_level_category_name) || null,
+          ...(text(item.second_level_category_id) ? { categoriaOrigenId: text(item.second_level_category_id) } : {}),
         }
       : {}),
     syncedAt: new Date().toISOString(),
@@ -441,14 +463,19 @@ async function queryCanonicalProducts(
   pageSize: number,
   page = 1,
   mercado: MercadoAliExpress = mercadoAliExpress(MERCADO_POR_DEFECTO),
+  extra: Parameters<typeof queryRaw>[5] = {},
 ): Promise<CanonicalAffiliateProduct[]> {
   const currency = mercado.moneda;
-  return (await queryRaw(creds, keywords, pageSize, page, mercado))
+  return (await queryRaw(creds, keywords, pageSize, page, mercado, extra))
     .map((item) => mapCanonicalProduct(item, currency, mercado))
     .filter((item): item is CanonicalAffiliateProduct => item !== null);
 }
 
-export interface DetalleAliExpress { price: number; currency: string; skuId: string; hostAfiliado: string }
+export interface DetalleAliExpress {
+  price: number; currency: string; skuId: string; hostAfiliado: string;
+  /** Lo demás que trae la misma respuesta (renovación de candidatos). */
+  originalPrice?: number; descuento?: number; comision?: number; enlaceAfiliado?: string; ventas?: number;
+}
 
 export class AliExpressConnector implements NetworkConnector {
   readonly networkId = 'aliexpress';
@@ -511,7 +538,8 @@ export class AliExpressConnector implements NetworkConnector {
     return new Map(list.map((i) => {
       let host = ''; try { host = new URL(text(i.promotion_link)).host; } catch { /* sin enlace */ }
       // sku_id supera la precisión entera de JavaScript: se redondea siempre igual, así que sirve para detectar cambios de variante.
-      return [String(i.product_id), { price: num(i.target_sale_price) ?? 0, currency: text(i.target_sale_price_currency) || 'EUR', skuId: text(i.sku_id), hostAfiliado: host }];
+      return [String(i.product_id), { price: num(i.target_sale_price) ?? 0, currency: text(i.target_sale_price_currency) || 'EUR', skuId: text(i.sku_id), hostAfiliado: host,
+        originalPrice: num(i.target_original_price), descuento: num(i.discount), comision: num(i.commission_rate), enlaceAfiliado: text(i.promotion_link) || undefined, ventas: num(i.lastest_volume) }];
     }));
   }
 
@@ -534,7 +562,7 @@ export class AliExpressConnector implements NetworkConnector {
     const limit = Math.min(params.limit ?? 20, 50);
     if (params.query) {
       try {
-        const lote = await queryCanonicalProducts(creds, params.query, limit, params.page ?? 1, mercado);
+        const lote = await queryCanonicalProducts(creds, params.query, limit, params.page ?? 1, mercado, { filtros: filtrosAliExpress(params), alResponder: params.alResponder });
         registrarEstado(this.networkId, lote.length ? 'ok' : 'sin_resultados', `${lote.length} productos (envío a ${mercado.pais}).`, { mercado: mercado.pais, total: lote.length });
         return lote;
       } catch (error) {

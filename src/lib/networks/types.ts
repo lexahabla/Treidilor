@@ -171,6 +171,8 @@ export interface CanonicalAffiliateProduct {
   anunciante?: string;
   /** Categoría tal y como la declara el origen (sin inventar). `null` si no la declara. */
   categoriaOrigen?: string | null;
+  /** Id oficial de esa categoría en la red de origen (AliExpress: segundo nivel; eBay: categoryId). */
+  categoriaOrigenId?: string | null;
 
   syncedAt: string;
   /** Fecha ISO a partir de la cual el contenido NO se puede conservar (Amazon Creators API: 24 h). La caché de afiliados lo descarta. */
@@ -210,6 +212,8 @@ export interface UnifiedSearchParams {
    * ni automatización; por defecto, sin datos reales → lista vacía.
    */
   muestrasUI?: boolean;
+  /** El conector comunica aquí el total de resultados que declara la red para la búsqueda, si lo da. */
+  alResponder?: (info: { total: number | null }) => void;
 }
 
 /** Resultado por red (incluye errores parciales) */

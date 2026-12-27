@@ -182,6 +182,12 @@ export interface PoliticaDescubrimiento {
   /** Los descubiertos no publicados más antiguos se retiran de la caché. */
   retencionDias: number;
   maxCache: number;
+  /** Páginas de un mismo término que se recorren antes de dejarlo descansar (rotacion.ts). */
+  paginasMaximas: number;
+  /** Peticiones por ronda (dentro de `consultasPorRonda`, nunca aparte) para renovar por identificador candidatos ya encontrados. */
+  refrescosPorRonda: number;
+  /** Pide a la red precio mínimo y categoría oficial. Apagado: está sin comprobar con las API reales. */
+  filtrosProveedor: boolean;
 }
 
 export interface PoliticaTaxonomia {

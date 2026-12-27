@@ -87,6 +87,9 @@ export const DESCUBRIMIENTO_POR_DEFECTO: PoliticaDescubrimiento = {
   pausaHoras: 24,
   retencionDias: 45,
   maxCache: 6000,
+  paginasMaximas: 5,
+  refrescosPorRonda: 2,
+  filtrosProveedor: false,
 };
 
 export const TAXONOMIA_POR_DEFECTO: PoliticaTaxonomia = { crearCategorias: false, minimoCandidatos: 3, minimoVendedores: 2 };
@@ -290,7 +293,8 @@ function leerDescubrimiento(raw: unknown, errores: string[]): PoliticaDescubrimi
   if (raw === undefined) return d;
   if (!esObj(raw)) { errores.push('descubrimiento: no es un objeto'); return d; }
   if (raw.activo !== undefined) { if (typeof raw.activo === 'boolean') d.activo = raw.activo; else errores.push('descubrimiento.activo: true/false'); }
-  const rangos = { horaUTC: [0, 23], minimoPorRaiz: [0, 20], enfriamientoDias: [0, 90], resultadosPorConsulta: [1, 50], erroresParaPausa: [1, 20], pausaHoras: [1, 720], retencionDias: [14, 365], maxCache: [100, 50_000] } as const;
+  if (raw.filtrosProveedor !== undefined) { if (typeof raw.filtrosProveedor === 'boolean') d.filtrosProveedor = raw.filtrosProveedor; else errores.push('descubrimiento.filtrosProveedor: true/false'); }
+  const rangos = { horaUTC: [0, 23], minimoPorRaiz: [0, 20], enfriamientoDias: [0, 90], resultadosPorConsulta: [1, 50], erroresParaPausa: [1, 20], pausaHoras: [1, 720], retencionDias: [14, 365], maxCache: [100, 50_000], paginasMaximas: [1, 20], refrescosPorRonda: [0, 5] } as const;
   for (const [k, [min, max]] of Object.entries(rangos) as Array<[keyof typeof rangos, readonly [number, number]]>) {
     if (raw[k] === undefined) continue;
     if (entero(raw[k], min, max)) d[k] = raw[k] as number; else errores.push(`descubrimiento.${k}: entero ${min}-${max}`);

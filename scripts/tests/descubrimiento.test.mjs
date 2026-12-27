@@ -173,8 +173,10 @@ test('errores: tres seguidos pausan la red 24 h; no hay reintento en la misma ro
   const ahora = new Date(AHORA.getTime() + 12 * DIA);
   const r = await D.ejecutarRonda({ ahora, politica: politica() });
   modo = 'ok';
-  assert.equal(r.ronda.metricas.consultas, 3);
-  assert.equal(peticiones.length, 6, 'dos puertas por búsqueda');
+  // Los candidatos de hace 12 días se renuevan por id antes de buscar: ese primer fallo también cuenta para la pausa.
+  assert.equal(r.ronda.metricas.consultas, 2);
+  assert.equal(r.ronda.metricas.errores.length, 3);
+  assert.equal(peticiones.length, 6, 'dos puertas por petición');
   assert.equal(new Set(peticiones.map((x) => x.termino)).size, 3);
   const red = D.leerEstadoDescubrimiento().redes.aliexpress;
   assert.equal(Date.parse(red.pausadaHasta) - ahora.getTime(), DIA);
