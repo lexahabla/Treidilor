@@ -99,3 +99,8 @@ test('checkout: sin «oficial», «pago seguro» ni pasarelas concretas; la tien
   assert.match(CHECKOUT, /id="exitBtn"/);
   assert.match(CHECKOUT, /id="exitFallback"/);
 });
+
+test('el aviso sobre las valoraciones de Amazon sólo sale en fichas de Amazon, no en cualquier ficha con el precio oculto', () => {
+  const s = fs.readFileSync(new URL('../../src/components/TestProofBadge.astro', import.meta.url), 'utf8');
+  assert.match(s, /\{esAmazonRestringido\(product\)\s*\? 'Treidilor no publica las valoraciones de Amazon\.'/);
+});
