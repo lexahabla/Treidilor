@@ -21,6 +21,7 @@
  * ==============================================================================
  */
 
+import { reglaDeTitulo } from './reglasTitulo';
 import { EXCLUSIONES_EXPLICITAS, FRASES_QUE_NO_EXCLUYEN, FUERA_DE_TAXONOMIA, ORIGENES_GENERICOS, SINONIMOS_SOLO_ORIGEN, TAXONOMIA, nodoPorId, nodoPorLegado, rutaDe, type NodoTaxonomia } from './arbol';
 
 export type Confianza = 'segura' | 'probable' | 'dudosa' | 'sin_clasificar';
@@ -283,17 +284,22 @@ export function clasificarProducto(p: EntradaClasificacion): ResultadoClasificac
     return { categoriaId: null, subcategoriaId: null, familiaId: null, confianza: 'sin_clasificar', motivo: `fuera_de_taxonomia: ${[...evTop.temas].join(',')} [${[...new Set(evTop.pistas)].slice(0, 3).join('; ')}]` };
   }
 
-  const { sub, familia } = elegirNodos(evTop);
+  let { sub, familia } = elegirNodos(evTop);
+  let raizFinal = raizTop;
+  // Título que nombra sin ambigüedad otra subcategoría («Secador de uñas» no es un secador de pelo).
+  const regla = reglaDeTitulo(normalizarTexto(p.titulo), sub);
+  if (regla?.destino && nodoPorId(regla.destino)) { sub = regla.destino; familia = null; raizFinal = rutaDe(regla.destino)[0].id; }
   const tipos = evTop.tipos;
   let confianza: Confianza;
   if (tipos.size >= 2) confianza = 'segura';
   else if (tipos.has('L')) confianza = evTop.nodos.some((n) => n.fuente === 'L' && n.nodo.nivel >= 2) ? 'probable' : 'dudosa';
   else confianza = 'probable';
 
-  const motivo = `${confianza === 'dudosa' ? 'solo_categoria_actual_generica' : `señales ${[...tipos].sort().join('+')}`}: ${resumen(raizTop, evTop)}${segunda ? `; alternativa ${segunda[0] === FUERA ? 'fuera_de_taxonomia' : segunda[0]} (${segunda[1].puntos} de ${evTop.puntos})` : ''}`;
-  const aviso = avisoDeCalidad(p.titulo ?? '', sub, evTop);
-  if (aviso && confianza !== 'dudosa') return { categoriaId: raizTop, subcategoriaId: sub, familiaId: familia, confianza: 'dudosa', motivo: `revision_calidad:${aviso}; ${motivo}` };
-  return { categoriaId: raizTop, subcategoriaId: sub, familiaId: familia, confianza, motivo };
+  if (regla?.destino && raizFinal !== raizTop && confianza === 'segura') confianza = 'probable'; // las otras señales apuntaban a otra categoría
+  const motivo = `${regla?.destino ? `destino_por_titulo:${regla.id}; ` : ''}${confianza === 'dudosa' ? 'solo_categoria_actual_generica' : `señales ${[...tipos].sort().join('+')}`}: ${resumen(raizTop, evTop)}${segunda ? `; alternativa ${segunda[0] === FUERA ? 'fuera_de_taxonomia' : segunda[0]} (${segunda[1].puntos} de ${evTop.puntos})` : ''}`;
+  const aviso = avisoDeCalidad(p.titulo ?? '', sub, regla?.destino ? undefined : evTop) ?? regla?.aviso ?? null;
+  if (aviso && confianza !== 'dudosa') return { categoriaId: raizFinal, subcategoriaId: sub, familiaId: familia, confianza: 'dudosa', motivo: `revision_calidad:${aviso}; ${motivo}` };
+  return { categoriaId: raizFinal, subcategoriaId: sub, familiaId: familia, confianza, motivo };
 }
 
 /* ───────────────────────────── avisos de calidad (10/12/2026) ─────────────────────────────
@@ -322,7 +328,7 @@ export function avisoDeCalidad(titulo: string, sub: string | null, ev?: { nodos:
   if (!sub) return null;
   if (SUBCATEGORIAS_DE_APARATO(sub)) {
     const principal = tokenizar(titulo).find((t) => !RELLENO.has(t) && !/^\d/.test(t));
-    if (principal && PIEZAS.has(singular(principal))) return `recambio_o_accesorio(${principal})`;
+    if (principal && PIEZAS.has(singular(principal)) && !/\bplacas? de induccion\b/.test(normalizarTexto(titulo))) return `recambio_o_accesorio(${principal})`;
     // El aparato sólo aparece DESPUÉS de «para/compatible»: es el destino de la pieza, no el producto.
     const deSub = ev?.nodos.filter((n) => n.nodo.nivel >= 2 && (n.nodo.id === sub || n.nodo.padre === sub)) ?? [];
     if (deSub.length && deSub.every((n) => n.fuente === 'D')) return 'recambio_o_accesorio(destino_tras_para)';
