@@ -12,6 +12,7 @@ fs.writeFileSync(path.join(dir, 'categories.json'), JSON.stringify([
   { id: 'c1', name: 'Sonido', slug: 'sonido', parentId: null }, { id: 's1', name: 'Auriculares', slug: 'auriculares', parentId: 'c1' },
   { id: 'c2', name: 'Hogar', slug: 'hogar', parentId: null }, { id: 's2', name: 'Cocina', slug: 'cocina', parentId: 'c2' },
 ]));
+fs.writeFileSync(path.join(dir, 'abastecimiento-politica.json'), JSON.stringify({ presupuestoApiDiario: 100, reservaProgramadaApi: 70 }));
 
 const { puertaAmazon, permisosAmazon } = await import('../../src/lib/networks/amazon/puertas.ts');
 const { AlmacenContenido } = await import('../../src/lib/networks/amazon/contenido.ts');
@@ -54,9 +55,9 @@ const abrir = (...v) => v.forEach((k) => { process.env[`AMAZON_CREATORS_${k}`] =
 const cerrar = () => ['CONSULTA_MANUAL', 'ALTA_OCULTA', 'CATALOGO', 'APROBACION_ESCRITA', 'DESCUBRIMIENTO'].forEach((k) => delete process.env[`AMAZON_CREATORS_${k}`]);
 const amazonDe = (r) => r.products.filter((p) => p.network === 'amazon');
 
-test('permisos: los siete cerrados por defecto, sólo «true» abre y ninguno abre otro', () => {
+test('permisos: los ocho cerrados por defecto, sólo «true» abre y ninguno abre otro', () => {
   assert.deepEqual(Object.entries(permisosAmazon({})).filter(([, p]) => p.abierta), []);
-  assert.equal(Object.keys(permisosAmazon({})).length, 7);
+  assert.equal(Object.keys(permisosAmazon({})).length, 8);
   assert.equal(puertaAmazon('consulta_manual', { AMAZON_CREATORS_CONSULTA_MANUAL: '1' }).abierta, false);
   const abiertos = (env) => Object.entries(permisosAmazon(env)).filter(([, p]) => p.abierta).map(([k]) => k);
   assert.deepEqual(abiertos({ AMAZON_CREATORS_CONSULTA_MANUAL: 'true' }), ['consulta_manual']);
