@@ -65,7 +65,7 @@ export function construirResumen(ahora = new Date()): ResumenEjecutivo {
       if (h.mode === 'layout') { enPortada = new Set([...h.top, ...h.bottom].flatMap((b) => b.productIds)).size; historias = h.stories.length; }
     } catch { /* se informa como no disponible */ }
     const motivos = Object.entries(e.exclusiones).sort((a, b) => b[1] - a[1]);
-    const ETQ: Record<string, string> = { precio_sin_verificar: 'Precio sin verificar', precio_caducado: 'Verificación de más de 14 días', sin_precio: 'Sin precio', descripcion_corta: 'Descripción corta', descripcion_no_espanol: 'Descripción no está en español', sin_imagen: 'Sin imagen', agotado: 'Agotado', sin_vendedor: 'Sin vendedor', enlace_no_afiliado: 'Enlace sin afiliación reconocible', enlace_inactivo: 'Enlace no activo', sin_categoria: 'Sin categoría', retirado: 'Retirado', sin_titulo: 'Sin título', duplicado: 'Duplicado' };
+    const ETQ: Record<string, string> = { precio_sin_verificar: 'Precio sin verificar', precio_caducado: 'Verificación de más de 14 días', sin_precio: 'Sin precio', descripcion_corta: 'Descripción corta', descripcion_no_espanol: 'Descripción no está en español', sin_imagen: 'Sin imagen', agotado: 'Agotado', sin_vendedor: 'Sin vendedor', enlace_no_afiliado: 'Enlace sin afiliación reconocible', enlace_atribucion_incompleta: 'Enlace de eBay con la atribución incompleta', enlace_no_corresponde: 'El enlace no lleva al anuncio de la ficha', enlace_inactivo: 'Enlace no activo', sin_categoria: 'Sin categoría', retirado: 'Retirado', sin_titulo: 'Sin título', duplicado: 'Duplicado' };
     return {
       enlace: { href: '/upayp1b4/resumen#ajustes-comerciales', texto: 'Ajustes de portada y ranking' },
       datos: [

@@ -1,6 +1,7 @@
 import type { Product } from '../data/products';
 import { amazonCartToProductUrl, appendAmazonTag } from '../utils/amazon';
 import { getMergedCredentialValues } from './networks/credentials';
+import { parseEbayItemId } from './offerIdentity';
 
 const FALLBACK_ASSOCIATE_TAG = 'tradylor-21';
 const AMAZON_HOST_RE = /(^|\.)amazon\.[a-z]{2,3}(\.[a-z]{2})?$/i;
@@ -93,6 +94,45 @@ export function hasAffiliateTracking(value: string): boolean {
   if (deDominio(h, DOMINIOS_EBAY)) return q.has('campid');
   if (/(^|\.)awin1?\.com$/.test(h)) return true;
   return false;
+}
+
+/** ¿Es un enlace de una tienda oficial de eBay? (un dominio parecido no cuenta). */
+export function esEnlaceEbay(value: string): boolean {
+  const url = parseHttpUrl(value);
+  return Boolean(url && deDominio(url.hostname, DOMINIOS_EBAY));
+}
+
+/** ¿La venta de este enlace de SALIDA de eBay se atribuye a NUESTRA campaña y sólo a ella? Sin campaña configurada, nunca. */
+export function campanaEbayPropia(salida: string): boolean {
+  const propia = ebayCampaignId(); const url = parseHttpUrl(salida);
+  if (!propia || !url || !deDominio(url.hostname, DOMINIOS_EBAY)) return false;
+  const campids = url.searchParams.getAll('campid');
+  return campids.length > 0 && campids.every((v) => v === propia);
+}
+
+export type FalloSalida = 'enlace_no_afiliado' | 'enlace_atribucion_incompleta' | 'enlace_no_corresponde';
+
+/**
+ * Lo que impide que una ficha genere comisión con el enlace por el que SALE el comprador (null = correcto).
+ * eBay: se juzga la salida real (`buildPurchaseUrl`), porque la campaña se añade ahí y no se guarda en la ficha. Se exige nuestra campaña
+ * y ninguna otra, los parámetros de EPN del mercado del enlace, y que el anuncio (y su variación, si la hay) sea el de la ficha.
+ * Resto de redes: el enlace de afiliado guardado, igual que siempre.
+ */
+export function falloDeSalida(product: { affiliateUrl?: unknown; buyNowUrl?: unknown; sourceId?: unknown }): FalloSalida | null {
+  const guardado = String(product.affiliateUrl ?? '').trim();
+  const directa = typeof product.buyNowUrl === 'string' ? product.buyNowUrl.trim() : '';
+  if (!esEnlaceEbay(guardado) && !esEnlaceEbay(directa)) return hasAffiliateTracking(guardado) ? null : 'enlace_no_afiliado';
+  const salida = buildPurchaseUrl({ affiliateUrl: guardado, buyNowUrl: directa || undefined });
+  if (!campanaEbayPropia(salida)) return 'enlace_no_afiliado';
+  const url = new URL(salida); const q = url.searchParams;
+  const sitio = EBAY_SITIOS[url.hostname.toLowerCase().replace(/^www\./, '')];
+  const esperado: Array<[string, string | undefined]> = [['mkcid', '1'], ['mkevt', '1'], ['toolid', '10001'], ['mkrid', sitio?.mkrid], ['siteid', sitio?.siteid]];
+  if (esperado.some(([k, v]) => !v || q.getAll(k).length !== 1 || q.get(k) !== v)) return 'enlace_atribucion_incompleta';
+  const anuncio = /^\/itm\/(?:[^/]+\/)?(\d{9,15})\/?$/.exec(url.pathname)?.[1];
+  const ficha = parseEbayItemId(String(product.sourceId ?? ''));
+  if (!anuncio || anuncio !== ficha.itemId) return 'enlace_no_corresponde';
+  if ((q.get('var') ?? '') !== (ficha.variationId ?? '')) return 'enlace_no_corresponde';
+  return null;
 }
 
 export function buildPurchaseUrl(product: Pick<Product, 'affiliateUrl' | 'buyNowUrl'>): string {

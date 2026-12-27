@@ -12,14 +12,14 @@
  *   · precio > 0 VERIFICADO contra la tienda en los últimos 14 días (`verifiedAtOf`; la captura del proveedor no cuenta);
  *   · disponibilidad no negativa (`inStock !== false`);
  *   · comercio/vendedor indicado;
- *   · enlace de afiliación reconocible y estado de enlace activo (o sin estado: nunca «roto»/«inactivo»);
+ *   · enlace de afiliación reconocible (en eBay, el de SALIDA: nuestra campaña, atribución completa y el anuncio de la ficha) y estado de enlace activo (o sin estado: nunca «roto»/«inactivo»);
  *   · categoría asignada.
  * Devuelve además los motivos de exclusión para que el panel pueda explicar «por qué no» sin inventar nada.
  * ==============================================================================
  */
 import { verifiedAtOf } from '../commercialClaims';
 import { estaEnEspanol } from '../comercio/idioma';
-import { hasAffiliateTracking } from '../purchaseUrl';
+import { falloDeSalida } from '../purchaseUrl';
 import { isSafeImageUrl } from '../homeLayout/validate';
 
 export const DIAS_PRECIO_VIGENTE = 14;
@@ -27,7 +27,7 @@ export const MIN_DESCRIPCION = 80;
 
 export type MotivoExclusion =
   | 'retirado' | 'sin_titulo' | 'sin_imagen' | 'descripcion_corta' | 'descripcion_no_espanol' | 'precio_sin_verificar'
-  | 'precio_caducado' | 'sin_precio' | 'agotado' | 'sin_vendedor' | 'enlace_no_afiliado' | 'enlace_inactivo' | 'sin_categoria';
+  | 'precio_caducado' | 'sin_precio' | 'agotado' | 'sin_vendedor' | 'enlace_no_afiliado' | 'enlace_atribucion_incompleta' | 'enlace_no_corresponde' | 'enlace_inactivo' | 'sin_categoria';
 
 export interface Elegibilidad { elegible: boolean; motivos: MotivoExclusion[]; verificadoEn: string | null }
 
@@ -48,7 +48,8 @@ export function evaluarElegibilidad(p: Any, ahora: Date = new Date()): Elegibili
   else if (ahora.getTime() - Date.parse(verificado) > DIAS_PRECIO_VIGENTE * 86_400_000) motivos.push('precio_caducado');
   if (p.inStock === false) motivos.push('agotado');
   if (!String(p.merchant ?? p.network ?? p.network_label ?? '').trim() || /\[object/i.test(String(p.merchant ?? ''))) motivos.push('sin_vendedor');
-  if (!hasAffiliateTracking(String(p.affiliateUrl ?? ''))) motivos.push('enlace_no_afiliado');
+  const salida = falloDeSalida(p);
+  if (salida) motivos.push(salida);
   const estado = String(p.link_status ?? '').trim().toLowerCase();
   if (estado && estado !== 'active') motivos.push('enlace_inactivo');
   if (!String(p.category_id ?? '').trim() && !String(p.category ?? '').trim()) motivos.push('sin_categoria');

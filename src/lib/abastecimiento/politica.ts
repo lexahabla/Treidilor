@@ -39,7 +39,7 @@
  * ==============================================================================
  */
 import { estaEnEspanol } from '../comercio/idioma';
-import { ebayCampaignId, hasAffiliateTracking, withEbayCampaign } from '../purchaseUrl';
+import { campanaEbayPropia, ebayCampaignId, hasAffiliateTracking, withEbayCampaign } from '../purchaseUrl';
 import { ARCHIVO_POLITICA, escribirJson, leerJson } from './almacen';
 import type { Candidato, ConfianzaClasificacion, ControlesCalidad, CriteriosPromocion, Escalon, Politica, PoliticaComercio, PoliticaDescubrimiento, PoliticaTaxonomia, ReglaPolitica, UmbralesParada } from './tipos';
 
@@ -592,14 +592,8 @@ export function atribucionVerificada(c: Pick<Candidato, 'red' | 'enlaceAfiliado'
   if (c.red === 'ebay' || /(^|\.)ebay\./i.test(hostDe(c.enlaceAfiliado))) {
     // eBay: el `campid` del enlace de SALIDA debe ser EXACTAMENTE nuestra campaña (EBAY_CAMPAIGN_ID válida).
     // Sin campaña configurada (o inválida) nunca se verifica, aunque el enlace traiga un campid (podría ser ajeno).
-    const propia = campanaEbayConfigurada();
-    if (!propia) return false;
-    const salida = withEbayCampaign(c.enlaceAfiliado);
-    try {
-      const campids = new URL(salida).searchParams.getAll('campid');
-      // Además del campid propio, el dominio tiene que ser de eBay (un parecido con nuestro campid no genera comisión).
-      return hasAffiliateTracking(salida) && campids.length > 0 && campids.every((v) => v === propia);
-    } catch { return false; }
+    // Además, el dominio tiene que ser de eBay (un parecido con nuestro campid no genera comisión).
+    return campanaEbayPropia(withEbayCampaign(c.enlaceAfiliado));
   }
   return hasAffiliateTracking(c.enlaceAfiliado);
 }
