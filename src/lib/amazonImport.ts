@@ -39,6 +39,7 @@ import { enrichProductLocally, type LocalEnrichInput } from './localEnrich';
 import { computeBadge } from './curation';
 import { brandIsMerchant, normalizeBrand, sameSourceId } from './offerIdentity';
 import { mergeReimport } from './reimportMerge';
+import { esAmazonRestringido } from './amazonCumplimiento';
 import { matchDeletedProduct } from './deletedIdentity';
 import { resolveAmazonMarket, marketQuery } from './scraperMarket';
 import type { Product as FlatProduct, Product as AdminProduct } from './productStore';
@@ -763,6 +764,11 @@ export async function importAmazonProduct(
       message: error?.message || 'ASIN inválido',
       warnings,
     };
+  }
+
+  // Volver a importar una ficha guardada sería actualizar Amazon con un servicio de pago: se rechaza ANTES de gastar (ver offerRefresh.ts).
+  if (options.save !== false && readJsonArrayFile<FlatProduct>(DATA_FILE_PATH).some((p) => esAmazonRestringido(p) && [p.asin, p.sourceId].some((x) => String(x ?? '').toUpperCase() === asin))) {
+    return { success: false, message: 'Ese producto de Amazon ya está en el catálogo: no se actualiza con servicios de pago. Edita la ficha a mano.', warnings, asin };
   }
 
   // 2) ScraperAPI (región configurable)

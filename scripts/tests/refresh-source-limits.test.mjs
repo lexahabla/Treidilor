@@ -63,8 +63,8 @@ test('el registro de ejecuciones guarda intentos por fuente y errores saneados; 
   assert.doesNotMatch(JSON.stringify(log), /SECRETO/, 'el registro no guarda claves');
 });
 
-test('configuración por plataforma: maxPerDay se valida, persiste y se puede quitar; Amazon nace con tope y Temu/eBay apagados', async () => {
-  assert.equal(refresh.DEFAULT_SCHEDULE.amazon.maxPerDay, 10);
+test('configuración por plataforma: maxPerDay se valida, persiste y se puede quitar; Amazon no se puede activar', async () => {
+  assert.equal(refresh.DEFAULT_SCHEDULE.amazon.enabled, false);
   await assert.rejects(() => refresh.writeScheduleConfig('ebay', { maxPerDay: -1 }), /entre 0 y 1000/);
   await assert.rejects(() => refresh.writeScheduleConfig('ebay', { maxPerDay: 5000 }), /entre 0 y 1000/);
   const saved = await refresh.writeScheduleConfig('ebay', { enabled: true, maxPerDay: 40 });
@@ -73,8 +73,6 @@ test('configuración por plataforma: maxPerDay se valida, persiste y se puede qu
   assert.equal((await refresh.readScheduleConfig()).ebay.maxPerDay, 40, 'persiste en el volumen');
   const cleared = await refresh.writeScheduleConfig('ebay', { maxPerDay: null });
   assert.equal(cleared.ebay.maxPerDay, undefined);
-  // Desactivar Amazon también persiste.
-  const off = await refresh.writeScheduleConfig('amazon', { enabled: false });
+  await assert.rejects(() => refresh.writeScheduleConfig('amazon', { enabled: true }), /Amazon está excluida/);
   assert.equal((await refresh.readScheduleConfig()).amazon.enabled, false);
-  assert.equal((await refresh.readScheduleConfig()).amazon.maxPerDay, 10, 'conserva su tope');
 });

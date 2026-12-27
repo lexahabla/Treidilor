@@ -113,7 +113,8 @@ export const ratingOfProduct = (p: any): number => {
   return r * 100000 + rc;
 };
 
-const precioAsc = (p: any): number => (p.precioOculto === true ? Number.MAX_SAFE_INTEGER : Number(p.price) || 0);
+/** Sin importe publicado u oculto: al final, nunca como «el más barato». */
+const precioAsc = (p: any): number => (p.precioOculto !== true && Number(p.price) > 0 ? Number(p.price) : Number.MAX_SAFE_INTEGER);
 
 export const discountPctOfProduct = (p: any): number => {
   const orig = Number(p.originalPrice) || 0;
@@ -153,10 +154,10 @@ export function sortCatalogProducts<T = any>(products: T[], sortKey: string): T[
 
   switch (normalized) {
     case 'precio_desc':
-      return list.sort((a: any, b: any) => (Number(b.price) || 0) - (Number(a.price) || 0));
+      return list.sort((a: any, b: any) => (b.precioOculto === true ? 0 : Number(b.price) || 0) - (a.precioOculto === true ? 0 : Number(a.price) || 0));
 
     case 'precio_asc':
-      return list.sort((a: any, b: any) => precioAsc(a) - precioAsc(b)); // sin importe publicado: al final, nunca como «el más barato»
+      return list.sort((a: any, b: any) => precioAsc(a) - precioAsc(b));
 
     case 'valoracion':
       return list.sort((a: any, b: any) => ratingOfProduct(b) - ratingOfProduct(a));

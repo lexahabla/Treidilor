@@ -82,6 +82,8 @@ export interface SavedProduct {
     lastCheckedAt?: string;
     /** Último estado de stock observado por el worker (para avisar de "vuelta a stock"). */
     lastInStock?: boolean;
+    /** Correo que no salió por un fallo temporal: cuántos intentos lleva y cuándo se puede repetir. */
+    envio?: { intentos: number; proximo: string };
   };
 }
 

@@ -78,6 +78,20 @@ const pillars = [
     </div>
   </section>
 
+  <section class="orden-section" id="orden">
+    <div class="container orden-inner">
+      <h2 class="section-title">Cómo ordenamos los productos</h2>
+      <p>Treidilor se financia con comisiones de afiliación: si compras desde algunos de nuestros enlaces, la tienda puede pagarnos una comisión. No añadimos ningún cargo al precio.</p>
+      <ul>
+        <li><strong>Más destacados:</strong> combina la comisión que puede pagarnos la tienda, las ventas u opiniones publicadas y la valoración. Si no conocemos la comisión de un producto, usamos un 5 % estimado.</li>
+        <li><strong>Recomendados:</strong> primero, los productos con precio verificado y demanda real; el resto, como en «Más destacados».</li>
+        <li><strong>Alternativas y comparador:</strong> partimos de productos del mismo tipo y pueden tener en cuenta la misma puntuación.</li>
+        <li><strong>Precio, valoración y número de opiniones:</strong> la comisión no influye.</li>
+      </ul>
+      <p>Cuando el precio o la valoración de un producto sólo se pueden consultar en la tienda, no los usamos para ordenarlo: aparece repartido entre los demás y, al ordenar por precio, al final.</p>
+    </div>
+  </section>
+
   <section class="quiz-section">
     <div class="container">
       <div class="section-header center">
@@ -211,6 +225,12 @@ const pillars = [
   .pillars-section {
     padding: 5rem 0 3rem;
   }
+
+  .orden-section { padding: 2rem 0 3rem; scroll-margin-top: 6rem; }
+  .orden-inner { max-width: 760px; color: var(--color-text-muted); line-height: 1.65; }
+  .orden-inner .section-title { font-size: 1.6rem; margin-bottom: 1rem; }
+  .orden-inner ul { margin: 1rem 0; padding-left: 1.2rem; display: grid; gap: 0.6rem; }
+  .orden-inner strong { color: var(--color-text-main); }
 
   .section-header.center {
     text-align: center;

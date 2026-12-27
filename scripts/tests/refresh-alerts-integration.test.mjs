@@ -116,11 +116,11 @@ test('historial: con ≥2 lecturas verificadas se usan sólo ellas; con menos se
   assert.match(read('src/middleware.ts'), /lastVerifiedAt\) recordPricePoint/, 'las fichas verificadas ya no anotan el precio del catálogo en cada visita');
 });
 
-test('fuentes adicionales: sin la variable de entorno no hay ninguna; con ella, AliExpress y eBay por id, sin tocar el comportamiento de Amazon', () => {
+test('fuentes adicionales: sin la variable de entorno no hay ninguna; con ella, AliExpress y eBay por id, y nunca Amazon', () => {
   assert.deepEqual(extra.extraAdaptersFromEnv(undefined), []);
   assert.deepEqual(extra.extraAdaptersFromEnv('').map((a) => a.id), []);
   assert.deepEqual(extra.extraAdaptersFromEnv('aliexpress, ebay').map((a) => a.id), ['aliexpress-affiliate-api', 'ebay-browse-api']);
-  assert.deepEqual(refresh.DEFAULT_ADAPTERS.map((a) => a.id), ['amazon-scraperapi'], 'por defecto, sólo Amazon');
+  assert.ok(!refresh.DEFAULT_ADAPTERS.some((a) => a.networks.includes('amazon')), 'Amazon no está registrada');
   assert.equal(extra.aliexpressAdapter.resolveSource({ network: 'aliexpress', sourceId: 'AE-1005005704532450' }).id, '1005005704532450');
   assert.equal(extra.aliexpressAdapter.resolveSource({ network: 'aliexpress', sourceId: 'raro' }), null);
   assert.equal(extra.ebayAdapter.resolveSource({ network: 'ebay', sourceId: 'v1|167256651525|466937760078' }).id, 'v1|167256651525|466937760078');

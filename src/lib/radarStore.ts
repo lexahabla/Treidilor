@@ -291,6 +291,9 @@ function sanitizeRadarProduct(product: SavedProduct): SavedProduct {
         ? String(product.priceAlert.lastCheckedAt).slice(0, 40)
         : undefined,
       lastInStock: typeof product.priceAlert.lastInStock === 'boolean' ? product.priceAlert.lastInStock : undefined,
+      ...(Number.isInteger(product.priceAlert.envio?.intentos) && Number.isFinite(Date.parse(String(product.priceAlert.envio?.proximo)))
+        ? { envio: { intentos: Math.min(99, Math.max(1, product.priceAlert.envio!.intentos)), proximo: new Date(product.priceAlert.envio!.proximo).toISOString() } }
+        : {}),
     };
   }
   return clean;
@@ -660,6 +663,7 @@ export function updateProductAlert(userId: string, productId: string, patch: Pro
       if (target.priceAlert?.status === 'triggered') {
         target.priceAlert = { status: 'armed' };
       }
+      delete target.priceAlert?.envio; // objetivo nuevo: la espera del correo anterior no lo retrasa
     }
     if (target.initialPrice === undefined) {
       target.initialPrice =
@@ -721,6 +725,10 @@ export function markPriceCheck(
     lastPrice?: number;
     lastInStock?: boolean;
     triggered?: boolean;
+    /** Correo pendiente de repetir; null = ya no hay nada pendiente. */
+    envio?: { intentos: number; proximo: string } | null;
+    /** El correo consta como NO enviado: la alerta vuelve a vigilar y decidirá con el precio de entonces. */
+    rearmar?: boolean;
   },
 ): void {
   const all = readAll();
@@ -738,6 +746,8 @@ export function markPriceCheck(
       alert.status = 'triggered';
       alert.triggeredAt = nowIso;
     }
+    if (check.rearmar) { alert.status = 'armed'; delete alert.triggeredAt; }
+    if (check.envio) alert.envio = check.envio; else if (check.envio === null) delete alert.envio;
     product.priceAlert = alert;
     all[userId] = radar;
     writeAll(all);

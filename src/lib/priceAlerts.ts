@@ -1,6 +1,6 @@
 import { findCatalogProductInterno } from './catalog';
 import { readAliCatalogUnified } from './aliexpressCatalog';
-import { sendGenericMailSmtp } from './mailer';
+import { claveDeAviso, enviarAviso, esperaReintentoMs, MAX_INTENTOS_ENVIO } from './envioAvisos';
 import { findRadarUserById } from './radarAuth';
 import { collectPriceWatchItems, markPriceCheck } from './radarStore';
 import type { SavedProduct } from '../types/radar';
@@ -21,11 +21,14 @@ import { alertasPrecioActivas, esAlertaDeAmazon } from './alertasPrecio';
  *  1. Catálogo interno (products.json, actualizado desde el panel admin).
  *  2. Caché del catálogo AliExpress (aliexpress-catalog.json) por id o título.
  * Sin fuente fiable no se toca la alerta (se reintenta en el próximo tick).
+ * La alerta se marca como avisada ANTES de enviar (nunca dos correos). Si consta que el correo no salió, vuelve a vigilar y se reintenta con
+ * espera creciente y el precio de ese momento; si la dirección se rechaza o no se sabe si llegó, no se repite (lib/envioAvisos.ts).
  * Productos de Amazon: no se vigilan (ni precio ni stock); su alerta guardada se conserva sin cambios (`alertasPrecio.ts`).
  * ==============================================================================
  */
 
 const TICK_MS = 6 * 60 * 60 * 1000; // 6 horas
+const REINTENTOS_MS = 15 * 60 * 1000; // sólo alertas con un correo pendiente de repetir
 const INITIAL_DELAY_MS = 45 * 1000; // no pisar el arranque del SSR
 /** Tope de correos por tick y proceso (freno de seguridad si algo va mal). */
 const MAX_EMAILS_PER_TICK = 40;
@@ -184,29 +187,10 @@ function buildAlertEmail(input: {
   return { subject, html, text };
 }
 
-async function notifyFallbackWebhook(email: string, subject: string, html: string, productId: string): Promise<boolean> {
-  const webhook = String(
-    process.env.N8N_PRICE_ALERT_WEBHOOK_URL ?? import.meta.env.N8N_PRICE_ALERT_WEBHOOK_URL ?? '',
-  ).trim();
-  if (!webhook) return false;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4_000);
-    await fetch(webhook, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to: email, subject, html, product: 'tradylor-price-alert', productId }),
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timer));
-    return true;
-  } catch (error) {
-    console.error('[PriceAlerts] Webhook n8n falló:', error);
-    return false;
-  }
-}
+const webhookUrl = (): string => String(process.env.N8N_PRICE_ALERT_WEBHOOK_URL ?? import.meta.env.N8N_PRICE_ALERT_WEBHOOK_URL ?? '').trim();
 
 /** Barrido único: compara precios y envía las alertas cumplidas. */
-export async function runPriceAlertCheck(): Promise<number> {
+export async function runPriceAlertCheck({ soloReintentos = false } = {}): Promise<number> {
   if (running) return 0;
   running = true;
   let sent = 0;
@@ -215,6 +199,8 @@ export async function runPriceAlertCheck(): Promise<number> {
     for (const { userId, product } of items) {
       if (sent >= MAX_EMAILS_PER_TICK) break;
       try {
+        const pendiente = product.priceAlert?.envio;
+        if (pendiente ? Date.parse(pendiente.proximo) > Date.now() : soloReintentos) continue;
         const current = resolveCurrentPrice(product);
         if (!current) continue; // sin fuente fiable: se mira en el próximo tick
 
@@ -237,6 +223,7 @@ export async function runPriceAlertCheck(): Promise<number> {
           lastPrice: preciosActivos ? current.price : undefined,
           lastInStock: current.inStock,
           triggered: priceDrop, // un solo email de bajada por producto
+          envio: null,
         });
 
         if (!priceDrop && !backInStock) continue;
@@ -253,12 +240,25 @@ export async function runPriceAlertCheck(): Promise<number> {
           image: current.image,
           kind: priceDrop ? 'drop' : 'stock',
         });
-        let ok = await sendGenericMailSmtp({ to: user.email, ...mail });
-        if (!ok) ok = await notifyFallbackWebhook(user.email, mail.subject, mail.html, product.id);
-        if (ok) {
+        const envio = await enviarAviso(
+          { to: user.email, ...mail, clave: claveDeAviso('alerta', userId, product.id, priceDrop ? `bajada:${target}` : 'stock', new Date().toISOString().slice(0, 10)) },
+          { url: webhookUrl(), cuerpo: { to: user.email, subject: mail.subject, html: mail.html, product: 'tradylor-price-alert', productId: product.id } },
+        );
+        if (envio.ok) {
           sent += 1;
-          console.log(`[PriceAlerts] Alerta enviada (${product.id} → ${user.email}).`);
+          console.log(`[PriceAlerts] Alerta enviada (${product.id}).`);
+          continue;
         }
+        const intentos = (pendiente?.intentos ?? 0) + 1;
+        const repetir = envio.tipo === 'temporal' && intentos < MAX_INTENTOS_ENVIO;
+        if (repetir) {
+          markPriceCheck(userId, product.id, {
+            rearmar: priceDrop,
+            lastInStock: backInStock ? false : undefined, // conserva la «vuelta a stock» todavía sin avisar
+            envio: { intentos, proximo: new Date(Date.now() + esperaReintentoMs(intentos)).toISOString() },
+          });
+        }
+        console.error(`[PriceAlerts] Correo no enviado (${product.id}): ${envio.tipo}, ${envio.detalle}; ${repetir ? `intento ${intentos}, se repetirá` : 'no se repite'}.`);
       } catch (error) {
         console.error(`[PriceAlerts] Error con ${product.id}:`, error);
       }
@@ -280,4 +280,5 @@ export function startPriceAlertScheduler(): void {
   boot.unref?.();
   const timer = setInterval(tick, TICK_MS);
   timer.unref?.();
+  setInterval(() => void runPriceAlertCheck({ soloReintentos: true }).catch((error) => console.error('[PriceAlerts] Reintento falló:', error)), REINTENTOS_MS).unref?.();
 }

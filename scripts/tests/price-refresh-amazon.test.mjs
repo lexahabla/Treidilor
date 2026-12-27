@@ -12,7 +12,7 @@ import { setupIsolatedData, readCatalog, writeCatalog, adminCookie, apiRequest, 
 
 const dir = setupIsolatedData('treidilor-price-refresh-');
 const { normalizeScrapedAmazonData } = await import('../../src/lib/amazonImport.ts');
-const { refreshOffers, isRefreshable, amazonAdapter } = await import('../../src/lib/offerRefresh.ts');
+const { refreshOffers, isRefreshable, amazonAdapter, DEFAULT_ADAPTERS } = await import('../../src/lib/offerRefresh.ts');
 const route = await import('../../src/pages/api/admin/sync-prices.ts');
 
 const ASIN = 'B09B32PCGH';
@@ -102,9 +102,16 @@ test('una respuesta sin precio válido NO sobrescribe el precio con basura (sigu
   assert.equal(store.state.products[0].price, 689.99);
 });
 
-test('isRefreshable: sólo Amazon con ASIN; Temu, AliExpress y Amazon sin ASIN no', () => {
-  assert.equal(isRefreshable(amazonProduct()), true);
-  assert.equal(isRefreshable(amazonProduct({ asin: undefined, sourceId: ASIN })), true);
+// El botón se prueba con una fuente de mentira registrada para AliExpress: Amazon está excluida.
+const fuentePrueba = { id: 'prueba', networks: ['aliexpress'], resolveSource: (p) => (/^\d+$/.test(String(p.sourceId)) ? { type: 't', id: String(p.sourceId) } : null), fetch: async (p) => ({ price: p.price, currency: 'EUR' }) };
+const ali = (n, extra = {}) => amazonProduct({ id: 'ali-' + n, asin: undefined, network: 'aliexpress', sourceId: '100500000' + n, affiliateUrl: 'https://es.aliexpress.com/item/100500000' + n + '.html', ...extra });
+
+test('isRefreshable: Amazon nunca, ni con ASIN; el resto, si tiene fuente', () => {
+  assert.equal(isRefreshable(amazonProduct()), false);
+  assert.equal(isRefreshable(amazonProduct({ asin: undefined, sourceId: ASIN })), false);
+  assert.equal(isRefreshable(ali(1)), false, 'sin fuente registrada');
+  DEFAULT_ADAPTERS.push(fuentePrueba);
+  assert.equal(isRefreshable(ali(1)), true);
   assert.equal(isRefreshable(amazonProduct({ asin: undefined, sourceId: undefined })), false);
   assert.equal(isRefreshable({ id: 't1', title: 'x', network: 'temu', sourceId: '601101683713758', price: 5, affiliateUrl: 'https://temu.to/k/abc' }), false);
   assert.equal(isRefreshable({ id: 'a1', title: 'x', network: 'aliexpress', sourceId: 'AE-1005001', price: 5, affiliateUrl: 'https://aliexpress.com/item/1.html' }), false);
@@ -113,21 +120,21 @@ test('isRefreshable: sólo Amazon con ASIN; Temu, AliExpress y Amazon sin ASIN n
 
 /* ───────────── El lote del botón: sólo actualizables, primero las nunca verificadas ───────────── */
 
-test('lote del botón sin selección: ignora las fichas de otras redes y prioriza las de Amazon nunca verificadas, luego las más antiguas', async () => {
+test('lote del botón sin selección: ignora las fichas de otras redes y prioriza las nunca verificadas, luego las más antiguas', async () => {
   const temu = Array.from({ length: 12 }, (_, i) => ({ id: 'temu-' + i, title: 'Temu ' + i, network: 'temu', sourceId: '70100000000000' + i, price: 5, currency: 'EUR', inStock: true, priceHistory: [], pros: [], cons: [], affiliateUrl: 'https://www.temu.com/es/-g-70100000000000' + i + '.html' }));
-  const amz = (n, extra = {}) => amazonProduct({ id: 'amazon-b0test000' + n, asin: 'B0TEST000' + n, ...extra });
   writeCatalog(dir, [
     ...temu,
-    amz(1, { extra: { refresh: { lastVerifiedAt: '2026-11-06T10:00:00.000Z' } } }), // verificada ayer
-    amz(2), // nunca verificada
-    amz(3, { extra: { refresh: { lastVerifiedAt: '2026-10-01T10:00:00.000Z' } } }), // la más antigua
+    amazonProduct({ id: 'amazon-b0test0009', asin: 'B0TEST0009' }),
+    ali(1, { extra: { refresh: { lastVerifiedAt: '2026-11-06T10:00:00.000Z' } } }), // verificada ayer
+    ali(2), // nunca verificada
+    ali(3, { extra: { refresh: { lastVerifiedAt: '2026-10-01T10:00:00.000Z' } } }), // la más antigua
   ]);
   const cookie = await adminCookie();
   const res = await route.POST({ request: apiRequest('/api/admin/sync-prices', { body: { limit: 2 }, cookie }) });
   const body = await jsonOf(res);
   assert.equal(body.success, true);
   assert.equal(body.total, 2);
-  assert.deepEqual(body.results.map((r) => r.id).sort(), ['amazon-b0test0002', 'amazon-b0test0003'], 'la nunca verificada y la más antigua');
+  assert.deepEqual(body.results.map((r) => r.id).sort(), ['ali-2', 'ali-3'], 'la nunca verificada y la más antigua');
   assert.ok(!body.results.some((r) => r.id.startsWith('temu-')), 'ninguna ficha de Temu ocupa un puesto del lote');
   assert.equal(typeof body.priceCorrected, 'number');
 });
@@ -137,19 +144,20 @@ test('sin ninguna ficha actualizable el botón lo dice claramente (sin consultar
   const cookie = await adminCookie();
   const res = await route.POST({ request: apiRequest('/api/admin/sync-prices', { body: { limit: 10 }, cookie }) });
   assert.equal(res.status, 404);
-  assert.match((await jsonOf(res)).message, /No hay productos de Amazon con ASIN/);
+  assert.match((await jsonOf(res)).message, /Amazon está excluida/);
 });
 
-test('con selección explícita se consultan exactamente las elegidas (como antes)', async () => {
+test('con selección explícita, una ficha de Amazon se devuelve como omitida y no se toca', async () => {
   writeCatalog(dir, [amazonProduct({ id: 'amazon-b0test0010', asin: 'B0TEST0010' }), amazonProduct({ id: 'amazon-b0test0011', asin: 'B0TEST0011' })]);
   const cookie = await adminCookie();
   const res = await route.POST({ request: apiRequest('/api/admin/sync-prices', { body: { productIds: ['amazon-b0test0011'] }, cookie }) });
   const body = await jsonOf(res);
-  assert.deepEqual(body.results.map((r) => r.id), ['amazon-b0test0011']);
+  assert.deepEqual(body.results.map((r) => [r.id, r.status]), [['amazon-b0test0011', 'skipped']]);
+  assert.match(body.results[0].message, /excluida/);
 });
 
 test('el panel explica qué consulta el botón y muestra cuántos precios se corrigieron', () => {
   const panel = fs.readFileSync(RAIZ_WEB + '/src/pages/upayp1b4.astro', 'utf8');
-  assert.ok(panel.includes('Actualizar y corregir el precio de los 10 productos de Amazon'));
+  assert.ok(panel.includes('Las fichas de Amazon se omiten.'));
   assert.ok(panel.includes('con el precio corregido'));
 });

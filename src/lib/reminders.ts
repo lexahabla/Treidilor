@@ -1,7 +1,7 @@
 import { findCatalogProductInterno } from './catalog';
 import { esAmazonRestringido, esGuardadoDeAmazon } from './amazonCumplimiento';
 import { recortarClausulas } from './amazonVistaPublica';
-import { sendGenericMailSmtp } from './mailer';
+import { claveDeAviso, enviarAviso, esperaReintentoMs, MAX_INTENTOS_ENVIO } from './envioAvisos';
 import { findRadarUserById } from './radarAuth';
 import { claimDueReminders, deferReminder, finishReminder } from './radarStore';
 import type { Reminder } from '../types/radar';
@@ -16,13 +16,12 @@ import type { Reminder } from '../types/radar';
  *
  * - El reclamo (status → 'sending') se escribe en disco ANTES de enviar, así un
  *   tick solapado o un redeploy a mitad de envío no duplica correos.
- * - Sin SMTP se intenta N8N_REMINDER_WEBHOOK_URL; si tampoco hay, se reintenta.
+ * - Sin SMTP se intenta N8N_REMINDER_WEBHOOK_URL. Sólo se reintenta si consta que no salió (lib/envioAvisos.ts): una dirección rechazada o
+ *   un envío del que no se sabe el resultado no se repite.
  * ==============================================================================
  */
 
 const TICK_MS = 60_000;
-const MAX_ATTEMPTS = 5;
-const RETRY_DELAY_MS = 10 * 60 * 1000;
 
 let started = false;
 let running = false;
@@ -106,33 +105,6 @@ export function buildReminderHtml(
   `;
 }
 
-async function notifyFallbackWebhook(email: string, reminder: Reminder, name: string, html: string): Promise<boolean> {
-  const webhook = webhookUrl();
-  if (!webhook) return false;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4_000);
-    await fetch(webhook, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: email,
-        name,
-        subject: `⏰ Aviso de compra: ${reminder.title}`,
-        html,
-        product: 'tradylor-mi-radar-reminder',
-        reminderId: reminder.id,
-        remindAt: new Date(reminder.remindAt).toISOString(),
-      }),
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timer));
-    return true;
-  } catch (error) {
-    console.error('[Reminders] Webhook n8n falló:', error);
-    return false;
-  }
-}
-
 async function sendOne(entry: { userId: string; reminder: Reminder }): Promise<void> {
   const { userId } = entry;
   const user = findRadarUserById(userId);
@@ -152,28 +124,31 @@ async function sendOne(entry: { userId: string; reminder: Reminder }): Promise<v
   const subject = `⏰ Aviso de compra: ${reminder.title}`;
   const text = `${reminder.title} — ${reminder.reason}. ${reminder.reasonNote ?? ''}`.trim();
 
-  let ok = await sendGenericMailSmtp({ to: user.email, subject, html, text });
-  if (!ok) ok = await notifyFallbackWebhook(user.email, reminder, name, html);
+  // La clave no cambia entre reintentos del mismo aviso.
+  const envio = await enviarAviso({ to: user.email, subject, html, text, clave: claveDeAviso('aviso', userId, reminder.id) }, {
+    url: webhookUrl(),
+    cuerpo: { to: user.email, name, subject, html, product: 'tradylor-mi-radar-reminder', reminderId: reminder.id, remindAt: new Date(reminder.remindAt).toISOString() },
+  });
 
   const attempts = reminder.attempts ?? 1;
-  if (ok) {
+  if (envio.ok) {
     finishReminder(userId, reminder.id, { status: 'sent', sentAt: Date.now(), lastError: undefined });
     console.log(`[Reminders] Aviso enviado (${reminder.id}) → ${user.email}`);
     return;
   }
 
-  if (attempts >= MAX_ATTEMPTS) {
+  if (envio.tipo !== 'temporal' || attempts >= MAX_INTENTOS_ENVIO) {
     finishReminder(userId, reminder.id, {
       status: 'cancelled',
-      lastError: 'Sin medio de envío (SMTP/webhook) tras varios intentos.',
+      lastError: envio.tipo === 'permanente' ? 'El servidor de correo rechazó la dirección o el mensaje.' : envio.tipo === 'incierto' ? 'No se sabe si llegó: no se repite para no duplicarlo.' : 'Sin medio de envío (SMTP/webhook) tras varios intentos.',
     });
-    console.error(`[Reminders] Aviso ${reminder.id} cancelado tras ${attempts} intentos fallidos.`);
+    console.error(`[Reminders] Aviso ${reminder.id} cerrado tras ${attempts} intentos (${envio.tipo}: ${envio.detalle}).`);
     return;
   }
 
-  // Sin medio de envío todavía: se reprograma 10 minutos más tarde.
-  deferReminder(userId, reminder.id, Date.now() + RETRY_DELAY_MS);
-  finishReminder(userId, reminder.id, { status: 'scheduled', lastError: 'Envío fallido: sin SMTP ni webhook configurados.' });
+  // Consta que no salió: se reprograma con espera creciente.
+  deferReminder(userId, reminder.id, Date.now() + esperaReintentoMs(attempts));
+  finishReminder(userId, reminder.id, { status: 'scheduled', lastError: `Envío fallido (${envio.detalle}): se reintentará.` });
   console.warn(`[Reminders] Aviso ${reminder.id} reprogramado (intento ${attempts}).`);
 }
 
@@ -188,8 +163,10 @@ export async function dispatchDueReminders(): Promise<number> {
         await sendOne(entry);
       } catch (error) {
         console.error('[Reminders] Error procesando aviso:', error);
-        deferReminder(entry.userId, entry.reminder.id, Date.now() + RETRY_DELAY_MS);
-        finishReminder(entry.userId, entry.reminder.id, { status: 'scheduled', lastError: 'Error inesperado.' });
+        // Error propio, no del envío: se reintenta sólo si el aviso sigue sin cerrar y quedan intentos.
+        const agotado = (entry.reminder.attempts ?? 1) >= MAX_INTENTOS_ENVIO;
+        if (!agotado) deferReminder(entry.userId, entry.reminder.id, Date.now() + esperaReintentoMs(entry.reminder.attempts ?? 1));
+        finishReminder(entry.userId, entry.reminder.id, { status: agotado ? 'cancelled' : 'scheduled', lastError: 'Error inesperado.' });
       }
     }
     return due.length;

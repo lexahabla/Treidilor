@@ -51,7 +51,7 @@ export interface PlatformStatus {
 }
 
 const PLATFORMS: Array<{ network: string; label: string; source: string; unitCost: number; unit: string }> = [
-  { network: 'amazon', label: 'Amazon', source: 'ScraperAPI (structured/amazon/product)', unitCost: 5, unit: 'créditos de ScraperAPI (estimación: 5 por consulta)' },
+  { network: 'amazon', label: 'Amazon', source: 'Ninguna: excluida de este actualizador', unitCost: 0, unit: 'sin consultas' },
   { network: 'aliexpress', label: 'AliExpress', source: 'API de afiliados (productdetail.get)', unitCost: 0, unit: 'sin coste (cuota de la API)' },
   { network: 'ebay', label: 'eBay', source: 'API Browse (getItem)', unitCost: 0, unit: 'sin coste (cuota de la API)' },
   { network: 'temu', label: 'Temu', source: 'Apify (hypebridge/temu-scraper)', unitCost: 0.046, unit: 'USD de Apify (estimación)' },
@@ -88,7 +88,7 @@ export function buildPlatformStatuses(input: {
       .slice(0, 3)
       .map((e) => sanitizeMessage(e));
     const needs: string[] = [];
-    if (connection === 'pendiente_credenciales') needs.push(p.network === 'amazon' ? 'SCRAPER_API_KEY' : p.network === 'temu' ? 'APIFY_TOKEN' : 'credenciales de la red');
+    if (connection === 'pendiente_credenciales' && p.network !== 'amazon') needs.push(p.network === 'temu' ? 'APIFY_TOKEN' : 'credenciales de la red');
     if (connection === 'error_autorizacion') needs.push('revisar la cuenta/credenciales: ' + sanitizeMessage(raw.detail ?? 'autorización rechazada').slice(0, 120));
     if (!adapter && EXTRA_ENV_VALUE[p.network]) needs.push('OFFER_REFRESH_EXTRA_SOURCES=' + EXTRA_ENV_VALUE[p.network]);
     const paused = cfg?.pausedReason ?? null;
