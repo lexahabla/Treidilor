@@ -67,7 +67,11 @@ export const REGLAS_TITULO: ReadonlyArray<ReglaTitulo> = Object.freeze([
   { id: 'arnes_gopro', patron: /\b(correa|arnes)\b.*\bgopro\b/, en: [E], destino: `${E}fotografia-y-video` },
   { id: 'soporte_movil_coche', patron: /\bsoporte\b.*\b(telefono|movil)\b.*\b(coche|automovil|audi)\b/, en: [`${E}smartphones`], destino: `${M}automovil-y-accesorios` },
   { id: 'soporte_movil_moto', patron: /\bsoporte\b.*\b(telefono|movil)\b.*\b(motocicleta|moto)\b/, en: [`${E}smartphones`], destino: `${M}accesorios-y-equipaje-moto` },
+  { id: 'accesorio_de_movil', patron: /\b(fundas?|carcasas?|protector(es)?|soportes?|bolsa|brazalete|cadena|cuerda|rinonera|alfombrilla|antena|abridor|anillo)\b/, cabeza: true, excepto: /^(\S+ ){0,3}(smartphone|telefono (movil )?(xiaomi|samsung|motorola|doogee|oukitel|blackview|ulefone))\b/, en: [`${E}smartphones`], destino: `${E}accesorios-electronicos` },
   { id: 'estuche_de_tarjetas', patron: /\b(estuche|funda|tarjetero)\b.*\btarjetas\b/, en: [`${E}componentes`, `${E}fotografia`], destino: `${E}accesorios-electronicos` },
+
+  { id: 'molinillo_manual', patron: /\bmolinillo\b.*\bmanual\b/, en: [`${A}cafeteras`], destino: `${H}menaje-y-utensilios` },
+  { id: 'molinillo', patron: /\bmolinillo\b/, cabeza: true, excepto: /\bmanual\b|^(\S+ ){0,3}cafetera\b/, en: [`${A}cafeteras`], destino: `${A}pequenos-electrodomesticos` },
 
   /* ── hogar ── */
   { id: 'filtro_de_aspiradora', patron: /\b(filtro|bolsa)\b.*\b(aspirador\w*|succion|piscina)\b/, cabeza: false, en: [H, `${A}aspiradoras`], excepto: /^(\S+ ){0,3}aspirador\w*\b/, aviso: 'recambio_o_accesorio(filtro)' },

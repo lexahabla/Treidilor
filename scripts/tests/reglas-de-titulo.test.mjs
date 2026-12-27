@@ -16,6 +16,15 @@ test('reglas: cada destino existe, cada regla tiene un solo efecto y ningún id 
   }
 });
 
+test('accesorios de móvil y molinillos no se cuentan como teléfonos ni cafeteras', () => {
+  const R = (t, sub) => reglaDeTitulo(t, sub)?.destino;
+  assert.equal(R('funda de silicona para iphone 17', 'electronica-tecnologia--smartphones-y-telefonos'), 'electronica-tecnologia--accesorios-electronicos');
+  assert.equal(R('smartphone 5g con funda incluida', 'electronica-tecnologia--smartphones-y-telefonos'), undefined);
+  assert.equal(R('hibrew g5 molinillo de cafe electrico', 'electrodomesticos--cafeteras'), 'electrodomesticos--pequenos-electrodomesticos');
+  assert.equal(R('kingrinder k6 molinillo de cafe manual', 'electrodomesticos--cafeteras'), 'hogar-cocina--menaje-y-utensilios');
+  assert.equal(R('cafetera espresso con molinillo integrado', 'electrodomesticos--cafeteras'), undefined);
+});
+
 test('título que nombra otra subcategoría: se coloca en la suya', () => {
   const casos = [
     ['Secador de uñas, esmalte de uñas en Gel, luz LED UV con 4 temporizadores', 'Secadores', 'accesorios-de-belleza'],
