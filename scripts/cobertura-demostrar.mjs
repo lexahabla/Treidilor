@@ -17,7 +17,10 @@ const origen = arg('datos'); const salida = arg('salida'); const META = Number(a
 if (!origen || !salida || !(META > 0)) { console.error('Uso: --datos <carpeta> --salida <archivo.json> [--objetivo 30] [--ahora ISO]'); process.exit(2); }
 const ahora = arg('ahora') ? new Date(arg('ahora')) : new Date();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'treidilor-cobertura-'));
-for (const f of fs.readdirSync(origen)) if (f.endsWith('.json')) fs.copyFileSync(path.join(origen, f), path.join(tmp, f));
+process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+// Sólo los archivos del catálogo: nunca usuarios ni credenciales, que viven en la misma carpeta.
+const NECESARIOS = /^(?:products|categories|affiliate-catalog|aliexpress-catalog|catalog-sort|abastecimiento-[a-z]+|deleted-[a-z-]+)\.json$/;
+for (const f of fs.readdirSync(origen)) if (NECESARIOS.test(f)) fs.copyFileSync(path.join(origen, f), path.join(tmp, f));
 process.env.TRADYLOR_DATA_DIR = process.env.DATA_DIR = tmp;
 
 const { calcularCobertura } = await import('../src/lib/abastecimiento/cobertura.ts');
@@ -123,6 +126,5 @@ const matriz = filas.map((f) => ({ raiz: f.raizId, id: f.id, nombre: f.nombre, e
 
 const informe = { ahora: ahora.toISOString(), objetivo: META, comprobaciones: fallos.length ? fallos : 'todas las sumas cuadran', taxonomia, fichas, deficit, reserva, matriz };
 fs.writeFileSync(salida, JSON.stringify(informe, null, 1));
-fs.rmSync(tmp, { recursive: true, force: true });
 console.log(JSON.stringify({ ...informe, matriz: `${matriz.length} filas en ${salida}` }, null, 1));
 process.exit(fallos.length ? 1 : 0);
