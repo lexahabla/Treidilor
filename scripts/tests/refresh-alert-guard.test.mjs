@@ -21,7 +21,7 @@ test.after(() => restore());
 const prod = (id, over = {}) => ({ id, slug: id, title: `Producto ${id}`, price: 20, category: 'Informática', network: 'temu', merchant: 'Temu', currency: 'EUR', inStock: true, image: '/x.jpg', affiliateUrl: `https://www.temu.com/es/-g-${id}.html`, sourceId: '601099500000001', extra: {}, ...over });
 writeCatalog(dir, [prod('ficha-a'), prod('ficha-b')]);
 const cookie = await adminCookie();
-const post = (body, opts = {}) => route.POST({ request: apiRequest('/api/admin/offers/refresh', { cookie: opts.noCookie ? undefined : cookie, body, gasto: true }) });
+const post = (body, opts = {}) => route.POST({ request: apiRequest('/api/admin/offers/refresh', { cookie: opts.noCookie ? undefined : cookie, body }) });
 const user = auth.registerRadarUser({ email: 'guard@example.com', password: 'Clave-segura-123', name: 'guard', verified: true });
 const before = () => JSON.stringify(readCatalog(dir));
 

@@ -1,6 +1,5 @@
 import type { APIRoute } from 'astro';
 import { requireAdminAuth } from '../../../../lib/adminAuth';
-import { faltaConfirmarGastoEnFichas } from '../../../../lib/gastoAmazon';
 import { readProductsFromFile } from '../../../../lib/productStore';
 import { buildPlatformStatuses, readConnections } from '../../../../lib/refreshPlatforms';
 import { alertExposure } from '../../../../lib/refreshAlertGuard';
@@ -120,9 +119,6 @@ export const POST: APIRoute = async ({ request }) => {
       return json({ success: false, code: 'alertas_vigilando', message: 'Hay alertas vigilando estas fichas: sus vigilantes notificarían tras guardar el precio. No se ejecuta nada.', alertExposure: exposure }, 409);
     }
   }
-
-  const sinConfirmar = faltaConfirmarGastoEnFichas(request, readProductsFromFile().filter((p) => all || ids?.includes(p.id)));
-  if (sinConfirmar) return sinConfirmar;
 
   const options = {
     ids,

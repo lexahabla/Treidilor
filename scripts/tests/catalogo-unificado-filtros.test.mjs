@@ -6,7 +6,7 @@ import { setupIsolatedData } from './_helpers.mjs';
 setupIsolatedData('treidilor-catalogo-filtros-');
 const F = await import('../../src/utils/aliCatalogFilters.ts');
 const { detectNetworkId, tiendaGuardada } = await import('../../src/lib/productNetwork.ts');
-const { faltaConfirmarGasto, faltaConfirmarGastoEnFichas } = await import('../../src/lib/gastoAmazon.ts');
+const { faltaConfirmarGasto } = await import('../../src/lib/gastoAmazon.ts');
 const { canonicalToUnified } = await import('../../src/lib/networks/connectors/base.ts');
 
 const p = (network, externalId, title, extra = {}) => ({ network, externalId, title, description: '', price: 20, rating: 0, reviewCount: 0, category: '', imageUrl: '', affiliateUrl: 'https://x.test/', extra: {}, ...extra });
@@ -53,12 +53,6 @@ test('la caché antigua de eBay guardaba la nota del vendedor como valoración d
   const u = canonicalToUnified({ network: 'ebay', externalId: '1', title: 't', price: 1, currency: 'EUR', affiliateUrl: 'https://www.ebay.es/itm/1', extraImages: [], rating: 4.96, reviewCount: 1200, extra: { 'Valoración de': 'vendedor' } });
   assert.ok(!u.rating && !u.reviewCount);
   assert.equal(u.extra['Valoraciones del vendedor'], 1200);
-});
-
-test('gasto al actualizar precios: sólo pregunta si hay fichas de Amazon', () => {
-  const r = new Request('http://localhost/x');
-  assert.equal(faltaConfirmarGastoEnFichas(r, [{ merchant: 'eBay', affiliateUrl: 'https://www.ebay.es/itm/1' }]), null);
-  assert.equal(faltaConfirmarGastoEnFichas(r, [{ merchant: 'Amazon', affiliateUrl: 'https://www.amazon.es/dp/B01EXDG2MO' }]).status, 409);
 });
 
 test('conectadas: Awin sin ningún dato no cuenta como conectada', async () => {
