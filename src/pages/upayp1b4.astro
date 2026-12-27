@@ -1196,7 +1196,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
             </div>
             <div>
               <h2 class="card-title">3. Catálogo de Afiliados</h2>
-              <p class="card-desc">Tabla amplia de todos los productos sincronizados con las redes conectadas (AliExpress, eBay…), guardados en el servidor. Usa «Sincronizar» para refrescarlo contra las APIs; se avisa si la caché supera las 6 horas.</p>
+              <p class="card-desc">Tabla amplia de todos los productos sincronizados con las redes conectadas (AliExpress, eBay…), guardados en el servidor. Lo que escribes en «Buscar» filtra la tabla; «Sincronizar» lo busca en la red elegida. Nada pasa a la tienda hasta que lo añades.</p>
             </div>
           </div>
 
@@ -1239,7 +1239,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
 
           </div>
           <div id="aliCatalogDanger" class="ali-catalog-danger" hidden>
-            <button type="button" id="btnAliDeleteSelected" class="btn-danger btn-sm" title="Elimina definitivamente los productos seleccionados del catálogo de afiliados (no se pueden recuperar salvo volviendo a sincronizar)">🗑️ Borrar seleccionados</button>
+            <button type="button" id="btnAliDeleteSelected" class="btn-danger btn-sm" title="Quita de esta lista los productos seleccionados, de cualquier red (se recuperan volviendo a sincronizar). No borra fichas de la tienda">🗑️ Borrar seleccionados</button>
             <button type="button" id="btnAliDeleteAll" class="btn-danger btn-sm" title="Vacía completamente el catálogo de afiliados de TODAS las redes (no se puede recuperar salvo volviendo a sincronizar)">🗑️ Borrar TODO el catálogo</button>
           </div>
         </div>
@@ -1258,7 +1258,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
                   <circle cx="11" cy="11" r="7"></circle>
                   <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                 </svg>
-                <input type="search" id="aliFQ" placeholder="Título o descripción..." autocomplete="off" />
+                <input type="search" id="aliFQ" placeholder="Palabras, ID, ASIN o URL..." autocomplete="off" aria-describedby="aliSyncHint" />
                 <span class="ali-f-count" id="aliFCount" title="Resultados que cumplen los filtros">0/0</span>
               </div>
             </div>
@@ -1380,6 +1380,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
 
           <!-- Chips: filtros activos, quítalos de uno en uno -->
           <div id="aliFChips" class="ali-chips" hidden></div>
+          <p id="aliFAviso" class="ali-catalog-meta is-ayuda" role="status" hidden></p>
 
           <!-- CAPA 0 (última fila) · Estado del catálogo + sincronización -->
           <div class="ali-f-sync-row">
@@ -1391,8 +1392,9 @@ const h = headerConfig[initialSection] || headerConfig.products;
               <span class="btn-text">Sincronizar</span>
               <div class="btn-spinner" hidden></div>
             </button>
-            <button type="button" id="btnAliMore" class="btn-secondary btn-sm" hidden title="Descarga más páginas del catálogo de AliExpress sin borrar los productos ya guardados">+ Cargar más productos</button>
+            <button type="button" id="btnAliMore" class="btn-secondary btn-sm" hidden title="Pide a la red la página siguiente de lo último que sincronizaste, sin borrar lo que ya hay en la tabla">+ Cargar más productos</button>
             <button type="button" id="btnAliHideSel" class="btn-danger-ghost btn-sm" title="Oculta los productos marcados: no se verán en la tabla ni se añadirán al catálogo. Recupéralos con «En catálogo › Descartados»">🙈 Ocultar seleccionados</button>
+            <span id="aliSyncHint" class="ali-catalog-meta is-ayuda"></span>
           </div>
         </div>
 
@@ -3710,6 +3712,7 @@ function renderTableRows(products, resetPage = true) {
                 return `<a href="/producto/${encodeURIComponent(targetSlug)}" class="row-title" data-id="${escapeHtml(p.id)}" data-slug="${escapeHtml(p.slug || '')}" target="_blank" rel="noopener" title="Ver ficha pública del producto">${escapeHtml(displayTitle)}${p.variantGroup ? ' <span class="variant-related-badge" title="Producto relacionado (variantes del mismo modelo)">🔗</span>' : ''}</a>`;
               })()}
               <div class="row-meta">
+                ${p.retirado ? `<span class="pill-badge" title="No se muestra en la tienda: ${escapeHtml(p.retirado.motivo || '')}">Oculta</span>` : ''}
                 ${p.category ? `<span class="pill-category">${escapeHtml(p.category)}</span>` : ''}
                 ${p.subcategory_id ? `<span class="pill-subcategory">${escapeHtml((allCats.find((c) => c.id === p.subcategory_id) || {}).name || p.subcategory_id)}</span>` : ''}
                 ${p.badge ? `<span class="pill-badge">${escapeHtml(p.badge)}</span>` : ''}
@@ -5941,6 +5944,20 @@ function renderTableRows(products, resetPage = true) {
         select.appendChild(option);
       }
       if (current && Array.from(select.options).some((o) => o.value === current)) select.value = current;
+      populateAliSyncNetwork();
+    }
+
+    /** Selector «Red a sincronizar»: las mismas redes, con aviso en las que no están conectadas. */
+    /** Redes con credenciales utilizables según el servidor: también cuentan las que sólo están en su entorno. */
+    let aliRedesConCredenciales = [];
+
+    function populateAliSyncNetwork() {
+      const select = document.getElementById('aliSyncNetwork');
+      if (!select) return;
+      const current = select.value;
+      select.innerHTML = '<option value="">Todas las conectadas</option>' + (networksCache || []).map((n) =>
+        `<option value="${escapeHtml(n.id)}">${escapeHtml(n.name)}${n.status === 'connected' || aliRedesConCredenciales.includes(n.id) ? '' : ' (sin conectar)'}</option>`).join('');
+      if (current && Array.from(select.options).some((o) => o.value === current)) select.value = current;
     }
 
     function renderRemoved(removed) {
@@ -6315,7 +6332,7 @@ function renderTableRows(products, resetPage = true) {
         ['Marca', product.brand || extraOf('Marca') || extraOf('Brand')],
         ['Distribuidor (envío y pago)', product.fulfillmentProvider || extraOf('Distribuidor') || extraOf('Fulfillment') || extraOf('Vendedor')],
         ['Descripción', product.description],
-        ['Precio', money(product.price, product.currency)],
+        ['Precio', product.price > 0 ? money(product.price, product.currency) : 'No indicado por la red'],
         ['Precio original', product.originalPrice != null ? money(product.originalPrice, product.currency) : null],
         ['Moneda', product.currency],
         ['Comisión (%)', product.commissionRate != null ? `${product.commissionRate}%` : null],
@@ -6323,7 +6340,7 @@ function renderTableRows(products, resetPage = true) {
         ['Valoración (0–5)', product.rating != null ? `${product.rating} / 5` : null],
         ['Nº de opiniones', product.reviewsCount],
         ['Ventas / alcance', product.popularity],
-        ['Stock', product.inStock ? 'En stock' : 'Sin stock'],
+        ['Stock', product.availability === 'unknown' ? 'No indicado por la red' : product.inStock ? 'En stock' : 'Sin stock'],
         ['Enlace de Afiliado Final', affiliateLink],
         ['Enlace de Compra Directa (Buy Now)', buyNow],
         ['Texto de envío', product.shippingInfo || extraOf('Texto de envío') || extraOf('Envío')],
@@ -6559,12 +6576,12 @@ function renderTableRows(products, resetPage = true) {
     }
 
     /**
-     * Botón «Añadir» de la fila con ese ID externo, tal como está pintada AHORA.
+     * Botón «Añadir» de la fila con esa clave `red:id`, tal como está pintada AHORA.
      * Tras un repintado el botón original desaparece del DOM, así que los avisos
      * se anclan en la fila recién renderizada (`data-ac-id`).
      */
-    function aliImportButtonFor(externalId) {
-      const wanted = String(externalId || '');
+    function aliImportButtonFor(clave) {
+      const wanted = String(clave || '');
       if (!wanted) return null;
       for (const row of document.querySelectorAll('[data-ac-id]')) {
         if (String(row.getAttribute('data-ac-id') || '') === wanted) {
@@ -6621,7 +6638,7 @@ function renderTableRows(products, resetPage = true) {
      * acciones, el producto aterriza directamente en ella.
      */
     async function importAliProductToCatalog(product, btn) {
-      const alreadyImported = aliEstadoIndex().get(product.externalId) === 'IMPORTED';
+      const alreadyImported = aliEstadoIndex().get(aliKey(product)) === 'IMPORTED';
       // Guardia local: el botón ya sale desactivado, pero la caché de estados
       // podría estar desactualizada; en ningún caso se da de alta un duplicado.
       if (alreadyImported) {
@@ -6630,6 +6647,15 @@ function renderTableRows(products, resetPage = true) {
         return { ok: true, duplicate: true, product: null };
       }
       const chosen = aliChosenCategory();
+      if (aliTemporal(product)) {
+        if (btn) btn.disabled = true;
+        const alta = await aliAltaOculta([product], chosen);
+        if (btn) btn.disabled = false;
+        if (!alta.error && !alta.simulado) { await reloadProductsTable(); aliInvalidateEstado(); renderAliCatalog(); }
+        reportAliImport({ alta }, 'Ficha oculta preparada');
+        if (alta.error && !chosen) aliCatAssign?.focus();
+        return { ok: !alta.error, message: alta.error };
+      }
       const basic = buildImportPayload(product, chosen ? chosen.name : undefined).product;
       if (btn) {
         btn.disabled = true;
@@ -6692,7 +6718,7 @@ function renderTableRows(products, resetPage = true) {
           if (warnings.length) showAliStatus('warning', 'Añadido con avisos', warnings.join(' | '));
           // El letrero va en el botón RECIENTEMENTE pintado: el original ya no
           // existe en el DOM tras el repintado de la tabla.
-          const freshBtn = aliImportButtonFor(product.externalId);
+          const freshBtn = aliImportButtonFor(aliKey(product));
           if (freshBtn) {
             markAliImported(freshBtn);
             showAliImportFlag(
@@ -6840,6 +6866,12 @@ function renderTableRows(products, resetPage = true) {
     let aliSyncing = false;
     let aliImportingSelection = false;
     const aliSelected = new Set();
+    /** Identidad de una fila: el id externo sólo es único dentro de su red. */
+    const aliKey = (product) => `${product.network}:${product.externalId}`;
+    /** Contenido que no se puede guardar (Amazon): sólo está en la memoria del servidor hasta `caducaEn`. */
+    const aliTemporal = (product) => Boolean(product.caducaEn);
+    /** Última petición a las redes: { texto, q, catL1, catL2, red, pagina, hayMas, claves }. «Cargar más» la continúa. */
+    let aliBusqueda = null;
 
     // ✕ de la tabla: el producto se marca como DESCARTADO (estado `DISCARDED`)
     // en lugar de borrarse de la caché, así el filtro «Estado › Descartados»
@@ -6974,8 +7006,9 @@ function renderTableRows(products, resetPage = true) {
       }
 
       for (const product of aliProducts) {
-        if (removed.has(product.externalId)) {
-          index.set(product.externalId, 'DISCARDED');
+        // `externalId` a secas: descartes guardados antes de incluir la red en la clave.
+        if (removed.has(aliKey(product)) || removed.has(product.externalId)) {
+          index.set(aliKey(product), 'DISCARDED');
           continue;
         }
 
@@ -7024,12 +7057,12 @@ function renderTableRows(products, resetPage = true) {
           }
         }
 
-        index.set(product.externalId, imported ? 'IMPORTED' : 'PENDING');
+        index.set(aliKey(product), imported ? 'IMPORTED' : 'PENDING');
       }
       return index;
     }
 
-    /** Mapa externalId → estado (se recalcula sólo si cambió algo). */
+    /** Mapa `red:externalId` → estado (se recalcula sólo si cambió algo). */
     function aliEstadoIndex() {
       if (!aliEstadoCache) aliEstadoCache = aliBuildEstadoIndex();
       return aliEstadoCache;
@@ -7111,6 +7144,7 @@ function renderTableRows(products, resetPage = true) {
       return bridge.mountAliFilters({
         getProducts: () => aliProducts,
         getEstadoIndex: () => aliEstadoIndex(),
+        getBusqueda: () => (aliBusqueda && aliBusqueda.texto ? aliBusqueda : null),
         onChange: onAliFilterChange,
         getNetworkLabel: (id) => {
           const match = (networksCache || []).find((n) => n.id === id);
@@ -7160,59 +7194,6 @@ function renderTableRows(products, resetPage = true) {
       return `<div class="ac-pager">${info}${perPage}<div class="ac-page-nav">${btn('‹', page - 1, { disabled: page <= 1, title: 'Página anterior' })}${nums.join('')}${btn('›', page + 1, { disabled: page >= pages, title: 'Página siguiente' })}${btn('⏭', pages, { disabled: page >= pages, title: 'Ir al final de la tabla' })}</div></div>`;
     }
 
-    /**
-     * Pobla los selects de «Tienda oficial» (en #affiliateFilters y en
-     * .ali-quick-sync) con las tiendas reales encontradas en los productos
-     * sincronizados, filtrando solo aquellas cuyo nivel es oficial o
-     * autorizado (no vendedores particulares/brokers).
-     */
-    function populateStoreOfficialSelects(products) {
-      const shopToProduct = new Map();
-      for (const p of products) {
-        const shop = (p.extra && p.extra.Tienda) || '';
-        if (shop && !shopToProduct.has(shop)) {
-          shopToProduct.set(shop, p);
-        }
-      }
-      const officialShops = [...shopToProduct.keys()]
-        .filter((shop) => {
-          const p = shopToProduct.get(shop);
-          const tier = storeTierOf(p);
-          return tier === 'official' || tier === 'authorized';
-        })
-        .sort((a, b) => a.localeCompare(b, 'es'));
-
-      const buildOptions = (selectId) => {
-        const select = document.getElementById(selectId);
-        if (!select) return;
-        const currentValue = select.value;
-        const fragment = document.createDocumentFragment();
-        const any = document.createElement('option');
-        any.value = '';
-        any.textContent = 'Todas las tiendas oficiales';
-        any.dataset.tier = '';
-        fragment.appendChild(any);
-        for (const shop of officialShops) {
-          const option = document.createElement('option');
-          option.value = shop;
-          option.textContent = shop;
-          const p = shopToProduct.get(shop);
-          option.dataset.tier = p ? storeTierOf(p) : 'individual';
-          fragment.appendChild(option);
-        }
-        select.textContent = '';
-        select.appendChild(fragment);
-        if (officialShops.some((s) => s === currentValue)) {
-          select.value = currentValue;
-        } else {
-          select.value = '';
-        }
-      };
-
-      buildOptions('aliFStoreOfficial');
-      buildOptions('aliFStoreOfficialSync');
-    }
-
     function renderAliCatalog() {
       if (!aliCatalogHost) return;
       // #affiliateFilters nunca se oculta: su primera fila (meta + Sincronizar)
@@ -7222,7 +7203,12 @@ function renderTableRows(products, resetPage = true) {
       // (meta + Sincronizar) debe estar siempre accesible, también con
       // la caché vacía, para poder lanzar la primera sincronización.
       if (aliImportTools) aliImportTools.querySelectorAll(':scope > :not([data-keep-visible])').forEach((n) => { n.style.display = (aliProducts.length === 0) ? 'none' : ''; });
-      if (btnAliMore) btnAliMore.hidden = aliProducts.length === 0;
+      if (btnAliMore) {
+        btnAliMore.hidden = aliProducts.length === 0 || Boolean(aliBusqueda && !aliBusqueda.hayMas);
+        btnAliMore.textContent = aliBusqueda && aliBusqueda.texto ? `+ Cargar más de «${aliBusqueda.texto.slice(0, 30)}»` : '+ Cargar más productos';
+      }
+      // Lo temporal también caduca en una pestaña que se queda abierta.
+      if (aliProducts.some((p) => aliTemporal(p) && Date.parse(p.caducaEn) <= Date.now())) aliProducts = aliProducts.filter((p) => !aliTemporal(p) || Date.parse(p.caducaEn) > Date.now());
       if (!aliProducts.length) {
         aliVisible = [];
         aliCatalogHost.innerHTML = '<div class="empty-dashboard">Sin productos en la caché. Pulsa «Sincronizar» para descargar el catálogo de las redes conectadas por primera vez.</div>';
@@ -7234,7 +7220,7 @@ function renderTableRows(products, resetPage = true) {
         aliVisible = [];
         aliCatalogHost.innerHTML = `
           <div class="empty-dashboard">
-            <p>Ningún producto coincide con los filtros activos.</p>
+            <p>${escapeHtml(aliBusqueda && aliBusqueda.aviso && aliBusqueda.texto === aliConsultaActual().texto ? aliBusqueda.aviso : 'Ningún producto coincide con los filtros activos.')}</p>
             <button type="button" class="btn-secondary btn-sm" data-ac-clear-filters>Limpiar filtros</button>
           </div>`;
         aliUpdateSelectionUI([]);
@@ -7245,7 +7231,7 @@ function renderTableRows(products, resetPage = true) {
       const start = (aliPage - 1) * aliPageSize;
       const slice = filtered.slice(start, start + aliPageSize);
       aliVisible = slice;
-      const pageIds = slice.map((product) => product.externalId);
+      const pageIds = slice.map(aliKey);
       aliCatalogHost.innerHTML = `
         ${aliPagerHtml(aliPage, pages, filtered.length, start, slice.length)}
         <div class="products-table-responsive">
@@ -7272,8 +7258,8 @@ function renderTableRows(products, resetPage = true) {
                   const discount = aliDiscount(product);
                   const shippingDays = aliExtra(product, 'Días de envío');
                   const sales = product.popularity != null ? product.popularity : aliExtra(product, 'Ventas (30 días)');
-                  const checked = aliSelected.has(product.externalId) ? ' checked' : '';
-                  const estado = aliEstadoIndex().get(product.externalId);
+                  const checked = aliSelected.has(aliKey(product)) ? ' checked' : '';
+                  const estado = aliEstadoIndex().get(aliKey(product));
                   const yaAnadido = estado === 'IMPORTED';
                   const network = product.network ? String(product.network).replace(/^\w/, (c) => c.toUpperCase()) : '—';
                   const estadoPill = estado === 'IMPORTED'
@@ -7283,22 +7269,22 @@ function renderTableRows(products, resetPage = true) {
                       : '';
                   const addBtnClass = `btn-success btn-sm unified-import ali-import${yaAnadido ? ' is-added' : ''}`;
                   return `
-                <tr class="aff-row" data-ac-row="${index}" data-ac-id="${escapeHtml(product.externalId)}" tabindex="0" aria-expanded="false">
+                <tr class="aff-row" data-ac-row="${index}" data-ac-id="${escapeHtml(aliKey(product))}" tabindex="0" aria-expanded="false">
                   <td class="ac-td-check"><input type="checkbox" data-ac-check="${index}" aria-label="Seleccionar producto" ${checked} /></td>
                   <td><span class="aff-thumb">${product.image ? `<img src="${escapeHtml(product.image)}" alt="" loading="lazy" />` : ''}</span></td>
                   <td class="aff-name">
                     ${renderProductNameChip(product.title)}
-                    <span>${escapeHtml(product.network)}${product.category ? ` · ${escapeHtml(product.category)}` : ''}${estadoPill}</span>
+                    <span>${escapeHtml(product.network)}${product.category ? ` · ${escapeHtml(product.category)}` : ''}${estadoPill}${aliTemporal(product) ? ` <span class="ac-state" title="El contenido de Amazon no se guarda: se borra solo a las 24 h de consultarlo">sin guardar · ${Math.max(1, Math.round((Date.parse(product.caducaEn) - Date.now()) / 3600000))} h</span>` : ''}</span>
                   </td>
                   <td class="aff-num"><span class="aff-store">${escapeHtml(network)}</span></td>
-                  <td class="aff-num">${money(product.price, product.currency)}</td>
+                  <td class="aff-num">${product.price > 0 ? money(product.price, product.currency) : '<span title="La red no ha dado el precio">—</span>'}</td>
                   <td class="aff-num ac-discount">${discount ? escapeHtml(discount) : '—'}</td>
                   <td class="aff-num">${product.commissionRate != null ? `${escapeHtml(product.commissionRate)}%` : '—'}</td>
                   <td class="aff-num">${product.commissionAmount != null ? money(product.commissionAmount, product.currency) : '—'}</td>
                   <td class="aff-num">${sales != null ? escapeHtml(sales) : '—'}</td>
                   <td class="aff-num">${aliConditionBadge(product)}</td>
                     <td class="aff-actions">
-                      <button type="button" class="${addBtnClass}" data-ac-import="${index}"${yaAnadido ? ' disabled title="Ya está en el catálogo"' : ''}>${yaAnadido ? 'Añadido' : 'Añadir'}</button>
+                      <button type="button" class="${addBtnClass}" data-ac-import="${index}"${yaAnadido ? ' disabled title="Ya está en el catálogo"' : aliTemporal(product) ? ' title="Prepara una ficha oculta, sin contenido de Amazon, para revisarla antes de publicarla"' : ''}>${yaAnadido ? 'Añadido' : aliTemporal(product) ? 'Preparar' : 'Añadir'}</button>
                       <button type="button" class="btn-danger-ghost btn-sm" data-ac-remove="${index}" title="Quitar de la tabla">✕</button>
                       <button type="button" class="aff-caret" data-ac-toggle="${index}" aria-label="Ver todos los datos">▸</button>
                     </td>
@@ -7365,7 +7351,7 @@ function renderTableRows(products, resetPage = true) {
           if (cachedRaw) {
             const cachedData = JSON.parse(cachedRaw);
             if (cachedData && Array.isArray(cachedData.products)) {
-              aliProducts = cachedData.products;
+              aliProducts = cachedData.products.filter((p) => !aliTemporal(p));
               aliPage = 1;
               aliInvalidateEstado();
               aliFilterPanel?.refresh();
@@ -7402,7 +7388,7 @@ function renderTableRows(products, resetPage = true) {
             syncedAt: data.syncedAt,
             stale: data.stale,
             networks: data.networks,
-            products: aliProducts,
+            products: aliProducts.filter((p) => !aliTemporal(p)),
           }));
         } catch (_) {}
 
@@ -7411,29 +7397,11 @@ function renderTableRows(products, resetPage = true) {
         // espera a tener el catálogo real al día.
         await currentProductsRefresh;
         aliFilterPanel?.refresh();
-        // Poblar selects de tienda oficial (en #affiliateFilters y en .ali-quick-sync)
-        // con las tiendas reales encontradas en los productos sincronizados.
-        populateStoreOfficialSelects(aliProducts);
         setAliMeta(data);
         renderAliCatalog();
         const connected = Array.isArray(data.networks) ? data.networks : [];
-        // Poblar selector de red para sincronización individual.
-        // Usamos networksCache (todas las redes conocidas/configuradas) para que
-        // el select siempre muestre las opciones disponibles aunque el servidor
-        // no devuelva la lista completa en data.networks.
-        if (aliSyncNetwork) {
-          const currentValue = aliSyncNetwork.value;
-          const networkOptions = (networksCache || []).map((n) => n.id);
-          aliSyncNetwork.innerHTML = '<option value="">Todas las conectadas</option>' +
-            networkOptions.map((netId) => {
-              const net = (networksCache || []).find((n) => n.id === netId);
-              const label = net ? net.name : netId;
-              return `<option value="${escapeHtml(netId)}">${escapeHtml(label)}</option>`;
-            }).join('');
-          if (currentValue && Array.from(aliSyncNetwork.options).some((o) => o.value === currentValue)) {
-            aliSyncNetwork.value = currentValue;
-          }
-        }
+        aliRedesConCredenciales = connected;
+        populateAliSyncNetwork();
         if (!connected.length) showAliStatus('warning', 'Sin redes conectadas', 'Guarda las credenciales de AliExpress, eBay u otras redes en «1. Redes conectadas» y pulsa «Validar» para poder sincronizar.');
         else if (!data.count) showAliStatus('warning', 'Caché vacía', 'Todavía no hay productos guardados. Pulsa «Sincronizar» para descargar el catálogo.');
         else if (data.stale) showAliStatus('warning', 'Caché obsoleta', `El catálogo guardado tiene más de 6 horas (${aliRelTime(data.syncedAt)}). Pulsa «Sincronizar» para refrescarlo.`);
@@ -7447,14 +7415,79 @@ function renderTableRows(products, resetPage = true) {
       }
     }
 
-    /** POST de sincronización: valida si hace falta, consulta la TOP API y reescribe el JSON. */
-    async function syncAliCatalogUI(networkId) {
+    /** Lo que buscaría «Sincronizar» ahora mismo: el texto o, sin él, la categoría elegida en los filtros. Vacío = sincronización general. */
+    function aliConsultaActual() {
+      const de = (id) => String(document.getElementById(id)?.value || '').trim();
+      const q = de('aliFQ');
+      const catL1 = de('aliFCat1');
+      const catL2 = de('aliFCat2');
+      return { texto: q || catL2 || catL1, q, catL1, catL2, red: aliSyncNetwork?.value || '', minPrice: de('aliFPriceMin'), maxPrice: de('aliFPriceMax') };
+    }
+    const aliRedLabel = (id) => (networksCache || []).find((n) => n.id === id)?.name || id;
+
+    /** Una frase que distingue filtrar lo que hay de buscar en la red. */
+    function aliPintarAyuda() {
+      const hint = document.getElementById('aliSyncHint');
+      if (!hint) return;
+      const c = aliConsultaActual();
+      const donde = c.red ? aliRedLabel(c.red) : 'todas las redes conectadas';
+      hint.textContent = c.texto
+        ? `La tabla filtra lo ya descargado. «Sincronizar» buscará «${c.texto.slice(0, 60)}» en ${donde}.`
+        : c.red === 'amazon'
+          ? 'Para buscar en Amazon, escribe palabras, un ASIN o una URL de Amazon.es en «Buscar» y pulsa «Sincronizar».'
+          : `Sin texto, «Sincronizar» refresca las búsquedas generales en ${donde}.`;
+    }
+
+    /** Pide candidatos a las redes y repinta la tabla. Aquí no se crea ninguna ficha. */
+    async function aliPedir(consulta, pagina) {
+      const res = await fetch('/api/admin/catalog', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          networkId: consulta.red || undefined,
+          ...(consulta.texto ? { query: consulta.texto, minPrice: consulta.minPrice || undefined, maxPrice: consulta.maxPrice || undefined, page: pagina }
+            : pagina > 1 ? { append: true, page: pagina } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!Array.isArray(data.products)) {
+        showAliStatus('error', 'No se pudo sincronizar', data.message || 'El servidor no ha devuelto el catálogo.');
+        return data;
+      }
+      // La sincronización general re-trae el catálogo completo: se levantan los descartes locales. Una búsqueda, no.
+      if (data.ok && !consulta.texto && pagina === 1) acRemovedSave(new Set());
+      const previas = pagina > 1 && aliBusqueda ? [...aliBusqueda.claves] : [];
+      // Con «Todas», una red que nunca se ha configurado no es un problema de esta consulta.
+      const problemas = (data.estados || []).filter((e) => e.estado !== 'ok' && e.estado !== 'sin_resultados' && (consulta.red || e.estado !== 'sin_configurar'));
+      const motivos = problemas.map((e) => `${aliRedLabel(e.red)}: ${e.motivo}`);
+      aliBusqueda = { ...consulta, pagina, hayMas: Boolean(data.paginacion && data.paginacion.hayMas), claves: new Set([...previas, ...(data.claves || [])]), aviso: data.recibidos ? '' : motivos.join(' ') || data.message };
+      aliProducts = data.products;
+      if (pagina === 1) aliPage = 1;
+      // Refresca el catálogo REAL antes de pintar: el estado «Añadido» de cada fila sale de products.json AHORA.
+      await refreshCurrentProductsQuiet();
+      aliFilterPanel?.refresh();
+      setAliMeta(data);
+      renderAliCatalog();
+      const visibles = new Set(aliFilterApply().map(aliKey));
+      const ocultos = (data.claves || []).filter((k) => !visibles.has(k)).length;
+      showAliStatus(
+        data.ok ? (problemas.length || ocultos || !data.recibidos ? 'warning' : 'success') : problemas.some((e) => e.estado !== 'desactivada') ? 'error' : 'warning',
+        !data.ok ? 'No se ha podido consultar' : !data.recibidos ? 'Sin resultados' : consulta.texto ? 'Resultados de la red' : pagina > 1 ? 'Catálogo ampliado' : 'Catálogo sincronizado',
+        [
+          data.message,
+          ...motivos,
+          ocultos ? `${ocultos} no se ve${ocultos === 1 ? '' : 'n'} por los filtros activos.` : '',
+          pagina > 1 && !aliBusqueda.hayMas ? 'No hay más páginas.' : '',
+        ].filter(Boolean).join(' '),
+      );
+      return data;
+    }
+
+    /** «Sincronizar»: con `consulta` busca lo escrito; sin ella (botón superior, validar conexión) refresca las búsquedas generales. */
+    async function syncAliCatalogUI(networkId, consulta, pagina = 1) {
       if (aliSyncing) return null;
       aliSyncing = true;
-      // Ambos botones (el de la fila de filtros y la copia de acceso rápido
-      // junto a #aliCatalogStatus) comparten el mismo estado de carga; cada
-      // uno conserva su propia etiqueta inactiva ("Sincronizar" / "Sincronizar
-      // Redes") para restaurarla al terminar.
+      // Los dos botones comparten estado de carga; cada uno conserva su etiqueta.
       const syncBtnParts = aliSyncButtons.map((btn) => {
         const text = btn.querySelector('.btn-text');
         return { btn, spinner: btn.querySelector('.btn-spinner'), text, idleLabel: text ? text.textContent : '' };
@@ -7464,70 +7497,24 @@ function renderTableRows(products, resetPage = true) {
         if (spinner) spinner.hidden = false;
         if (text) text.textContent = 'Sincronizando...';
       });
+      if (btnAliMore) btnAliMore.disabled = true;
       try {
-        // Auto-validación solo si NO se ha seleccionado una red específica (comportamiento legacy)
-        // Si se elige una red concreta, solo validamos esa red.
-        const targetNetwork = networkId ?? aliSyncNetwork?.value ?? '';
-        if (!targetNetwork) {
-          // Modo "Todas": validar AliExpress si está en la lista (comportamiento legacy)
-          const aliNet = (networksCache || []).find((n) => n.id === 'aliexpress');
-          if (aliNet && aliNet.status !== 'connected') {
-            showAliStatus('loading', 'Validando credenciales', 'Comprobando la conexión con AliExpress antes de sincronizar...');
-            const check = await validateNetwork('aliexpress');
-            const now = (check?.networks || []).find((n) => n.id === 'aliexpress');
-            if (!now || now.status !== 'connected') {
-              showAliStatus('error', 'AliExpress sin conectar', check?.message || 'Guarda y valida sus credenciales en «1. Redes conectadas».');
-              return null;
-            }
-          }
-        } else if (targetNetwork === 'aliexpress') {
-          // Si se elige explícitamente AliExpress, validar solo esa red
-          const aliNet = (networksCache || []).find((n) => n.id === 'aliexpress');
-          if (aliNet && aliNet.status !== 'connected') {
-            showAliStatus('loading', 'Validando credenciales', 'Comprobando la conexión con AliExpress...');
-            const check = await validateNetwork('aliexpress');
-            const now = (check?.networks || []).find((n) => n.id === 'aliexpress');
-            if (!now || now.status !== 'connected') {
-              showAliStatus('error', 'AliExpress sin conectar', check?.message || 'Guarda y valida sus credenciales en «1. Redes conectadas».');
-              return null;
-            }
+        const red = networkId ?? aliSyncNetwork?.value ?? '';
+        const aliNet = (networksCache || []).find((n) => n.id === 'aliexpress');
+        if ((!red || red === 'aliexpress') && aliNet && aliNet.status !== 'connected') {
+          showAliStatus('loading', 'Validando credenciales', 'Comprobando la conexión con AliExpress...');
+          const check = await validateNetwork('aliexpress');
+          const now = (check?.networks || []).find((n) => n.id === 'aliexpress');
+          // En «Todas», que AliExpress no esté conectada no impide consultar las demás.
+          if (red && (!now || now.status !== 'connected')) {
+            showAliStatus('error', 'AliExpress sin conectar', check?.message || 'Guarda y valida sus credenciales en «1. Redes conectadas».');
+            return null;
           }
         }
-        showAliStatus('loading', 'Sincronizando catálogo', targetNetwork
-          ? `Consultando la API de ${targetNetwork}...`
-          : 'Consultando las redes conectadas en curso (puede tardar unos segundos)...');
-        // Filtros de tienda para sincronización selectiva (desde
-        // #ali-quick-sync). Sólo se descargarán y guardarán las tiendas que
-        // coincidan con el nivel de tienda y/o la tienda oficial elegida.
-        const syncStoreTierSel = document.getElementById('aliFStoreTierSync');
-        const syncStoreOfficialSel = document.getElementById('aliFStoreOfficialSync');
-        const syncStoreTier = syncStoreTierSel ? syncStoreTierSel.value : '';
-        const syncStoreOfficial = syncStoreOfficialSel ? syncStoreOfficialSel.value : '';
-
-        const res = await fetch('/api/admin/catalog', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            networkId: targetNetwork || undefined,
-            ...(syncStoreTier && syncStoreTier !== 'all' ? { storeTier: syncStoreTier } : {}),
-            ...(syncStoreOfficial ? { storeOfficial: syncStoreOfficial } : {}),
-          })
-        });
-        const data = await res.json();
-        // El sync re-trae el catálogo completo: se levantan los descartes locales.
-        if (data.ok) acRemovedSave(new Set());
-        aliProducts = Array.isArray(data.products) ? data.products : [];
-        aliPage = 1;
-        // Refresca el catálogo REAL antes de pintar: el estado «Añadido» de
-        // cada fila tiene que reflejar lo que hay en products.json AHORA, no
-        // una copia en memoria que pudo quedar desactualizada.
-        await refreshCurrentProductsQuiet();
-        aliFilterPanel?.refresh();
-        setAliMeta(data);
-        renderAliCatalog();
-        if (data.ok) showAliStatus('success', 'Catálogo sincronizado', `${data.count} productos guardados en el servidor.`);
-        else showAliStatus('error', 'No se pudo sincronizar', data.message || 'No se pudo sincronizar.');
-        return data;
+        const c = consulta || { texto: '', q: '', catL1: '', catL2: '', red };
+        const donde = red ? aliRedLabel(red) : 'las redes conectadas';
+        showAliStatus('loading', pagina > 1 ? 'Cargando más' : 'Sincronizando', c.texto ? `Buscando «${c.texto.slice(0, 80)}» en ${donde}...` : `Consultando ${donde} (puede tardar unos segundos)...`);
+        return await aliPedir({ ...c, red }, pagina);
       } catch {
         showAliStatus('error', 'Fallo de red', 'No se pudo contactar con el servidor para sincronizar.');
         return null;
@@ -7538,49 +7525,29 @@ function renderTableRows(products, resetPage = true) {
           if (spinner) spinner.hidden = true;
           if (text) text.textContent = idleLabel;
         });
+        if (btnAliMore) btnAliMore.disabled = false;
       }
     }
 
-    aliSyncButtons.forEach((btn) => btn.addEventListener('click', () => syncAliCatalogUI(aliSyncNetwork?.value || undefined)));
+    btnAliSync?.addEventListener('click', () => syncAliCatalogUI(undefined, aliConsultaActual()));
+    btnAliSyncTop?.addEventListener('click', () => syncAliCatalogUI());
 
-/** «Cargar más»: pide al servidor las páginas 2-3 de cada keyword y
-     *  amplía la caché (POST { append: true }); los rangos se recalculan. */
-    btnAliMore?.addEventListener('click', async () => {
-      if (aliSyncing) return;
-      aliSyncing = true;
-      if (btnAliMore) btnAliMore.disabled = true;
-      aliSyncButtons.forEach((btn) => { btn.disabled = true; });
-      showAliStatus('loading', 'Ampliando catálogo', 'Descargando más páginas de las redes conectadas (puede tardar)...');
-        try {
-          const targetNetwork = aliSyncNetwork?.value || '';
-          const cat1Sel = document.getElementById('aliFCat1');
-          const cat2Sel = document.getElementById('aliFCat2');
-          const cat1 = cat1Sel ? cat1Sel.value : '';
-          const cat2 = cat2Sel ? cat2Sel.value : '';
-          const body = { append: true, networkId: targetNetwork || undefined };
-          if (cat1) body.catL1 = cat1;
-          if (cat2) body.catL2 = cat2;
-          const res = await fetch('/api/admin/catalog', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          });
-        const data = await res.json();
-        aliProducts = Array.isArray(data.products) ? data.products : [];
-        aliPage = 1;
-        aliInvalidateEstado();
-        aliFilterPanel?.refresh();
-        setAliMeta(data);
-        renderAliCatalog();
-        if (data.ok) showAliStatus('success', 'Catálogo ampliado', data.message || `${data.count} productos en total.`);
-        else showAliStatus('error', 'No se pudo ampliar', data.message || 'No se pudo ampliar.');
-      } catch {
-        showAliStatus('error', 'Fallo de red', 'No se pudo contactar con el servidor para ampliar el catálogo.');
-      } finally {
-        aliSyncing = false;
-        if (btnAliMore) btnAliMore.disabled = false;
-        aliSyncButtons.forEach((btn) => { btn.disabled = false; });
-      }
+    /** «Cargar más»: la página siguiente de lo último que se pidió; si se ha cambiado el texto o la red, es una búsqueda nueva. */
+    btnAliMore?.addEventListener('click', () => {
+      const c = aliConsultaActual();
+      const sigue = aliBusqueda && aliBusqueda.red === c.red && aliBusqueda.texto === c.texto;
+      // Sin nada pedido en esta sesión, la página 1 de las búsquedas generales es la que ya está en la tabla.
+      const pagina = sigue ? aliBusqueda.pagina + 1 : c.texto || aliBusqueda ? 1 : 2;
+      return syncAliCatalogUI(c.red, sigue ? aliBusqueda : c, pagina);
+    });
+
+    // La red del filtro es también la que se sincroniza: elegirla dos veces era la forma de no verla nunca en la tabla.
+    document.getElementById('aliFNetwork')?.addEventListener('change', (event) => {
+      if (aliSyncNetwork && Array.from(aliSyncNetwork.options).some((o) => o.value === event.target.value)) aliSyncNetwork.value = event.target.value;
+      aliPintarAyuda();
+    });
+    ['aliFQ', 'aliFCat1', 'aliFCat2', 'aliSyncNetwork'].forEach((id) => {
+      document.getElementById(id)?.addEventListener(id === 'aliFQ' ? 'input' : 'change', aliPintarAyuda);
     });
 
     // Interacción de la tabla 3: «productos por página» (select 25/50/75)
@@ -7609,7 +7576,7 @@ function renderTableRows(products, resetPage = true) {
 
       const checkAll = event.target.closest('[data-ac-checkall]');
       if (checkAll) {
-        const pageIds = aliVisible.map((product) => product.externalId);
+        const pageIds = aliVisible.map(aliKey);
         if (checkAll.checked) pageIds.forEach((id) => aliSelected.add(id));
         else pageIds.forEach((id) => aliSelected.delete(id));
         aliUpdateSelectionUI(pageIds);
@@ -7621,10 +7588,10 @@ function renderTableRows(products, resetPage = true) {
       if (rowCheck) {
         const product = aliVisible[Number(rowCheck.dataset.acCheck)];
         if (product) {
-          if (rowCheck.checked) aliSelected.add(product.externalId);
-          else aliSelected.delete(product.externalId);
+          if (rowCheck.checked) aliSelected.add(aliKey(product));
+          else aliSelected.delete(aliKey(product));
         }
-        const pageIds = aliVisible.map((p) => p.externalId);
+        const pageIds = aliVisible.map(aliKey);
         const master = aliCatalogHost.querySelector('[data-ac-checkall]');
         if (master) {
           const checked = pageIds.filter((id) => aliSelected.has(id)).length;
@@ -7661,9 +7628,9 @@ function renderTableRows(products, resetPage = true) {
         const product = aliVisible[index];
         if (!product) return;
         const removed = acRemovedGet();
-        removed.add(product.externalId);
+        removed.add(aliKey(product));
         acRemovedSave(removed);
-        aliSelected.delete(product.externalId);
+        aliSelected.delete(aliKey(product));
         // No se borra de la caché: pasa a estado DESCARTADO y desaparece de la
         // vista actual («Todos»), pero sigue siendo recuperable desde el filtro
         // «Estado › Descartados».
@@ -7699,16 +7666,18 @@ function renderTableRows(products, resetPage = true) {
     // Filtros de la tabla 3: cualquier cambio reordena/refiltra y reinicia la página
     function onAliFilterChange() {
       aliPage = 1;
+      aliPintarAyuda();
       renderAliCatalog();
     }
     // Montaje de la barra de filtros (#aliFilters). Los presets, el desplegable
     // «Más filtros», los chips y el botón de orden ya no se cablean aquí: viven
     // en src/utils/aliCatalogFilters.ts y sólo notifican vía `onChange`.
     aliFilterPanel = mountAliFilterBar();
+    aliPintarAyuda();
 
     // Selección masiva: todos los filtrados, limpiar e importar en bloque
     btnAliSelAllFiltered?.addEventListener('click', () => {
-      for (const product of aliFilterApply()) aliSelected.add(product.externalId);
+      for (const product of aliFilterApply()) aliSelected.add(aliKey(product));
       renderAliCatalog();
     });
     btnAliSelClear?.addEventListener('click', () => {
@@ -7721,7 +7690,11 @@ function renderTableRows(products, resetPage = true) {
      * Cada alta lleva el nombre de la categoría elegida y, al terminar, los
      * IDs jerárquicos de los productos creados se fijan en una sola llamada.
      */
-    async function aliImportProductsList(products, chosen) {
+    async function aliImportProductsList(todos, chosen) {
+      // Lo temporal (Amazon) nunca pasa por el alta normal: guardaría su contenido y lo enviaría a la IA.
+      const temporales = todos.filter(aliTemporal);
+      const products = todos.filter((p) => !aliTemporal(p));
+      const alta = temporales.length ? await aliAltaOculta(temporales, chosen) : null;
       let ok = 0;
       let failed = 0;
       let duplicates = 0;
@@ -7758,12 +7731,51 @@ function renderTableRows(products, resetPage = true) {
       if (chosen && chosen.categoryId && createdIds.length) {
         categorized = (await assignAliCategory(createdIds, chosen)) ? createdIds.length : 0;
       }
-      return { ok, failed, duplicates, categorized };
+      return { ok, failed, duplicates, categorized, alta };
+    }
+
+    /**
+     * Prepara fichas OCULTAS (sin contenido de Amazon) en la categoría elegida. Con el permiso cerrado el servidor sólo simula: devuelve lo
+     * que crearía y por qué no lo ha hecho.
+     */
+    async function aliAltaOculta(products, chosen) {
+      if (!chosen || !chosen.categoryId) return { error: 'Elige antes la categoría destino: las fichas de Amazon se preparan ya clasificadas.' };
+      try {
+        const res = await fetch('/api/admin/catalog/alta-oculta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ network: products[0].network, externalIds: products.map((p) => p.externalId), categoryId: chosen.categoryId, subcategoryId: chosen.subcategoryId }),
+        });
+        const data = await res.json();
+        return data.success ? data : { error: data.message || 'No se pudo preparar el alta.' };
+      } catch {
+        return { error: 'Fallo de red al preparar el alta.' };
+      }
+    }
+
+    /** Resultado del alta oculta en una frase. */
+    function aliAltaTexto(alta) {
+      if (alta.error) return alta.error;
+      const n = alta.fichas.length;
+      const donde = `«${alta.categoria}${alta.subcategoria ? ` › ${alta.subcategoria}` : ''}»`;
+      return [
+        alta.simulado
+          ? `SIMULACIÓN, no se ha guardado nada: se prepararían ${n} ficha${n === 1 ? '' : 's'} oculta${n === 1 ? '' : 's'} en ${donde}${alta.motivo ? ` (${alta.motivo})` : ''}.`
+          : `${n} ficha${n === 1 ? '' : 's'} oculta${n === 1 ? '' : 's'} en ${donde}, pendiente${n === 1 ? '' : 's'} de revisión. No se ve${n === 1 ? '' : 'n'} en la tienda.`,
+        alta.duplicados.length ? `${alta.duplicados.length} ya estaba${alta.duplicados.length === 1 ? '' : 'n'} en el catálogo.` : '',
+        ...alta.rechazados.map((r) => `${r.externalId}: ${r.motivo}`),
+      ].filter(Boolean).join(' ');
     }
 
     /** Resultado de una importación masiva en el panel de estado. */
     function reportAliImport(result, title, notes = []) {
       const parts = [];
+      const alta = result.alta;
+      if (alta && !result.ok && !result.duplicates && !result.failed) {
+        showAliStatus(alta.error ? 'error' : alta.simulado || alta.rechazados.length ? 'warning' : 'success', alta.error ? 'No se ha preparado' : alta.simulado ? 'Alta oculta (simulación)' : title, aliAltaTexto(alta));
+        return;
+      }
+      if (alta) notes = [...notes, `Amazon: ${aliAltaTexto(alta).replace(/\.$/, '')}`];
       if (result.ok) parts.push(`${result.ok} producto${result.ok === 1 ? '' : 's'} añadido${result.ok === 1 ? '' : 's'}`);
       if (result.duplicates) parts.push(`${result.duplicates} ya estaba${result.duplicates === 1 ? '' : 'n'} en el catálogo`);
       if (result.failed) parts.push(`${result.failed} con error`);
@@ -7777,11 +7789,11 @@ function renderTableRows(products, resetPage = true) {
 
     btnAliSelImport?.addEventListener('click', async () => {
       if (aliImportingSelection) return;
-      const selected = aliFilterApply().filter((product) => aliSelected.has(product.externalId));
+      const selected = aliFilterApply().filter((product) => aliSelected.has(aliKey(product)));
       if (!selected.length) return;
       // Los que ya están en el catálogo se saltan: nunca se repiten altas.
       const states = aliEstadoIndex();
-      const products = selected.filter((product) => states.get(product.externalId) !== 'IMPORTED');
+      const products = selected.filter((product) => states.get(aliKey(product)) !== 'IMPORTED');
       const skipped = selected.length - products.length;
       if (!products.length) {
         showAliStatus(
@@ -7800,7 +7812,7 @@ function renderTableRows(products, resetPage = true) {
       // El estado «IMPORTED» sale del catálogo registrado: se recarga y se
       // repinta la tabla para que las filas nuevas muestren «✓ en catálogo»
       // y su botón quede en «Añadido» (inactivo).
-      if (result.ok || result.duplicates) {
+      if (result.ok || result.duplicates || (result.alta && result.alta.fichas && !result.alta.simulado)) {
         await reloadProductsTable();
         aliInvalidateEstado();
         renderAliCatalog();
@@ -7814,7 +7826,7 @@ function renderTableRows(products, resetPage = true) {
     // ── Barra de acciones: alta directa en categorías/subcategorías existentes ─
     btnAliImportCat?.addEventListener('click', async () => {
       if (aliImportingSelection) return;
-      const selected = aliFilterApply().filter((product) => aliSelected.has(product.externalId));
+      const selected = aliFilterApply().filter((product) => aliSelected.has(aliKey(product)));
       if (!selected.length) {
         showAliStatus('warning', 'Sin selección', 'Marca en la tabla los productos que quieres añadir al catálogo.');
         return;
@@ -7831,7 +7843,7 @@ function renderTableRows(products, resetPage = true) {
       }
       // Los que ya están en el catálogo se saltan: nunca se repiten altas.
       const states = aliEstadoIndex();
-      const products = selected.filter((product) => states.get(product.externalId) !== 'IMPORTED');
+      const products = selected.filter((product) => states.get(aliKey(product)) !== 'IMPORTED');
       const skipped = selected.length - products.length;
       if (!products.length) {
         showAliStatus(
@@ -7848,7 +7860,7 @@ function renderTableRows(products, resetPage = true) {
       aliImportingSelection = false;
       if (btnAliImportCat) btnAliImportCat.disabled = false;
       if (btnAliSelImport) btnAliSelImport.disabled = false;
-      if (result.ok || result.duplicates) {
+      if (result.ok || result.duplicates || (result.alta && result.alta.fichas && !result.alta.simulado)) {
         await reloadProductsTable();
         aliInvalidateEstado();
         aliSelected.clear();
@@ -7884,26 +7896,28 @@ function renderTableRows(products, resetPage = true) {
       );
     });
 
-    // ── Borrar seleccionados del catálogo de AliExpress (peligro) ──────────────
+    // ── Quitar seleccionados de la lista de afiliados, de cualquier red ──────────────
     btnAliDeleteSelected?.addEventListener('click', async () => {
       const ids = [...aliSelected];
       if (!ids.length) {
         showAliStatus('warning', 'Sin selección', 'Marca en la tabla los productos que quieres borrar del catálogo.');
         return;
       }
-      if (!confirm(`¿Borrar ${ids.length} producto(s) seleccionado(s) del catálogo de AliExpress? Esta acción NO se puede deshacer (salvo volviendo a sincronizar).`)) return;
+      const aLaVista = new Set(aliFilterApply().map(aliKey));
+      const fuera = ids.filter((id) => !aLaVista.has(id)).length;
+      if (!confirm(`¿Quitar ${ids.length} producto(s) de la lista de afiliados?${fuera ? ` ${fuera} no se ve${fuera === 1 ? '' : 'n'} con los filtros actuales.` : ''} Las fichas de la tienda no se tocan. Para recuperarlos habrá que volver a sincronizar.`)) return;
       if (btnAliDeleteSelected) btnAliDeleteSelected.disabled = true;
       try {
-        const res = await fetch('/api/admin/aliexpress/catalog', {
+        const res = await fetch('/api/admin/catalog', {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ externalIds: ids }),
+          body: JSON.stringify({ claves: ids }),
         });
         const data = await res.json();
         if (data.success) {
-          showAliStatus('success', 'Productos borrados', data.message);
           aliSelected.clear();
           await loadAliCatalog();
+          showAliStatus('success', 'Productos quitados', data.message);
         } else {
           showAliStatus('error', 'No se pudo borrar', data.message);
         }
@@ -11185,6 +11199,7 @@ function renderTableRows(products, resetPage = true) {
       var r = extractAsin(asinInput.value);
       if (!r.asin) { setHint(r.error, true); showMsg('error', r.error); asinInput.focus(); return; }
       setHint('ASIN detectado: ' + r.asin, false);
+      if (!window.confirm('Esto gasta créditos de ScraperAPI. Para buscar en Amazon sin coste usa «Catálogo de afiliados › Amazon Associates». ¿Gastar créditos de todos modos?')) return;
       fetchBtn.disabled = true;
       var label = fetchBtn.textContent;
       fetchBtn.textContent = 'Cargando…';
@@ -11199,7 +11214,6 @@ function renderTableRows(products, resetPage = true) {
           }
           textArea.value = JSON.stringify(res.data, null, 2);
           fileText = '';
-      if (!window.confirm('Esto gasta créditos de ScraperAPI. Para buscar en Amazon sin coste usa «Catálogo de afiliados › Amazon Associates». ¿Gastar créditos de todos modos?')) return;
           fileInfo.textContent = DEFAULT_FILE_INFO;
           loadMethod = 'ASIN o URL individual (ScraperAPI)';
           refreshSummary();
@@ -12148,6 +12162,7 @@ function renderTableRows(products, resetPage = true) {
       if (source === 'temu' && !shortTemu && !/^https:\/\/[^/]+\/es(-[a-z]{2})?\//i.test(url)) { setCatStatus('La URL de Temu debe indicar el mercado español (https://www.temu.com/es/…): sin él se obtendrían precios en USD.', 'error'); catUrl.focus(); return; }
       if (!limitRaw || !/^\d+$/.test(limitRaw) || limit < 1) { setCatStatus('El máximo de productos debe ser un entero de 1 en adelante.', 'error'); catLimit.focus(); return; }
       if (limit > catMax) { setCatStatus('El máximo permitido por el servidor es ' + catMax + ' productos.', 'error'); catLimit.focus(); return; }
+      if (source === 'amazon' && !window.confirm('Esto gasta créditos de Apify (hasta ' + limit + ' productos). Para buscar en Amazon sin coste usa «Catálogo de afiliados › Amazon Associates». ¿Gastar créditos de todos modos?')) return;
       setCatBusy(true);
       catStartedAt = Date.now();
       setCatStatus('Enviando la extracción a Apify (máx. ' + limit + ' productos)…', 'info');
@@ -12162,7 +12177,6 @@ function renderTableRows(products, resetPage = true) {
         }
         var job = res.data && res.data.job;
         if (res.status === 409 && job) {
-      if (source === 'amazon' && !window.confirm('Esto gasta créditos de Apify (hasta ' + limit + ' productos). Para buscar en Amazon sin coste usa «Catálogo de afiliados › Amazon Associates». ¿Gastar créditos de todos modos?')) return;
           // Otra extracción distinta sigue activa: se retoma su seguimiento.
           srcSel.value = job.source || 'amazon'; catUrl.value = job.url; catLimit.value = String(job.limit);
           setCatStatus((res.data.message || 'Ya hay una extracción en curso.') + ' Retomo el seguimiento de la que está activa.', 'info');
@@ -13197,6 +13211,8 @@ function renderTableRows(products, resetPage = true) {
   .ali-catalog-head-actions { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; margin-left: auto; flex-wrap: wrap; }
   .ali-catalog-meta { color: var(--color-text-dim); font-size: .72rem; white-space: nowrap; }
   .ali-catalog-meta:empty { display: none; }
+  .ali-catalog-meta.is-ayuda { flex-basis: 100%; white-space: normal; }
+  .ali-catalog-meta[hidden] { display: none; }
   .ali-catalog-danger { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; flex-wrap: wrap; padding-top: .4rem; border-top: 1px dashed rgba(239, 68, 68, .3); width: 100%; }
   .ali-catalog-danger[hidden] { display: none; }
   .ali-catalog-danger .btn-danger { background: #7f1d1d; border-color: #ef4444; color: #fca5a5; }

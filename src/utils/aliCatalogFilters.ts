@@ -171,10 +171,23 @@ export interface AliCatalogQuery {
   offset: number;
 }
 
+/** Identidad de un candidato: el id externo sólo es único dentro de su red. */
+export const claveProducto = (product: { network?: unknown; externalId?: unknown }): string => `${product.network}:${product.externalId}`;
+
+/** Lo que devolvió la última búsqueda en la API, con los filtros con los que se lanzó. */
+export interface AliBusquedaApi {
+  claves: Set<string>;
+  q: string;
+  catL1?: string;
+  catL2?: string;
+}
+
 /** Contexto opcional de la consulta. */
 export interface AliQueryContext {
-  /** externalId → estado de importación (para el filtro `estado`). */
+  /** `red:externalId` → estado de importación (para el filtro `estado`). */
   estadoIndex?: Map<string, AliImportState>;
+  /** Mientras el texto y la categoría no cambien, sus resultados salen primero y no se vuelven a filtrar por ellos (ya lo hizo la red). */
+  busqueda?: AliBusquedaApi | null;
 }
 
 /** Preset rápido de una capa (1 clic). */
@@ -274,6 +287,15 @@ export function toNumber(value: ExtraValue | unknown): number | null {
   if (!/\d/.test(cleaned)) return null;
   const parsed = Number(cleaned.replace(',', '.'));
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Minúsculas y sin acentos: «cámara» y «camara» son la misma búsqueda. */
+const sinAcentos = (value: string): string => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Precio conocido; 0 significa que la red no lo ha dado (nunca «gratis»). */
+export function knownPrice(product: UnifiedProduct): number | null {
+  const price = toNumber(product.price);
+  return price != null && price > 0 ? price : null;
 }
 
 /** Categoría nivel 1 (con respaldo a `category` en cachés antiguas). */
@@ -548,21 +570,28 @@ export function filterAliCatalog(
   params: ProductFilterParams,
   context: AliQueryContext = {},
 ): UnifiedProduct[] {
-  const q = (params.q ?? '').trim().toLowerCase();
+  const palabras = sinAcentos(params.q ?? '').split(/\s+/).filter(Boolean);
+  const b = context.busqueda;
+  const vigente = b && b.q === (params.q ?? '') && (b.catL1 ?? '') === (params.catL1 ?? '') && (b.catL2 ?? '') === (params.catL2 ?? '') ? b : null;
   const estadoIndex = context.estadoIndex;
   const estado = params.estado ?? 'ALL';
 
   const filtered = products.filter((product) => {
+    const clave = claveProducto(product);
+    const deLaApi = vigente?.claves.has(clave) ?? false;
     // Estado de importación (PENDING / IMPORTED / DISCARDED)
     if (estado === 'ALL') {
-      if (estadoIndex && estadoIndex.get(product.externalId) === 'DISCARDED') return false;
+      if (estadoIndex && estadoIndex.get(clave) === 'DISCARDED') return false;
     } else {
-      const state = estadoIndex?.get(product.externalId) ?? 'PENDING';
+      const state = estadoIndex?.get(clave) ?? 'PENDING';
       if (state !== estado) return false;
     }
 
-    if (params.catL1 && categoryL1(product) !== params.catL1) return false;
-    if (params.catL2 && categoryL2(product) !== params.catL2) return false;
+    // Sin texto, la categoría fue lo que se buscó: la red usa sus propios nombres y no coincidirían.
+    if (!(deLaApi && !vigente?.q)) {
+      if (params.catL1 && categoryL1(product) !== params.catL1) return false;
+      if (params.catL2 && categoryL2(product) !== params.catL2) return false;
+    }
     if (params.shop && String(extra(product, 'Tienda') ?? '') !== params.shop) return false;
     if (params.network) {
       // El id de red (p. ej. `aliexpress`) se compara en minúsculas con el
@@ -591,7 +620,7 @@ export function filterAliCatalog(
     }
 
     // Rango de precio
-    const price = toNumber(product.price);
+    const price = knownPrice(product);
     if (params.priceMin != null && (price == null || price < params.priceMin)) return false;
     if (params.priceMax != null && (price == null || price > params.priceMax)) return false;
 
@@ -626,9 +655,10 @@ export function filterAliCatalog(
     if (params.newOnly && isSecondHand(product)) return false;
     if (params.inStockOnly && product.inStock === false) return false;
 
-    // Texto libre: título + descripción + categoría + tienda
-    if (q) {
-      const haystack = [
+    // Texto libre: TODAS las palabras, en cualquier orden, en título + descripción + categoría + tienda (o el id exacto)
+    if (palabras.length && !deLaApi) {
+      const haystack = sinAcentos([
+        product.externalId,
         product.title,
         product.description,
         product.category,
@@ -637,9 +667,8 @@ export function filterAliCatalog(
         extra(product, 'Tienda'),
       ]
         .filter((value) => value != null && value !== '')
-        .join(' ')
-        .toLowerCase();
-      if (!haystack.includes(q)) return false;
+        .join(' '));
+      if (!palabras.every((palabra) => haystack.includes(palabra))) return false;
     }
     return true;
   });
@@ -647,7 +676,9 @@ export function filterAliCatalog(
   const dir = params.sortDir === 'asc' ? 1 : -1;
   const sortBy = params.sortBy ?? 'ventas';
 
+  const primero = vigente ? new Set(filtered.filter((p) => vigente.claves.has(claveProducto(p)))) : null;
   return filtered.sort((a, b) => {
+    if (primero && primero.has(a) !== primero.has(b)) return primero.has(a) ? -1 : 1;
     if (sortBy === 'nombre') return dir * String(a.title).localeCompare(String(b.title), 'es');
     const get = SORTERS[sortBy as Exclude<AliSortKey, 'nombre'>] ?? SORTERS.ventas;
     const av = get(a);
@@ -657,6 +688,30 @@ export function filterAliCatalog(
     if (bv == null) return -1;
     return dir * (av - bv);
   });
+}
+
+/**
+ * Filtros activos que dejan fuera a una red ENTERA porque esa red no da el dato (p. ej. Amazon y la valoración): sin decirlo, la tabla
+ * parece vacía sin motivo.
+ */
+export function datosAusentes(products: UnifiedProduct[], params: ProductFilterParams): Array<{ filtro: string; red: string; total: number }> {
+  const activos: Array<[string, boolean, (p: UnifiedProduct) => number | null]> = [
+    ['valoración', params.ratingMin != null, (p) => toNumber(p.rating) || null], // 0 = la red no la da
+    ['ventas', params.salesMin != null, sales30d],
+    ['comisión', params.commissionEurMin != null || params.commissionPctMin != null, (p) => commissionPct(p) ?? commissionEur(p)],
+    ['descuento', params.discountMin != null, discountPct],
+    ['precio', params.priceMin != null || params.priceMax != null, knownPrice],
+  ];
+  const enUso = activos.filter(([, activo]) => activo);
+  if (!enUso.length) return [];
+  const porRed = new Map<string, UnifiedProduct[]>();
+  for (const p of products) {
+    const red = String(p.network ?? '').trim().toLowerCase();
+    if (params.network && red !== params.network.trim().toLowerCase()) continue;
+    const lista = porRed.get(red);
+    if (lista) lista.push(p); else porRed.set(red, [p]);
+  }
+  return enUso.flatMap(([filtro, , dato]) => [...porRed].filter(([, lista]) => lista.every((p) => dato(p) == null)).map(([red, lista]) => ({ filtro, red, total: lista.length })));
 }
 
 /**
@@ -709,8 +764,10 @@ export function queryAliCatalog(
 export interface AliFilterHost {
   /** Catálogo completo tal y como está ahora en memoria. */
   getProducts(): UnifiedProduct[];
-  /** Mapa externalId → estado de importación (lo calcula el panel). */
+  /** Mapa `red:externalId` → estado de importación (lo calcula el panel). */
   getEstadoIndex(): Map<string, AliImportState>;
+  /** Última búsqueda lanzada a la API desde el panel, si la hay. */
+  getBusqueda?(): AliBusquedaApi | null;
   /** Se llama cada vez que cambian filtros u orden: hay que repintar la tabla. */
   onChange(): void;
   /**
@@ -872,6 +929,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
     'aliFStoreOfficial',
     'aliFNetwork',
     'aliFChips',
+    'aliFAviso',
   );
   const root = el.affiliateFilters || el.aliFilters;
   if (!root) {
@@ -896,6 +954,8 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
   let presetNotice: string | null = null;
   let products: UnifiedProduct[] = [];
   let availability: AliFilterAvailability = { freeShipping: false, choice: false, hotCommission: false, secondHand: false };
+
+  const contexto = (): AliQueryContext => ({ estadoIndex: host.getEstadoIndex(), busqueda: host.getBusqueda?.() ?? null });
 
   /** Nombre legible del comerciante/red de un producto (para agrupar con `<optgroup>`). */
   const networkLabelOf = (product: UnifiedProduct): string => {
@@ -1248,10 +1308,17 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
       }
     }
 
+    // Aviso: filtros sobre datos que una red no facilita
+    if (el.aliFAviso) {
+      const faltan = datosAusentes(products, params);
+      el.aliFAviso.hidden = !faltan.length;
+      el.aliFAviso.textContent = faltan.map(({ filtro, red, total }) => `${host.getNetworkLabel?.(red) ?? red} no facilita ${filtro}: con este filtro quedan fuera sus ${total} productos.`).join(' ');
+    }
+
     // Contador de resultados
     const countNode = el.aliFCount;
     if (countNode) {
-      const matched = filterAliCatalog(products, params, { estadoIndex: host.getEstadoIndex() }).length;
+      const matched = filterAliCatalog(products, params, contexto()).length;
       countNode.textContent = `${matched}/${products.length}`;
       countNode.title = `${matched} de ${products.length} productos cumplen los filtros`;
       countNode.classList.toggle('is-filtered', hasActiveFilters());
@@ -1420,7 +1487,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
   const controller: AliFiltersController = {
     getParams: () => ({ ...params }),
 
-    filter: (list) => filterAliCatalog(list, params, { estadoIndex: host.getEstadoIndex() }),
+    filter: (list) => filterAliCatalog(list, params, contexto()),
 
     refresh: () => {
       products = host.getProducts();

@@ -26,11 +26,35 @@ export function readAffiliateCatalog(): AffiliateCatalogSnapshot | null {
     const syncedAt = typeof parsed.syncedAt === 'string' ? parsed.syncedAt : '';
     return {
       syncedAt,
-      products: normalizeCatalogProducts(parsed.products, syncedAt),
+      // Lo que ya no se puede conservar (Amazon: 24 h) no llega a ningún consumidor y sale del disco en la siguiente escritura.
+      products: normalizeCatalogProducts(parsed.products, syncedAt).filter((p) => !p.caducaEn || Date.parse(p.caducaEn) > Date.now()),
     };
   } catch {
     return null;
   }
+}
+
+/** Escritura atómica con copia `.bak`. Lanza si no puede. */
+function escribir(snapshot: AffiliateCatalogSnapshot): void {
+  fs.mkdirSync(path.dirname(CATALOG_FILE), { recursive: true });
+  const tmp = `${CATALOG_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(snapshot), 'utf-8');
+  if (fs.existsSync(CATALOG_FILE)) fs.copyFileSync(CATALOG_FILE, `${CATALOG_FILE}.bak`);
+  fs.renameSync(tmp, CATALOG_FILE);
+  cache = null;
+}
+
+/** Quita de la caché, de CUALQUIER red, los productos con estas claves `red:externalId` (sin claves, la vacía). Lanza si no puede escribir. */
+export function quitarDelCatalogoAfiliados(claves?: Set<string>): { quitados: number; quedan: number } {
+  const previo = readAffiliateCatalog();
+  if (!previo) {
+    if (fs.existsSync(CATALOG_FILE) && claves) throw new Error('La caché de afiliados existe pero no se puede leer: no se ha tocado.');
+    return { quitados: 0, quedan: 0 };
+  }
+  const products = claves ? previo.products.filter((p) => !claves.has(claveCache(p))) : [];
+  const quitados = previo.products.length - products.length;
+  if (quitados) escribir({ syncedAt: claves ? previo.syncedAt : '', products });
+  return { quitados, quedan: products.length };
 }
 
 export interface OpcionesFusion {
@@ -79,15 +103,10 @@ export function fusionarEnCatalogoAfiliados(productos: any[], opciones: Opciones
     lista = lista.filter((p: any) => !sobran.has(claveCache(p)));
   }
   try {
-    fs.mkdirSync(path.dirname(CATALOG_FILE), { recursive: true });
-    const tmp = `${CATALOG_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ syncedAt: ahora, products: lista }), 'utf-8');
-    if (fs.existsSync(CATALOG_FILE)) fs.copyFileSync(CATALOG_FILE, `${CATALOG_FILE}.bak`);
-    fs.renameSync(tmp, CATALOG_FILE);
+    escribir({ syncedAt: ahora, products: lista });
   } catch (error) {
     return { guardado: false, total: existentes.length, nuevos: 0, actualizados: 0, retirados: 0, mensaje: `No se pudo escribir la caché: ${(error as Error).message}` };
   }
-  cache = null;
   return { guardado: true, total: lista.length, nuevos, actualizados, retirados: antes - lista.length };
 }
 

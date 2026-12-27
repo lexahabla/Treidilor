@@ -28,7 +28,7 @@ import type { CanonicalAffiliateProduct, UnifiedProduct } from './networks/types
 export const ALI_CATALOG_STALE_MS = 6 * 60 * 60 * 1000; // 6 horas
 export const ALI_CATALOG_TARGET = 150; // productos por sync inicial
 const KEYWORD_PAGE_SIZE = 20; // por keyword y página
-const APPEND_MAX_PAGE = 3; // «Cargar más» recorre hasta la página 3 de cada keyword
+const APPEND_MAX_PAGE = 3; // sin página concreta, «append» recorre hasta la 3 de cada keyword
 
 const CATALOG_FILE = dataFile('aliexpress-catalog.json');
 
@@ -140,18 +140,17 @@ export interface AliCatalogSyncResult {
  * ordena por popularidad y persiste el snapshot en el volumen.
  *  - sync normal: refresca la página 1 de cada keyword y la mezcla con la
  *    caché actual (no borra productos ya descargados).
- *  - append («Cargar más»): además descarga las páginas 2 y 3 de cada keyword
- *    para ampliar el catálogo con productos nuevos.
+ *  - append con `pagina` («Cargar más»): descarga SÓLO esa página de cada keyword; sin ella, 1 a 3 (así repetía siempre las mismas).
  */
-export function syncAliCatalog(options: { append?: boolean } = {}): Promise<AliCatalogSyncResult> {
+export function syncAliCatalog(options: { append?: boolean; /** Con `append`: sólo esta página de cada keyword (la siguiente a la última pedida). */ pagina?: number } = {}): Promise<AliCatalogSyncResult> {
   if (syncInFlight) return syncInFlight;
-  syncInFlight = runSync(Boolean(options.append)).finally(() => {
+  syncInFlight = runSync(Boolean(options.append), options.pagina).finally(() => {
     syncInFlight = null;
   });
   return syncInFlight;
 }
 
-async function runSync(append: boolean): Promise<AliCatalogSyncResult> {
+async function runSync(append: boolean, pagina?: number): Promise<AliCatalogSyncResult> {
   const connector = getConnector('aliexpress');
   if (!connector) {
     return { ok: false, syncedAt: null, count: 0, message: 'El conector de AliExpress no está disponible.', stale: getAliCatalogState().stale };
@@ -165,7 +164,7 @@ async function runSync(append: boolean): Promise<AliCatalogSyncResult> {
 
   const errors: string[] = [];
   let queries = 0;
-  const pages = append && existing.length ? [1, 2, APPEND_MAX_PAGE] : [1];
+  const pages = append && pagina ? [pagina] : append && existing.length ? [1, 2, APPEND_MAX_PAGE] : [1];
 
   for (const page of pages) {
     for (const keyword of CATALOG_KEYWORDS) {

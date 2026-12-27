@@ -6,10 +6,19 @@
  *   -> { success, connected, syncedAt, stale, count, products, networks }
  *      Lee el snapshot guardado en el volumen. NO consulta las APIs.
  *
+ *      Añade los resultados TEMPORALES (Amazon) que sigan vigentes en memoria.
+ *
  * POST /api/admin/catalog
- *   -> { success, ok, syncedAt, stale, count, message, products, networks }
- *      Fuerza una sincronización contra TODAS las redes conectadas.
- *      Body opcional { append: true } descarga más páginas de cada keyword.
+ *   -> { success, ok, syncedAt, stale, count, message, products, networks,
+ *        estados, paginacion, claves, recibidos, nuevos, actualizados }
+ *      Body opcional { networkId } (sin él, TODAS las redes conectadas) y:
+ *       - { query, minPrice, maxPrice, page }  busca ESO en la API de la red
+ *       - sin query: sincronización general por keywords; { append, page } pide
+ *         sólo esa página de cada una («Cargar más»).
+ *      Los candidatos quedan en la tabla: aquí no se crea ninguna ficha.
+ *
+ * DELETE /api/admin/catalog
+ *      { claves: ['red:id'] } quita esos, de cualquier red. Sin body, vacía todo.
  *
  * Ambas protegidas por sesión de administrador.
  * ==============================================================================
@@ -22,21 +31,19 @@ import {
   clearAliCatalog,
   readAliCatalog,
   syncAliCatalog,
+  writeAliCatalog,
 } from '../../../../lib/aliexpressCatalog';
-import { readAffiliateCatalog as readAffiliateCatalogFromLib } from '../../../../lib/affiliateCatalog';
+import { quitarDelCatalogoAfiliados, readAffiliateCatalog as readAffiliateCatalogFromLib } from '../../../../lib/affiliateCatalog';
 import { getConnectedNetworkIds } from '../../../../lib/networks/credentials';
 import { getConnector } from '../../../../lib/networks';
-import {
-  canonicalToUnified,
-  normalizeCatalogProducts,
-  searchCatalogBatch,
-} from '../../../../lib/networks/connectors/base';
+import { canonicalToUnified } from '../../../../lib/networks/connectors/base';
+import { buscarConEstado, type EstadoConector } from '../../../../lib/networks/estado';
+import { puertaAmazon } from '../../../../lib/networks/amazon/puertas';
+import { storeTierOf } from '../../../../utils/aliCatalogFilters';
 import { CATALOG_KEYWORDS } from '../../../../lib/networks/connectors/aliexpress';
 import { fusionarEnCatalogoAfiliados } from '../../../../lib/affiliateCatalog';
-import type { CanonicalAffiliateProduct, UnifiedProduct } from '../../../../lib/networks/types';
-import type { AffiliateCatalogSnapshot as AffiliateCatalogSnapshotLib } from '../../../../lib/affiliateCatalog';
+import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../../../../lib/networks/types';
 import fs from 'node:fs';
-import path from 'node:path';
 import { dataFile } from '../../../../lib/paths';
 
 export const prerender = false;
@@ -71,32 +78,6 @@ interface CatalogCacheEntry {
 }
 
 /**
- * Clasifica un producto por nivel de tienda (igual que en el frontend,
- * src/utils/aliCatalogFilters.ts :: storeTierOf). Lee el dato explícito del
- * conector en `extra` o infiere del nombre de la tienda (merchantName /
- * extra.Tienda). Devuelve 'official', 'authorized' o 'individual'.
- */
-function classifyStoreTier(product: CanonicalAffiliateProduct): 'official' | 'authorized' | 'individual' {
-  const extra = product.extra;
-  if (extra) {
-    const keys = ['Tipo tienda', 'Tipo de tienda', 'Store Type', 'Seller Type',
-      'Sello vendedor', 'Seller Badge', 'Tienda Oficial'];
-    for (const key of keys) {
-      const value = extra[key];
-      if (value == null || value === '') continue;
-      const v = String(value).toLowerCase();
-      if (/official|flagship|top brand|tienda oficial|oficial\b/.test(v)) return 'official';
-      if (/authorized|certified|top select|top vendedor|autorizada|certificada/.test(v)) return 'authorized';
-      if (/individual|personal|particular|broker|corredor|vendedor individual/.test(v)) return 'individual';
-    }
-  }
-  const shop = String(product.merchantName || extra?.['Tienda'] || '').toLowerCase();
-  if (/official|flagship|tienda oficial|oficial\b/.test(shop)) return 'official';
-  if (/authorized|certified|top select|autorizada|certificada/.test(shop)) return 'authorized';
-  return 'individual';
-}
-
-/**
  * Aplica los filtros de tienda a un array de productos canónicos. Devuelve
  * sólo los que coinciden con el nivel de tienda y/o la tienda oficial
  * seleccionada. Si ambos filtros están vacíos, devuelve el array intacto.
@@ -106,7 +87,7 @@ function filterProductsByStore(products: CanonicalAffiliateProduct[], storeTier?
   const wantTier = storeTier && storeTier !== 'all' ? storeTier : null;
   return products.filter((product) => {
     if (wantTier) {
-      const tier = classifyStoreTier(product);
+      const tier = storeTierOf(canonicalToUnified(product));
       if (wantTier === 'verified') {
         if (tier !== 'official' && tier !== 'authorized') return false;
       } else if (tier !== wantTier) {
@@ -127,16 +108,10 @@ export function invalidateCatalogMemoryCache() {
   catalogMemoryCache = null;
 }
 
-function writeAffiliateCatalog(snapshot: AffiliateCatalogSnapshot): boolean {
-  try {
-    fs.mkdirSync(path.dirname(CATALOG_FILE), { recursive: true });
-    fs.writeFileSync(CATALOG_FILE, JSON.stringify(snapshot), 'utf-8');
-    invalidateCatalogMemoryCache();
-    return true;
-  } catch {
-    return false;
-  }
-}
+const claveDe = (p: { network: string; externalId: string }): string => `${p.network}:${p.externalId}`;
+
+/** Resultados consultados a mano que no se pueden guardar en disco (hoy, Amazon). */
+const temporales = (): CanonicalAffiliateProduct[] => getConnectedNetworkIds().flatMap((id) => getConnector(id)?.temporales?.() ?? []);
 
 function currentStatePayload() {
   const snapshot = readAffiliateCatalog();
@@ -144,7 +119,9 @@ function currentStatePayload() {
   const syncedAt = snapshot?.syncedAt || null;
   const syncedAtDate = syncedAt ? new Date(syncedAt) : null;
   const stale = !syncedAtDate || Number.isNaN(syncedAtDate.getTime()) || Date.now() - syncedAtDate.getTime() > ALI_CATALOG_STALE_MS;
-  const products: UnifiedProduct[] = snapshot ? snapshot.products.map(canonicalToUnified) : [];
+  const porClave = new Map((snapshot?.products ?? []).map((p) => [claveDe(p), p] as const));
+  for (const p of temporales()) porClave.set(claveDe(p), p);
+  const products: UnifiedProduct[] = [...porClave.values()].map(canonicalToUnified);
   return {
     success: true,
     connected,
@@ -162,7 +139,8 @@ export const GET: APIRoute = async ({ request }) => {
   if (unauthorizedResponse) return unauthorizedResponse;
 
   try {
-    if (fs.existsSync(CATALOG_FILE)) {
+    // Con resultados temporales a la vista nada se cachea, ni aquí ni en el navegador: caducan.
+    if (fs.existsSync(CATALOG_FILE) && !temporales().length) {
       const stat = fs.statSync(CATALOG_FILE);
       if (catalogMemoryCache && catalogMemoryCache.mtimeMs === stat.mtimeMs && catalogMemoryCache.size === stat.size) {
         const clientEtag = request.headers.get('if-none-match');
@@ -215,38 +193,35 @@ export const DELETE: APIRoute = async ({ request }) => {
   const unauthorizedResponse = requireAdminAuth(request);
   if (unauthorizedResponse) return unauthorizedResponse;
 
+  const body = (await request.json().catch(() => null)) as { claves?: unknown } | null;
+  // Una lista mal formada no puede acabar vaciando el catálogo entero.
+  if (body && 'claves' in body && (!Array.isArray(body.claves) || !body.claves.length)) {
+    return new Response(JSON.stringify({ success: false, message: 'Indica al menos un producto que quitar.' }), { status: 400, headers: jsonHeaders });
+  }
+  const claves = body?.claves ? new Set((body.claves as unknown[]).map(String)) : undefined;
+
   try {
-    const previous = readAffiliateCatalog();
-    if (!previous || previous.products.length === 0) {
-      return new Response(
-        JSON.stringify({ success: true, deleted: 0, remaining: 0, message: 'El catálogo de afiliados ya estaba vacío.' }),
-        { status: 200, headers: jsonHeaders },
-      );
+    let deleted = temporales().filter((p) => !claves || claves.has(claveDe(p))).length;
+    for (const id of getConnectedNetworkIds()) {
+      getConnector(id)?.olvidar?.(claves ? [...claves].filter((k) => k.startsWith(`${id}:`)).map((k) => k.slice(id.length + 1)) : undefined);
     }
-
-    const deletedCount = previous.products.length;
-    const newSnapshot: AffiliateCatalogSnapshot = { syncedAt: '', products: [] };
-    const saved = writeAffiliateCatalog(newSnapshot);
+    const { quitados } = quitarDelCatalogoAfiliados(claves);
+    deleted += quitados;
     invalidateCatalogMemoryCache();
-    // Vacía TAMBIÉN la caché específica de AliExpress: si se quedaba con sus
-    // productos de antes, la siguiente sincronización los fusionaba de vuelta
-    // en la caché unificada y el "vaciado completo" no era tal (reaparecían
-    // productos que el admin acababa de borrar a propósito).
-    clearAliCatalog();
-
-    if (!saved) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'No se pudo guardar la caché en el volumen.' }),
-        { status: 500, headers: jsonHeaders },
-      );
+    // También la caché propia de AliExpress: con sus productos de antes, la siguiente sincronización los devolvía a la unificada.
+    if (!claves) clearAliCatalog();
+    else {
+      const ali = readAliCatalog();
+      const quedan = ali?.products.filter((p) => !claves.has(claveDe(p)));
+      if (ali && quedan && quedan.length !== ali.products.length) writeAliCatalog({ syncedAt: ali.syncedAt, products: quedan });
     }
-
     return new Response(
       JSON.stringify({
-        success: true,
-        deleted: deletedCount,
-        remaining: 0,
-        message: `Catálogo de afiliados vaciado: ${deletedCount} producto(s) eliminados.`,
+        ...currentStatePayload(),
+        deleted,
+        message: claves
+          ? `${deleted} producto(s) quitados de la lista de afiliados. Las fichas de TREIDILOR no se tocan.`
+          : deleted ? `Catálogo de afiliados vaciado: ${deleted} producto(s) eliminados.` : 'El catálogo de afiliados ya estaba vacío.',
       }),
       { status: 200, headers: jsonHeaders },
     );
@@ -258,100 +233,109 @@ export const DELETE: APIRoute = async ({ request }) => {
   }
 };
 
+interface CuerpoSync { append?: boolean; page?: number; networkId?: string; query?: string; minPrice?: number; maxPrice?: number; storeTier?: string; storeOfficial?: string }
+
+/** Con uno de estos estados, repetir la petición con otra palabra daría lo mismo (y gastaría cupo). */
+const SIN_REMEDIO = new Set(['desactivada', 'sin_configurar', 'credenciales_rechazadas', 'no_elegible', 'mercado_no_soportado', 'sin_conector', 'bloqueado']);
+const POR_PAGINA = 50;
+
+interface ResultadoRed { estado: EstadoConector; productos: CanonicalAffiliateProduct[]; hayMas: boolean; temporal: boolean }
+
+/** Busca UN texto en UNA red. */
+async function buscarEnRed(networkId: string, params: UnifiedSearchParams): Promise<ResultadoRed> {
+  const connector = getConnector(networkId);
+  const limit = connector?.porPagina ?? POR_PAGINA;
+  const { productos, estado } = await buscarConEstado(connector, { ...params, limit, uso: 'manual' });
+  // Media página o menos es la última: evita ofrecer «Cargar más» para recibir un vacío.
+  const hayMas = productos.length > limit / 2 && (params.page ?? 1) < (connector?.maxPaginas ?? Infinity);
+  return { estado, productos, hayMas, temporal: Boolean(connector?.temporales) };
+}
+
+/** Sincronización general (sin texto): lo mismo de siempre, una página de cada keyword del catálogo. */
+async function sincronizarRed(networkId: string, append: boolean, page?: number): Promise<ResultadoRed> {
+  const connector = getConnector(networkId);
+  const estadoDe = (estado: EstadoConector['estado'], motivo: string): EstadoConector => ({ red: networkId, estado, motivo, en: new Date().toISOString() });
+  if (networkId === 'aliexpress') {
+    const result = await syncAliCatalog({ append, pagina: page });
+    return { estado: estadoDe(result.ok ? 'ok' : 'error', result.message), productos: result.ok ? readAliCatalog()?.products ?? [] : [], hayMas: result.ok, temporal: false };
+  }
+  // Awin se lee de un feed: una sola llamada sin palabras (las keywords de AliExpress no coinciden con sus productos).
+  if (networkId === 'awin') {
+    const { productos, estado } = await buscarConEstado(connector, { limit: 1000, page });
+    return { estado, productos, hayMas: productos.length === 1000, temporal: false };
+  }
+  const productos: CanonicalAffiliateProduct[] = [];
+  let estado = estadoDe('sin_resultados', 'La red no ha devuelto productos.');
+  let fallo: EstadoConector | null = null;
+  for (const pagina of page ? [page] : append ? [1, 2, 3] : [1]) {
+    for (const query of CATALOG_KEYWORDS) {
+      const r = await buscarConEstado(connector, { query, limit: connector?.porPagina ?? 20, page: pagina });
+      productos.push(...r.productos);
+      if (SIN_REMEDIO.has(r.estado.estado)) return { estado: r.estado, productos, hayMas: false, temporal: false };
+      if (r.estado.estado === 'error') fallo = r.estado; else if (r.productos.length) estado = r.estado;
+    }
+  }
+  return { estado: productos.length ? estadoDe('ok', `${productos.length} productos.`) : fallo ?? estado, productos, hayMas: productos.length > 0, temporal: false };
+}
+
+const numero = (v: unknown): number | undefined => { const n = Number(v); return v != null && v !== '' && Number.isFinite(n) && n >= 0 ? n : undefined; };
+const plural = (n: number, uno: string, varios: string): string => `${n} ${n === 1 ? uno : varios}`;
+
 export const POST: APIRoute = async ({ request }) => {
   const unauthorizedResponse = requireAdminAuth(request);
   if (unauthorizedResponse) return unauthorizedResponse;
 
-  const body = (await request.json().catch(() => ({}))) as { append?: boolean; networkId?: string; storeTier?: string; storeOfficial?: string };
-  const storeTier = body?.storeTier;
-  const storeOfficial = body?.storeOfficial;
+  const body = (await request.json().catch(() => ({}))) as CuerpoSync;
+  const query = String(body?.query ?? '').trim().slice(0, 1000);
+  const page = Math.floor(numero(body?.page) ?? 0) || undefined;
   const connected = getConnectedNetworkIds();
-  const targetNetworkId = body?.networkId;
-  const networksToSync = targetNetworkId ? (connected.includes(targetNetworkId) ? [targetNetworkId] : []) : connected;
-  const errors: string[] = [];
-  let totalAdded = 0;
+  const objetivo = body?.networkId;
+  const redes = objetivo ? connected.filter((id) => id === objetivo) : connected;
 
-  // Sólo lo recibido en esta sincronización: la mezcla con la caché se hace al escribir (fusionarEnCatalogoAfiliados).
-  const mergedById = new Map<string, CanonicalAffiliateProduct>();
-
-  for (const networkId of networksToSync) {
-    const connector = getConnector(networkId);
-    if (!connector) {
-      errors.push(`Conector no disponible para ${networkId}`);
-      continue;
-    }
-
-    try {
-      if (networkId === 'aliexpress') {
-        const result = await syncAliCatalog({ append: body?.append === true });
-        if (result.ok) {
-          const aliSnapshot = readAliCatalog();
-          if (aliSnapshot) {
-            const filtered = filterProductsByStore(aliSnapshot.products, storeTier, storeOfficial);
-            for (const product of filtered) {
-              mergedById.set(`${product.network}:${product.externalId}`, product);
-            }
-            totalAdded += filtered.length;
-          }
-        } else {
-          errors.push(result.message);
-        }
-      } else if (networkId === 'awin') {
-        // Awin en modo feed directo: descargar el feed completo sin filtrar
-        // por keywords de AliExpress (que no coinciden con los productos
-        // de Awin). Se hace una sola llamada sin query para obtener todos
-        // los productos del feed hasta el límite.
-        try {
-          const batch = await searchCatalogBatch(connector, { limit: 2000 });
-          const filteredBatch = filterProductsByStore(batch, storeTier, storeOfficial);
-          for (const product of filteredBatch) {
-            mergedById.set(`${product.network}:${product.externalId}`, product);
-          }
-          totalAdded += filteredBatch.length;
-        } catch (error) {
-          errors.push(error instanceof Error ? error.message : `Fallo en ${networkId}`);
-        }
-      } else {
-        const pages = body?.append ? [1, 2, 3] : [1];
-        for (const page of pages) {
-          for (const keyword of CATALOG_KEYWORDS) {
-            try {
-              const batch = await searchCatalogBatch(connector, { query: keyword, limit: 20, page });
-              const filteredBatch = filterProductsByStore(batch, storeTier, storeOfficial);
-              for (const product of filteredBatch) {
-                mergedById.set(`${product.network}:${product.externalId}`, product);
-              }
-              totalAdded += filteredBatch.length;
-            } catch (error) {
-              errors.push(error instanceof Error ? error.message : `Fallo con "${keyword}" en ${networkId} (página ${page})`);
-            }
-          }
-        }
-      }
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : `Error desconocido en ${networkId}`);
-    }
+  const resultados: ResultadoRed[] = await Promise.all(redes.map((id) => (query
+    ? buscarEnRed(id, { query, page: page ?? 1, minPrice: numero(body.minPrice), maxPrice: numero(body.maxPrice) })
+    : sincronizarRed(id, body?.append === true, page))));
+  if (objetivo && !redes.length) {
+    resultados.push({ estado: { red: objetivo, estado: 'sin_configurar', motivo: 'La red no está conectada o no tiene credenciales válidas.', en: new Date().toISOString() }, productos: [], hayMas: false, temporal: false });
+  }
+  // Amazon sin texto necesita el permiso de sincronización masiva; si la consulta a mano sí está abierta, se dice cómo usarla.
+  const temporal = resultados.find((r) => r.estado.estado === 'desactivada' && getConnector(r.estado.red)?.temporales);
+  if (temporal && !query && puertaAmazon('consulta_manual').abierta) {
+    temporal.estado = { ...temporal.estado, motivo: 'La sincronización general está cerrada para Amazon. Escribe palabras, un ASIN o una URL de Amazon.es en «Buscar» y pulsa «Sincronizar».' };
   }
 
-  if (targetNetworkId && !networksToSync.length) {
-    errors.push(`La red "${targetNetworkId}" no está conectada o no tiene credenciales válidas.`);
-  }
-
-  const fusion = fusionarEnCatalogoAfiliados([...mergedById.values()]);
+  for (const r of resultados) r.productos = filterProductsByStore(r.productos, body?.storeTier, body?.storeOfficial);
+  const guardables = resultados.filter((r) => !r.temporal || !query).flatMap((r) => r.productos);
+  const fusion = guardables.length ? fusionarEnCatalogoAfiliados(guardables) : null;
   invalidateCatalogMemoryCache();
-  const saved = fusion.guardado;
 
-  const message = saved
-    ? `Catálogo sincronizado: ${fusion.total} productos de ${networksToSync.length} red${networksToSync.length !== 1 ? 'es' : ''}.`
-    : fusion.mensaje ?? 'No se pudo guardar la caché en el volumen.';
+  const claves = [...new Set(resultados.flatMap((r) => r.productos.map(claveDe)))];
+  const fallidas = resultados.filter((r) => r.estado.estado !== 'ok' && r.estado.estado !== 'sin_resultados');
+  const guardado = !fusion || fusion.guardado;
+  const ok = guardado && resultados.length > 0 && fallidas.length < resultados.length;
+  const noGuardados = resultados.filter((r) => r.temporal && query).reduce((n, r) => n + r.productos.length, 0);
+  const message = !guardado ? fusion?.mensaje ?? 'No se pudo guardar la caché en el volumen.'
+    : !resultados.length ? 'No hay ninguna red conectada.'
+    : !claves.length ? (fallidas.length === resultados.length ? '' : query ? 'La búsqueda no ha devuelto productos.' : 'Las redes no han devuelto productos.')
+    : [
+        query ? `${plural(claves.length, 'resultado', 'resultados')} de «${query.slice(0, 80)}»` : `${plural(claves.length, 'producto recibido', 'productos recibidos')}`,
+        ...(fusion ? [`${fusion.nuevos} nuevos y ${fusion.actualizados} actualizados en la lista`] : []),
+        ...(noGuardados ? [`${noGuardados} de Amazon, sólo en memoria (se borran solos a las 24 h)`] : []),
+      ].join(' · ') + '.';
 
   return new Response(
     JSON.stringify({
       ...currentStatePayload(),
-      success: saved,
-      ok: saved,
+      success: guardado,
+      ok,
       message,
-      errors: errors.length ? errors : undefined,
+      recibidos: claves.length,
+      nuevos: fusion?.nuevos ?? 0,
+      actualizados: fusion?.actualizados ?? 0,
+      claves: query ? claves : undefined,
+      estados: resultados.map((r) => ({ red: r.estado.red, estado: r.estado.estado, motivo: r.estado.motivo, recibidos: r.productos.length })),
+      paginacion: { pagina: page ?? 1, hayMas: resultados.some((r) => r.hayMas) },
+      errors: fallidas.length ? fallidas.map((r) => r.estado.motivo) : undefined,
     }),
     { status: 200, headers: jsonHeaders },
   );
