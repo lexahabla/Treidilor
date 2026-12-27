@@ -7,9 +7,10 @@
  *   alta_oculta            crear fichas RETIRADAS del escaparate sólo con lo que se puede conservar (lib/altaOculta.ts)
  *   sincronizacion_masiva  sincronización general y build-catalog, que guardan lo recibido en la caché de afiliados
  *   acumulacion            conservar contenido de Amazon (Licencia §2(e)): aprobación escrita
- *   descubrimiento         rondas automáticas de abastecimiento
+ *   descubrimiento         búsquedas automáticas: rondas de abastecimiento y ciclo comercial (`comercio/motor.ts`)
  *   actualizacion · publicacion   reservados: ninguna función los usa todavía
- * El ciclo comercial (`comercio/amazon.ts`) no pasa por aquí para CONSULTAR, pero no guarda nada mientras `puertaCatalogo` esté cerrada.
+ * Con el descubrimiento cerrado el ciclo no llama a Amazon; además, no guarda nada mientras `puertaCatalogo` esté cerrada.
+ * La comprobación de conexión del panel (`comprobacion.ts`) no depende de ningún permiso.
  */
 const CATALOGO = 'AMAZON_CREATORS_CATALOGO';
 const APROBACION = 'AMAZON_CREATORS_APROBACION_ESCRITA';

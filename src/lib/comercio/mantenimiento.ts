@@ -49,7 +49,7 @@ import { leerInvestigacion } from './investigacion';
 import { leerEstadoMotor, leerProductosComerciales, rendimientoPorRaiz, reevaluarPublicados } from './motor';
 import { actualizarPortada, leerEstadoPortada, productosARevisar } from './portada';
 import { filasEnCopia } from './feeds';
-import { leerFuentes } from './fuentes';
+import { leerFuentes, motivoDesactivada } from './fuentes';
 import { leerVigilados, vigilar } from './reverificacion';
 
 export const ARCHIVO_MANTENIMIENTO = 'comercio-mantenimiento.json';
@@ -395,7 +395,7 @@ function preciosYDisponibilidad(ahora: Date, diasCaducado: number, corregir: boo
   if (amazon?.caducadas) hallar(t, { tipo: 'precios_amazon_sin_fuente', clase: 'humano', detalle: `${amazon.caducadas} ficha(s) de Amazon sin verificar: la API oficial exige 10 ventas cualificadas y el refresco existente usa ScraperAPI (de pago, no autorizado).` });
   if (ebay?.caducadas) hallar(t, { tipo: 'precios_ebay_sin_fuente', clase: 'humano', detalle: `${ebay.caducadas} ficha(s) de eBay sin verificar: la campaña no está confirmada, no se consulta.` });
   const fuentes = leerFuentes().observaciones as Record<string, { estado: string; incidencia?: string; en: string }>;
-  const sinDatos = Object.entries(fuentes).filter(([, o]) => /SIN_PRODUCTOS_UTILES|SIN_SERVICIO|LIMITADA|DEGRADADA|PENDIENTE/.test(o.estado));
+  const sinDatos = Object.entries(fuentes).filter(([id, o]) => !motivoDesactivada(id) && /SIN_PRODUCTOS_UTILES|SIN_SERVICIO|LIMITADA|DEGRADADA|PENDIENTE/.test(o.estado));
   for (const [id, o] of sinDatos) hallar(t, { tipo: 'fuente_sin_datos_utiles', clase: 'detectado', objeto: id, detalle: `${o.estado.replace(/_/g, ' ').toLowerCase()}${o.incidencia ? `: ${String(o.incidencia).slice(0, 120)}` : ''}` });
   const retirados = Object.values(vig).filter((v) => v.retirado);
   for (const v of retirados) hallar(t, { tipo: 'retirada_por_reverificacion', clase: 'humano', objeto: v.productId, detalle: `${v.retirado!.motivo} (${v.retirado!.en.slice(0, 10)}). Reversible: se repone si vuelve a cumplir.` });

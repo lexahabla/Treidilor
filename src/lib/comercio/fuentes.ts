@@ -12,6 +12,7 @@
 import { escribirJson, leerJson } from '../abastecimiento/almacen';
 import { getMergedCredentialValues } from '../networks/credentials';
 import { resolverCredencialesAmazon } from '../networks/amazon/credenciales';
+import { puertaAmazon } from '../networks/amazon/puertas';
 import { nodoPorId, RAICES_APROBADAS } from '../taxonomia/arbol';
 import { ANUNCIANTES, EXCLUIDOS } from './anunciantes';
 import { consultar, type Investigacion, type OpcionesInvestigacion } from './investigacion';
@@ -34,6 +35,13 @@ export const guardarFuentes = (r: RegistroFuentes): void => escribirJson(ARCHIVO
 export function observar(id: string, estado: EstadoFuente, incidencia: string, ahora = new Date()): void {
   const r = leerFuentes(); r.observaciones[id] = { estado, incidencia: incidencia.slice(0, 240), en: ahora.toISOString() }; guardarFuentes(r);
 }
+
+/**
+ * Motivo por el que el ciclo no usa una fuente aunque esté conectada, o null. Se calcula al leer y NO se anota como observación: así se
+ * conserva la última comprobación real y, al abrir el permiso, deja de figurar como desactivada sin tocar nada.
+ */
+export const motivoDesactivada = (id: string): string | null => (id === 'amazon' && !puertaAmazon('descubrimiento').abierta
+  ? 'Función desactivada: el ciclo no busca en Amazon mientras su descubrimiento automático esté cerrado. La conexión no cambia.' : null);
 
 const credenciales = (red: string): string[] => { try { return Object.entries(getMergedCredentialValues(red) ?? {}).filter(([, v]) => String(v ?? '').trim()).map(([k]) => k); } catch { return []; } };
 const env = (n: string) => Boolean(String(process.env[n] ?? '').trim());
@@ -60,8 +68,9 @@ export function listaDeFuentes(): { fuentes: Fuente[]; descubiertas: Descubierta
   const fuentes = BASE.map(({ conectada, porDefecto, nota, ...b }): Fuente => {
     const o = r.observaciones[b.id];
     const ok = conectada();
-    const estado: EstadoFuente = porDefecto === 'DESACTIVADA' ? 'DESACTIVADA' : !ok ? 'PENDIENTE_DE_CONFIGURACION' : o?.estado ?? porDefecto ?? 'OPERATIVA';
-    return { ...b, estado, autenticacion: ok ? 'credenciales presentes' : 'sin credenciales', comprobadaEn: o?.en ?? null, incidencia: o?.incidencia ?? nota ?? '' };
+    const desactivada = ok ? motivoDesactivada(b.id) : null;
+    const estado: EstadoFuente = porDefecto === 'DESACTIVADA' || desactivada ? 'DESACTIVADA' : !ok ? 'PENDIENTE_DE_CONFIGURACION' : o?.estado ?? porDefecto ?? 'OPERATIVA';
+    return { ...b, estado, autenticacion: ok ? 'credenciales presentes' : 'sin credenciales', comprobadaEn: o?.en ?? null, incidencia: desactivada ?? o?.incidencia ?? nota ?? '' };
   });
   return { fuentes, descubiertas: Object.values(r.descubiertas).sort((a, b) => b.descubiertaEn.localeCompare(a.descubiertaEn)), excluidos: EXCLUIDOS.map((e) => ({ nombre: e.nombre, motivo: e.motivo })) };
 }

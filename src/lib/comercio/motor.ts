@@ -28,7 +28,7 @@ import { processChunk } from '../jsonImport/service';
 import type { DetalleAliExpress } from '../networks/connectors/aliexpress';
 import { asinsDeInvestigacion, buscarAmazon, registroDeAsin } from './amazon';
 import { puertaCatalogo } from '../networks/amazon/puertas';
-import { descubrirFuentes, leerFuentes, listaDeFuentes, observar } from './fuentes';
+import { descubrirFuentes, leerFuentes, listaDeFuentes, motivoDesactivada, observar } from './fuentes';
 import { actualizarPortada, leerEstadoPortada } from './portada';
 import { leerVigilados, marcarPrecioComprobado, reverificar, vigilar, type GrupoConsultado } from './reverificacion';
 import { cargarPolitica, evaluarCandidato, interruptorComercialActivo, motivosPublicacion, titulosCasiIdenticos } from '../abastecimiento/politica';
@@ -526,16 +526,18 @@ async function ejecutarCicloInterno(ctx: ContextoMotor): Promise<{ ejecutado: bo
     observar('google_trends', inv.tendencias.error ? 'DEGRADADA' : 'OPERATIVA', inv.tendencias.error ?? '', ahora);
 
     fase('amazon_y_borradores');
-    /* 1b · Amazon por su vía oficial (una búsqueda por ciclo) y borradores de todas las fuentes */
+    /* 1b · Amazon por su vía oficial (una búsqueda por ciclo, sólo con el descubrimiento abierto) y borradores de todas las fuentes */
     let deAmazon: Array<Record<string, unknown>> = [];
     try {
-      const previo = leerFuentes().observaciones.amazon;
+      const previo = leerFuentes().observaciones.amazon, cerrada = motivoDesactivada('amazon');
+      // Permiso cerrado: ni token ni búsqueda ni cuota. No es un fallo ni dice nada de la conexión, así que tampoco se anota observación.
+      if (cerrada) ej.amazon = cerrada;
       // «No elegible» (10 ventas cualificadas en 30 días) no cambia de un día para otro: se vuelve a preguntar a la semana.
-      if (previo?.estado === 'LIMITADA' && /AssociateNotEligible/.test(previo.incidencia ?? '') && ahora.getTime() - Date.parse(previo.en) < 7 * 86_400_000) ej.amazon = `Sin nueva consulta: ${previo.incidencia}`;
+      else if (previo?.estado === 'LIMITADA' && /AssociateNotEligible/.test(previo.incidencia ?? '') && ahora.getTime() - Date.parse(previo.en) < 7 * 86_400_000) ej.amazon = `Sin nueva consulta: ${previo.incidencia}`;
       else if (presupuesto(politica, ahora)) {
         const r = await (ctx.amazon ?? buscarAmazon)('más vendidos hogar', { fetchImpl: ctx.fetchImpl, ahora: ctx.ahora });
         if (r.estado !== 'sin_credenciales') anotar(politica, ahora, 'amazon');
-        // Con la puerta cerrada se conserva el acceso, pero no se guarda contenido de Amazon (Licencia §2(e) y §2(h): 24 h y aprobación escrita).
+        // Segunda protección, independiente de la anterior: sin la puerta del catálogo no se guarda contenido de Amazon (Licencia §2(e) y §2(h): 24 h y aprobación escrita).
         deAmazon = puertaCatalogo().abierta ? r.productos : []; ej.amazon = r.mensaje;
         observar('amazon', r.estado === 'ok' ? 'OPERATIVA' : r.estado === 'no_elegible' ? 'LIMITADA' : r.estado === 'sin_credenciales' ? 'PENDIENTE_DE_CONFIGURACION' : 'SIN_SERVICIO', r.mensaje, ahora);
       }

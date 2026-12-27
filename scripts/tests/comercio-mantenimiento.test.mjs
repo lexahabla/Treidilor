@@ -134,6 +134,19 @@ test('reverificación: un alta nueva que falla no se retira de inmediato; una va
   assert.equal(r.retiradas, 1);
 });
 
+test('fuentes: Amazon desactivada a propósito no se informa como fuente sin datos; con el descubrimiento abierto, sí; las demás, siempre', async () => {
+  const variables = ['AMAZON_CREATORS_DESCUBRIMIENTO', 'AMAZON_CREATORS_CATALOGO', 'AMAZON_CREATORS_APROBACION_ESCRITA'];
+  const avisadas = async () => {
+    sembrar();
+    fs.writeFileSync(path.join(DATOS, 'comercio-fuentes.json'), JSON.stringify({ observaciones: { amazon: { estado: 'SIN_SERVICIO', incidencia: 'x', en: hace(1) }, awin: { estado: 'SIN_SERVICIO', incidencia: 'y', en: hace(1) } }, descubiertas: {} }));
+    return hallazgos(await Mt.ejecutarMantenimiento({ ahora: AHORA, actor: 'prueba' }), 'fuente_sin_datos_utiles').map((h) => h.objeto).sort();
+  };
+  for (const k of variables) delete process.env[k];
+  assert.deepEqual(await avisadas(), ['awin']);
+  for (const k of variables) process.env[k] = 'true';
+  try { assert.deepEqual(await avisadas(), ['amazon', 'awin']); } finally { for (const k of variables) delete process.env[k]; }
+});
+
 test('historias: las caducadas se regeneran o vuelven a borrador con copia; las vigentes y las rotas no se tocan', async () => {
   const productos = [1, 2, 3, 4].map((n) => producto(n, { originalPrice: 40 + n, price: 20 + n }));
   const caducada = historia('vieja', ['Cable por 0,99 € · precio del 11/11/2026']);

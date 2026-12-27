@@ -235,7 +235,7 @@ Amazon) no se aplican a las demás; un dato que la red no da queda como desconoc
 - **Amazon Creators API, permisos** (sólo `true` abre; todos cerrados por defecto e independientes; ver `networks/amazon/puertas.ts`):
   `AMAZON_CREATORS_CONSULTA_MANUAL` (buscar desde el Catálogo de Afiliados; resultados en memoria), `AMAZON_CREATORS_ALTA_OCULTA` (crear fichas
   ocultas), `AMAZON_CREATORS_CATALOGO` + `AMAZON_CREATORS_APROBACION_ESCRITA` (sincronización general y acumulación: exigen la aprobación escrita de
-  Amazon), `AMAZON_CREATORS_DESCUBRIMIENTO` (además de las dos anteriores). `AMAZON_CREATORS_ACTUALIZACION` y `AMAZON_CREATORS_PUBLICACION` están reservadas: nada las usa.
+  Amazon), `AMAZON_CREATORS_DESCUBRIMIENTO` (además de las dos anteriores; cerrado, el ciclo comercial no pide token ni busca en Amazon y la fuente figura DESACTIVADA). `AMAZON_CREATORS_ACTUALIZACION` y `AMAZON_CREATORS_PUBLICACION` están reservadas: nada las usa.
 - Claves de cada red de afiliación (opcional; activa los conectores correspondientes).
   ScraperAPI (importación/«Obtener JSON» de Amazon por ASIN): `SCRAPER_API_KEY`;
   `SCRAPER_API_TLD` (opcional, por defecto `es`) fija la tienda de Amazon y se envía
