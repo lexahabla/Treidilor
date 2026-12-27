@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { requireAdminAuth } from '../../../lib/adminAuth';
+import { faltaConfirmarGastoEnFichas } from '../../../lib/gastoAmazon';
 import { readProductsFromFile } from '../../../lib/productStore';
 import { isRefreshable, refreshOffers, type OfferResult } from '../../../lib/offerRefresh';
 
@@ -99,6 +100,10 @@ export const POST: APIRoute = async ({ request }) => {
   if (!ids.length) {
     return json({ success: false, message: 'No se encontraron productos para sincronizar.' }, 404);
   }
+
+  const elegidos = new Set(ids);
+  const sinConfirmar = faltaConfirmarGastoEnFichas(request, allProducts.filter((p) => elegidos.has(p.id)));
+  if (sinConfirmar) return sinConfirmar;
 
   const report = await refreshOffers({ ids, mode: 'manual', betweenMs: 1500 });
   if (!report) {

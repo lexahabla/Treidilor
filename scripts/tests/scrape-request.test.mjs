@@ -14,7 +14,7 @@ const route = await import('../../src/pages/api/scrape.ts');
 const { resolveAmazonMarket } = await import('../../src/lib/scraperMarket.ts');
 const { scrapeAmazonProduct } = await import('../../src/lib/amazonImport.ts');
 
-const get = (asin = 'B01EXDG2MO') => route.GET({ request: apiRequest('/api/scrape?asin=' + asin, { method: 'GET', token: true }), url: new URL('http://localhost/api/scrape?asin=' + asin) });
+const get = (asin = 'B01EXDG2MO') => route.GET({ request: apiRequest('/api/scrape?asin=' + asin, { method: 'GET', token: true, gasto: true }), url: new URL('http://localhost/api/scrape?asin=' + asin) });
 const provider = (status, body, isJson = true) => new Response(isJson ? JSON.stringify(body) : body, { status, headers: { 'Content-Type': isJson ? 'application/json' : 'text/html' } });
 
 function capture(response) {

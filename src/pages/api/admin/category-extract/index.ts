@@ -18,6 +18,7 @@
 import type { APIRoute } from 'astro';
 import { requireAdminAuth } from '../../../../lib/adminAuth';
 import { isValidApiToken, unauthorizedApiResponse } from '../../../../lib/apiAuth';
+import { faltaConfirmarGasto } from '../../../../lib/gastoAmazon';
 import {
   ExtractionError,
   activeJob,
@@ -101,6 +102,9 @@ export const POST: APIRoute = async ({ request }) => {
       const job = await cancelExtraction(id);
       return json({ success: true, job });
     }
+    // Temu no tiene API oficial: sigue igual. Amazon sí, y gastar en Apify exige confirmarlo.
+    const sinConfirmar = body.source === 'temu' ? null : faltaConfirmarGasto(request, 'Apify');
+    if (sinConfirmar) return sinConfirmar;
     const { job, reused } = await startExtraction(body.url, body.limit, body.source, body.budgetUsd);
     return json({ success: true, job, reused }, reused ? 200 : 201);
   } catch (error) {

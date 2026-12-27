@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { requireAdminAuth } from '../../lib/adminAuth';
 import { isValidApiToken, unauthorizedApiResponse } from '../../lib/apiAuth';
 import { sanitizeAsin, isValidAsin } from '../../utils/amazon';
+import { faltaConfirmarGasto } from '../../lib/gastoAmazon';
 import { resolveAmazonMarket, marketQuery } from '../../lib/scraperMarket';
 
 export const prerender = false;
@@ -15,7 +16,7 @@ const json = (body: unknown, status: number) =>
 /**
  * GET /api/scrape?asin=B01EXDG2MO
  * Descarga el JSON estructurado de ScraperAPI para un ASIN (consume créditos).
- * Sólo sesión de admin o Bearer TRADYLOR_API_TOKEN, y el ASIN se valida antes
+ * Exige confirmar el gasto (`lib/gastoAmazon.ts`). Sólo sesión de admin o Bearer TRADYLOR_API_TOKEN, y el ASIN se valida antes
  * de llamar a ScraperAPI (antes era público y concatenaba el valor sin validar).
  *
  * El dominio de Amazon (`tld`) se envía siempre explícito (ver lib/scraperMarket.ts): sin él ScraperAPI lo deduce de
@@ -29,6 +30,9 @@ export const GET: APIRoute = async ({ request, url }) => {
     if (!isValidAsin(asin)) {
         return json({ error: 'ASIN no válido: debe tener 10 letras o números (ej. B01EXDG2MO).' }, 400);
     }
+
+    const sinConfirmar = faltaConfirmarGasto(request, 'ScraperAPI');
+    if (sinConfirmar) return sinConfirmar;
 
     const apiKey = import.meta.env.SCRAPER_API_KEY || process.env.SCRAPER_API_KEY;
     if (!apiKey) {

@@ -30,8 +30,9 @@ export async function adminCookie() {
   return createAdminSession(user).split(';')[0];
 }
 
-export function apiRequest(url, { method = 'POST', body, cookie, token, rawBody } = {}) {
+export function apiRequest(url, { method = 'POST', body, cookie, token, rawBody, gasto } = {}) {
   const headers = { 'Content-Type': 'application/json' };
+  if (gasto) headers['x-confirmar-gasto'] = 'si'; // servicios de pago para Amazon (lib/gastoAmazon.ts)
   if (cookie) headers.Cookie = cookie;
   if (token) headers.Authorization = 'Bearer test-token-123';
   return new Request('http://localhost' + url, {

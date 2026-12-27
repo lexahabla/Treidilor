@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { requireAdminAuth } from '../../../../lib/adminAuth';
+import { faltaConfirmarGasto } from '../../../../lib/gastoAmazon';
 import { importAmazonProduct, type ImportAmazonOptions } from '../../../../lib/amazonImport';
 
 function jsonResponse(body: unknown, status: number): Response {
@@ -80,6 +81,9 @@ export const POST: APIRoute = async ({ request }) => {
       400,
     );
   }
+
+  const sinConfirmar = faltaConfirmarGasto(request, 'ScraperAPI');
+  if (sinConfirmar) return sinConfirmar;
 
   const { asins, countryCode, options, delayMs } = parsed;
   const results: Array<{ asin: string; success: boolean; message: string; product?: any; updated?: boolean; saved?: boolean; warnings?: string[] }> = [];

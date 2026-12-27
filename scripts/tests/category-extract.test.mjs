@@ -151,7 +151,7 @@ function fakeApify(opts = {}) {
   return { state, restore };
 }
 
-const post = (body) => route.POST({ request: apiRequest('/api/admin/category-extract', { body, token: true }) });
+const post = (body) => route.POST({ request: apiRequest('/api/admin/category-extract', { body, token: true, gasto: true }) });
 const get = (qs = '') => route.GET({ request: apiRequest('/api/admin/category-extract' + qs, { method: 'GET', token: true }), url: new URL('http://localhost/api/admin/category-extract' + qs) });
 
 test('inicio: llamada a Apify con token en cabecera (no en la URL), límite/timeout/coste en la petición y SIN guardar nada', async () => {

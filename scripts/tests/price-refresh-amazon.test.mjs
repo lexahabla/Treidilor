@@ -123,7 +123,7 @@ test('lote del botón sin selección: ignora las fichas de otras redes y prioriz
     amz(3, { extra: { refresh: { lastVerifiedAt: '2026-10-01T10:00:00.000Z' } } }), // la más antigua
   ]);
   const cookie = await adminCookie();
-  const res = await route.POST({ request: apiRequest('/api/admin/sync-prices', { body: { limit: 2 }, cookie }) });
+  const res = await route.POST({ request: apiRequest('/api/admin/sync-prices', { body: { limit: 2 }, cookie, gasto: true }) });
   const body = await jsonOf(res);
   assert.equal(body.success, true);
   assert.equal(body.total, 2);
@@ -135,7 +135,7 @@ test('lote del botón sin selección: ignora las fichas de otras redes y prioriz
 test('sin ninguna ficha actualizable el botón lo dice claramente (sin consultar nada)', async () => {
   writeCatalog(dir, [{ id: 'temu-x', title: 'Temu', network: 'temu', sourceId: '701000000000009', price: 5, currency: 'EUR', priceHistory: [], pros: [], cons: [], affiliateUrl: 'https://www.temu.com/es/-g-701000000000009.html' }]);
   const cookie = await adminCookie();
-  const res = await route.POST({ request: apiRequest('/api/admin/sync-prices', { body: { limit: 10 }, cookie }) });
+  const res = await route.POST({ request: apiRequest('/api/admin/sync-prices', { body: { limit: 10 }, cookie, gasto: true }) });
   assert.equal(res.status, 404);
   assert.match((await jsonOf(res)).message, /No hay productos de Amazon con ASIN/);
 });
@@ -143,7 +143,7 @@ test('sin ninguna ficha actualizable el botón lo dice claramente (sin consultar
 test('con selección explícita se consultan exactamente las elegidas (como antes)', async () => {
   writeCatalog(dir, [amazonProduct({ id: 'amazon-b0test0010', asin: 'B0TEST0010' }), amazonProduct({ id: 'amazon-b0test0011', asin: 'B0TEST0011' })]);
   const cookie = await adminCookie();
-  const res = await route.POST({ request: apiRequest('/api/admin/sync-prices', { body: { productIds: ['amazon-b0test0011'] }, cookie }) });
+  const res = await route.POST({ request: apiRequest('/api/admin/sync-prices', { body: { productIds: ['amazon-b0test0011'] }, cookie, gasto: true }) });
   const body = await jsonOf(res);
   assert.deepEqual(body.results.map((r) => r.id), ['amazon-b0test0011']);
 });

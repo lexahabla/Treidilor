@@ -9172,7 +9172,7 @@ function renderTableRows(products, resetPage = true) {
       const isBatch = selectedIds.length === 0;
       const msg = isBatch
         ? '¿Actualizar y corregir el precio de los 10 productos de Amazon con la comprobación más antigua (los nunca comprobados, como los importados, primero)? Se consulta la tienda en vivo y consume créditos de ScraperAPI.'
-        : `¿Sincronizar el precio actual de los ${selectedIds.length} producto(s) seleccionado(s) en la tienda en vivo?`;
+        : `¿Sincronizar el precio actual de los ${selectedIds.length} producto(s) seleccionado(s) en la tienda en vivo? Los de Amazon gastan créditos de ScraperAPI.`;
 
       if (!confirm(msg)) return;
 
@@ -9182,7 +9182,7 @@ function renderTableRows(products, resetPage = true) {
       try {
         const res = await fetch('/api/admin/sync-prices', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-confirmar-gasto': 'si' },
           body: JSON.stringify(isBatch ? { limit: 10 } : { productIds: selectedIds }),
         });
         const data = await res.json();
@@ -9381,7 +9381,7 @@ function renderTableRows(products, resetPage = true) {
       try {
         const res = await fetch('/api/admin/offers/refresh', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-confirmar-gasto': 'si' },
           body: JSON.stringify({ all: true }),
         });
         const data = await res.json();
@@ -11189,7 +11189,7 @@ function renderTableRows(products, resetPage = true) {
       var label = fetchBtn.textContent;
       fetchBtn.textContent = 'Cargando…';
       hideMsg();
-      fetch('/api/scrape?asin=' + encodeURIComponent(r.asin), { credentials: 'same-origin' })
+      fetch('/api/scrape?asin=' + encodeURIComponent(r.asin), { credentials: 'same-origin', headers: { 'x-confirmar-gasto': 'si' } })
         .then(function (res) {
           return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, status: res.status, data: data }; });
         })
@@ -11199,6 +11199,7 @@ function renderTableRows(products, resetPage = true) {
           }
           textArea.value = JSON.stringify(res.data, null, 2);
           fileText = '';
+      if (!window.confirm('Esto gasta créditos de ScraperAPI. Para buscar en Amazon sin coste usa «Catálogo de afiliados › Amazon Associates». ¿Gastar créditos de todos modos?')) return;
           fileInfo.textContent = DEFAULT_FILE_INFO;
           loadMethod = 'ASIN o URL individual (ScraperAPI)';
           refreshSummary();
@@ -11947,10 +11948,10 @@ function renderTableRows(products, resetPage = true) {
       catStatus.classList.toggle('jsonimp-hint-error', kind === 'error');
       if (temuDriven) { temuHint.textContent = (temuNote ? temuNote + ' ' : '') + text; temuHint.classList.toggle('jsonimp-hint-error', kind === 'error'); }
     }
-    function catApi(method, query, body) {
+    function catApi(method, query, body, gasto) {
       return fetch(CAT_API + (query || ''), {
         method: method, credentials: 'same-origin',
-        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        headers: body ? Object.assign({ 'Content-Type': 'application/json' }, gasto ? { 'x-confirmar-gasto': 'si' } : {}) : undefined,
         body: body ? JSON.stringify(body) : undefined
       }).then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, status: res.status, data: data }; });
@@ -12150,7 +12151,7 @@ function renderTableRows(products, resetPage = true) {
       setCatBusy(true);
       catStartedAt = Date.now();
       setCatStatus('Enviando la extracción a Apify (máx. ' + limit + ' productos)…', 'info');
-      catApi('POST', '', { source: source, url: url, limit: limit }).then(function (res) {
+      catApi('POST', '', { source: source, url: url, limit: limit }, source === 'amazon').then(function (res) {
         if (res.data && res.data.success) {
           if (res.data.job && res.data.job.affiliateUrl) {
             temuNote = '✔ Enlace de afiliado reconocido (' + String(res.data.job.affiliateUrl).replace(/^https:\/\//, '') + ') → producto ' + res.data.job.affiliateGoodsId + ' · se guardará como enlace de afiliado, separado del enlace de origen.';
@@ -12161,6 +12162,7 @@ function renderTableRows(products, resetPage = true) {
         }
         var job = res.data && res.data.job;
         if (res.status === 409 && job) {
+      if (source === 'amazon' && !window.confirm('Esto gasta créditos de Apify (hasta ' + limit + ' productos). Para buscar en Amazon sin coste usa «Catálogo de afiliados › Amazon Associates». ¿Gastar créditos de todos modos?')) return;
           // Otra extracción distinta sigue activa: se retoma su seguimiento.
           srcSel.value = job.source || 'amazon'; catUrl.value = job.url; catLimit.value = String(job.limit);
           setCatStatus((res.data.message || 'Ya hay una extracción en curso.') + ' Retomo el seguimiento de la que está activa.', 'info');
