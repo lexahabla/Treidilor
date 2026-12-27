@@ -10,9 +10,22 @@
  * ==============================================================================
  */
 
-import { esImagenDeAmazon, ilustracionDeCategoria } from './amazonCumplimiento';
+import { esAmazonRestringido, esIlustracion, esImagenDeAmazon, ilustracionDeCategoria } from './amazonCumplimiento';
+import { puertaAmazon } from './networks/amazon/puertas';
 
 export const imagenesAmazonOcultas = (): boolean => /^(?:true|1|on|si|sí)$/i.test(String(process.env.AMAZON_IMAGENES_OCULTAS ?? '').trim());
+
+export function asinDe(product: unknown): string | undefined {
+  const p = (product ?? {}) as { asin?: unknown; sourceId?: unknown };
+  return [p.asin, p.sourceId].map((v) => String(v ?? '').trim().toUpperCase()).find((v) => /^[A-Z0-9]{10}$/.test(v));
+}
+
+/** Atributos del `<img>` de una ficha de Amazon que enseña su ilustración: el navegador pedirá la foto oficial. Vacío con el permiso cerrado. */
+export function atributosImagenOficial(product: unknown): Record<string, string> {
+  if (!puertaAmazon('imagenes').abierta || !esAmazonRestringido(product) || !esIlustracion((product as { image?: unknown }).image)) return {};
+  const asin = asinDe(product);
+  return asin ? { 'data-imagen-oficial': asin } : {};
+}
 
 /** Imagen que se puede publicar: la misma o, si es de Amazon y están ocultas, la ilustración. */
 export function imagenPublicable<T>(url: T, categoria?: unknown): T | string {

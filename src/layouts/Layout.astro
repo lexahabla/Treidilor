@@ -69,6 +69,8 @@ import { NOMBRES_DE_RAIZ } from '../lib/taxonomia/estructuraComercial';
 import { getCatalogProducts } from '../lib/catalog';
 import { esIlustracion } from '../lib/amazonCumplimiento';
 import { imagenesAmazonOcultas } from '../lib/imagenesAmazon';
+import { puertaAmazon } from '../lib/networks/amazon/puertas';
+import ImagenesOficiales from '../components/ImagenesOficiales.astro';
 const headerCategories = getCategories();
 const headerProductos = getCatalogProducts() as Array<Record<string, any>>;
 const headerSubcategorias = subcategoriasDeAdministracion(headerCategories, headerProductos);
@@ -4878,5 +4880,6 @@ const headerCategoryPanelHtml = `
       <AsistenteIAWidget />
     )}
 
+    {puertaAmazon('imagenes').abierta && <ImagenesOficiales />}
   </body>
 </html>

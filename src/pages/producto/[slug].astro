@@ -28,6 +28,7 @@ import PriceHistoryChart from '../../components/PriceHistoryChart.astro';
 import { getCatalogProducts, findCatalogProduct, productKey, canonicaDeDuplicado } from '../../lib/catalog';
 import { isVideoUrl, videoThumbUrl } from '../../lib/media';
 import { areSameProductType } from '../../lib/curation';
+import { comercioPublico } from '../../lib/merchant';
 import { resolveProductShipping } from '../../lib/shipping';
 import { detectNetworkId, getCrossMerchantOffers, tiendaGuardada } from '../../lib/productNetwork';
 import { applyProductFieldVisibility, getVisibleCustomFieldEntries } from '../../lib/productFieldsStore';
@@ -37,6 +38,7 @@ import { buildOffersView } from '../../lib/offersView';
 import { buildSpecsView } from '../../lib/specsView';
 import { withPublicText } from '../../lib/publicClaims';
 import { esIlustracion, precioOculto, textoPrecio } from '../../lib/amazonCumplimiento';
+import { atributosImagenOficial } from '../../lib/imagenesAmazon';
 import OffersComparator from '../../components/OffersComparator.astro';
 import { leerDocumento as leerEditorial, publicados as guiasPublicadas } from '../../lib/editorial/articulos';
 import { urlArticulo } from '../../lib/editorial/seo';
@@ -83,11 +85,12 @@ const specs = product.specs && Object.keys(product.specs).length > 0 ? product.s
 const techSheet = (product.techSheet ?? '').trim();
 // Ficha técnica desplegable: 6 características principales según la categoría + el resto tras «Ver todas las características».
 const specsView = specs ? buildSpecsView(product as any) : null;
-const fulfillmentProvider = product.fulfillmentProvider ?? product.merchant;
+const { comercio, gestor: fulfillmentProvider } = comercioPublico(product as any);
+const esAmazon = comercio === 'Amazon';
 // La red de afiliación no es el comercio: se nombra aparte.
 const redAfiliacion = ({ awin: 'Awin', cj: 'CJ', admitad: 'Admitad' } as Record<string, string>)[String((product as { network?: string }).network ?? '').toLowerCase()] ?? '';
 // Clave normalizada del comerciante (para colorear el sello según la tienda).
-const merchantSlug = String(product.merchant ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+const merchantSlug = comercio.toLowerCase().replace(/[^a-z0-9]+/g, '');
 // Estado físico (Nuevo/Usado/Reacondicionado...): señal de confianza igual
 // que en el panel admin; sólo se resalta en ámbar cuando es segunda mano.
 const USED_CONDITION_RE = /used|pre-owned|refurbished|reacondicionad|segunda\s*mano|usad[oa]|open\s*box|seminuev|coleccionable|collectible/i;
@@ -251,7 +254,7 @@ const productSchema = {
     price: product.price.toFixed(2),
     // Sólo si la fuente lo declara: lo desconocido no se publica como «en stock».
     ...(product.inStock === true ? { availability: 'https://schema.org/InStock' } : product.inStock === false ? { availability: 'https://schema.org/OutOfStock' } : {}),
-    seller: { '@type': 'Organization', name: product.merchant },
+    seller: { '@type': 'Organization', name: comercio },
     // La URL de la propia ficha: el enlace de afiliado nunca viaja en el HTML (sólo en la cabecera Location de /api/redirect).
     url: `https://treidilor.com/producto/${encodeURIComponent(productKey(product as any))}`,
     ...(schemaItemCondition && { itemCondition: schemaItemCondition }),
@@ -327,6 +330,7 @@ const productSchema = {
             width="600"
             height="450"
             id="mainProductImg"
+            {...atributosImagenOficial(product)}
           />
           {/* Fotograma/mp4 cuando el elemento activo del carrusel es un vídeo */}
           <div id="mainVideoWrap" class="main-video-wrap" hidden></div>
@@ -393,7 +397,7 @@ const productSchema = {
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
-            <span>El pago y el envío los gestiona {fulfillmentProvider}</span>
+            <span>{esAmazon ? 'El pago lo gestiona Amazon; quién vende y envía se indica en su página' : `El pago y el envío los gestiona ${fulfillmentProvider}`}</span>
           </div>
           {/* «Xh de análisis · N modelos comparados» se retiró: eran constantes del código (10 h / 5 modelos), sin dato real. */}
         </div>
@@ -460,9 +464,9 @@ const productSchema = {
         <!-- Comerciante: nombre del comercio que vende el producto -->
         <div class="merchant-row">
           <span class="vendor-label">Comercio</span>
-          <span class="vendor-name" data-merchant={merchantSlug}>{product.merchant}</span>
+          <span class="vendor-name" data-merchant={merchantSlug}>{comercio}</span>
           {redAfiliacion && <span class="vendor-label">Red de afiliación: {redAfiliacion}</span>}
-          {fulfillmentProvider && fulfillmentProvider !== product.merchant && (
+          {fulfillmentProvider !== comercio && (
             <span class="vendor-label">Envía y factura {fulfillmentProvider}</span>
           )}
         </div>
@@ -807,7 +811,7 @@ const productSchema = {
         <h2 class="specs-title" id="delegated-title">Tú eliges. La tienda vendedora gestiona el cobro y el envío.</h2>
         <p class="specs-subtitle">
           Treidilor gestiona la selección y la comparación de datos; el pago, la logística y
-          las condiciones comerciales las gestiona {fulfillmentProvider}, la tienda vendedora.
+          las condiciones comerciales {esAmazon ? 'dependen de Amazon y del vendedor que figure en su página.' : `las gestiona ${fulfillmentProvider}, la tienda vendedora.`}
         </p>
       </div>
 
@@ -1157,7 +1161,7 @@ const productSchema = {
           <line x1="12" y1="8" x2="12.01" y2="8" />
         </svg>
         <p>
-          <strong>Aviso de afiliación:</strong> Este análisis puede contener enlaces de afiliado a {hasNewSchema ? affiliate!.primaryStore : product.merchant}.
+          <strong>Aviso de afiliación:</strong> Este análisis puede contener enlaces de afiliado a {hasNewSchema ? comercioPublico({ ...(product as any), merchant: affiliate!.primaryStore }).comercio : comercio}.{' '}
           {hasNewSchema && affiliate!.alternativeStore && (
             <> También disponible en {affiliate!.alternativeStore}.</>
           )}

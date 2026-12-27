@@ -10,6 +10,7 @@ import { ratingSupport, shownDiscount, verifiedAtOf } from '../lib/commercialCla
 import { satisfactionPercent, SATISFACTION_NOTE } from '../lib/satisfaction';
 import { publicText } from '../lib/publicClaims';
 import { esIlustracion, precioOculto, textoPrecio } from '../lib/amazonCumplimiento';
+import { atributosImagenOficial } from '../lib/imagenesAmazon';
 import {
   extractAsinFromUrl,
   getAmazonAddToCartUrl,
@@ -322,6 +323,7 @@ const radarPayload = {
         class="product-image"
         width="400"
         height="400"
+        {...atributosImagenOficial(product)}
       />
     </a>
   </div>

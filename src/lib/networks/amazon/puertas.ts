@@ -8,6 +8,7 @@
  *   sincronizacion_masiva  sincronización general y build-catalog, que guardan lo recibido en la caché de afiliados
  *   acumulacion            conservar contenido de Amazon (Licencia §2(e)): aprobación escrita
  *   descubrimiento         búsquedas automáticas: rondas de abastecimiento y ciclo comercial (`comercio/motor.ts`)
+ *   imagenes               enseñar en la tienda la foto oficial, por su enlace y sin guardarla (imagenes.ts)
  *   actualizacion · publicacion   reservados: ninguna función los usa todavía
  * Con el descubrimiento cerrado el ciclo no llama a Amazon; además, no guarda nada mientras `puertaCatalogo` esté cerrada.
  * La comprobación de conexión del panel (`comprobacion.ts`) no depende de ningún permiso.
@@ -23,6 +24,7 @@ const PERMISOS = {
   sincronizacion_masiva: [[CATALOGO, FALTA_CATALOGO], [APROBACION, FALTA_APROBACION]],
   acumulacion: [[APROBACION, FALTA_APROBACION]],
   descubrimiento: [['AMAZON_CREATORS_DESCUBRIMIENTO', 'el descubrimiento automático está desactivado'], [CATALOGO, FALTA_CATALOGO], [APROBACION, FALTA_APROBACION]],
+  imagenes: [['AMAZON_CREATORS_IMAGENES', 'las fotos oficiales en la tienda están desactivadas']],
   actualizacion: [['AMAZON_CREATORS_ACTUALIZACION', 'la actualización automática está desactivada'], [APROBACION, FALTA_APROBACION]],
   publicacion: [['AMAZON_CREATORS_PUBLICACION', 'la publicación está desactivada'], [APROBACION, FALTA_APROBACION]],
 } as const satisfies Record<string, ReadonlyArray<readonly [variable: string, motivo: string]>>;
