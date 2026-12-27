@@ -6,6 +6,7 @@
  * las acciones llaman a POST /api/admin/abastecimiento/descubrimiento. No lanza búsquedas.
  */
 import BloquePlegable from '../BloquePlegable.astro';
+import { ETIQUETA_CANDIDATO } from './etiquetasCandidatos';
 import { formatoFecha, formatoNumero } from './datos';
 import type { vistaDescubrimiento } from '../../../lib/abastecimiento/descubrimiento';
 
@@ -17,14 +18,12 @@ export interface Props {
 const { vista: v, error } = Astro.props;
 
 const MOTIVOS: Record<string, string> = {
+  ...ETIQUETA_CANDIDATO,
   'interruptor_global_apagado:CATALOG_DISCOVERY_ENABLED': 'falta CATALOG_DISCOVERY_ENABLED=true en el servidor',
   politica_inexistente: 'no hay archivo de política', politica_con_errores: 'la política tiene errores',
   descubrimiento_desactivado_en_politica: 'desactivado en la política', presupuesto_api_cero: 'presupuesto diario de peticiones a 0',
   estado_ilegible: 'estado ilegible', parada_automatica_activa: 'parada automática activa', ronda_del_dia_terminada: 'la ronda de hoy ya terminó',
   otro_proceso_de_catalogo_en_marcha: 'otro proceso de catálogo en marcha', circuito_en_curso: 'circuito en curso',
-  revision_variantes_ambiguas: 'el título anuncia varias opciones', 'precio_no_fiable:descuento': 'descuento poco creíble', 'precio_no_fiable:variacion': 'salto de precio',
-  atribucion_afiliada_no_verificada: 'afiliación sin verificar', clasificacion_dudosa: 'categoría dudosa', clasificacion_sin_clasificar: 'sin categoría',
-  sin_categoria_destino: 'sin categoría de destino', envio_al_mercado_no_verificado: 'envío a España sin verificar', disponibilidad_en_mercado_no_verificada: 'disponibilidad sin verificar',
 };
 const legible = (codigo: string) => MOTIVOS[codigo] ?? codigo.replace(/_/g, ' ');
 ---

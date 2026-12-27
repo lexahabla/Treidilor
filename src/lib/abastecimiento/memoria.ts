@@ -3,6 +3,7 @@
  * TREIDILOR — ABASTECIMIENTO · MEMORIA DE HALLAZGOS Y RECHAZOS
  * ==============================================================================
  *  - `abastecimiento-rechazados.json`: lo que una persona ha rechazado. Nunca vuelve a proponerse (hasta restaurarlo).
+ *  - `abastecimiento-correcciones.json`: la subcategoría que una persona ha corregido. Se aplica en cada ronda sobre la del clasificador.
  *  - `abastecimiento-historial.json`: cada producto encontrado, cuándo, con qué veredicto y motivos, y su último cambio de precio
  *    (sirve para detectar precios no fiables).
  * Escrituras atómicas con `.bak` (almacen.ts).
@@ -11,6 +12,7 @@
 import { escribirJson, leerJson } from './almacen';
 
 export const ARCHIVO_RECHAZADOS = 'abastecimiento-rechazados.json';
+export const ARCHIVO_CORRECCIONES = 'abastecimiento-correcciones.json';
 export const ARCHIVO_HISTORIAL = 'abastecimiento-historial.json';
 export const MAX_HISTORIAL = 20_000;
 /** Un salto de precio sigue pesando mientras sea reciente. */
@@ -49,6 +51,25 @@ export function restaurar(clave: string): { ok: boolean; mensaje: string } {
   delete rechazados[clave];
   escribirJson(ARCHIVO_RECHAZADOS, { version: 1, rechazados });
   return { ok: true, mensaje: 'Candidato restaurado.' };
+}
+
+/** Subcategoría elegida por una persona para UN candidato. No cambia la taxonomía: sólo a qué nodo existente pertenece el producto. */
+export interface Correccion { subcategoriaId: string; anterior: string | null; motivo: string; actor: string; en: string }
+
+export function leerCorrecciones(): Record<string, Correccion> {
+  const raw = leerJson<{ correcciones?: Record<string, Correccion> } | null>(ARCHIVO_CORRECCIONES, null);
+  return raw?.correcciones && typeof raw.correcciones === 'object' ? raw.correcciones : {};
+}
+
+/** `null` quita la corrección y el candidato vuelve a lo que diga el clasificador. */
+export function guardarCorreccion(clave: string, c: Omit<Correccion, 'en'> | null): { ok: boolean; mensaje: string } {
+  if (!claveValida(clave)) return { ok: false, mensaje: 'Clave de candidato no válida.' };
+  const correcciones = leerCorrecciones();
+  if (c) correcciones[clave] = { ...c, motivo: c.motivo.trim().slice(0, 200), en: new Date().toISOString() };
+  else if (correcciones[clave]) delete correcciones[clave];
+  else return { ok: false, mensaje: 'Ese candidato no tiene una corrección.' };
+  escribirJson(ARCHIVO_CORRECCIONES, { version: 1, correcciones });
+  return { ok: true, mensaje: c ? 'Subcategoría corregida.' : 'Corrección quitada.' };
 }
 
 export function leerHistorial(): Record<string, Hallazgo> {

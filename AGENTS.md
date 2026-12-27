@@ -92,6 +92,11 @@ Cinco acciones distintas, que la interfaz y los mensajes no deben mezclar: *filt
 *sincronizar* candidatos · *incorporar* al catálogo público · *actualizar* fichas existentes. Las reglas de una red (p. ej. la caducidad de
 Amazon) no se aplican a las demás; un dato que la red no da queda como desconocido, nunca a 0 ni inventado; vendedor y proveedor no son lo mismo.
 
+Verificación de candidatos: UN solo recorrido. `abastecimiento/veredicto.ts` y `motivosPublicacion` deciden; `triaje.ts` lo explica en cuatro
+clases (verificado, revisión humana, rechazado, pendiente de comprobar) sin reglas de calidad propias; `seleccionCobertura.ts` ordena qué mirar
+primero; `bandeja.ts` alimenta el panel de Abastecimiento y guarda rechazos y correcciones en `memoria.ts`. La verificación comercial la aporta
+una persona, uno a uno. La afiliación de una ficha se juzga con `falloDeSalida` (`purchaseUrl.ts`), junto al constructor del enlace.
+
 ## Estructura principal
 
 - `src/pages/` - Rutas de la web

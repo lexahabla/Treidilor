@@ -20,6 +20,10 @@ import { PLAN_BUSQUEDAS } from '../taxonomia/busquedas';
 import { ARCHIVO_CANDIDATOS, escribirJson, leerJson } from './almacen';
 import { cargarPolitica, DESCRIPCION_MINIMA, DIAS_VERIFICACION, motivosPublicacion } from './politica';
 import { veredictoDe } from './veredicto';
+import { conCorreccion } from './candidatos';
+import { leerCorrecciones, leerRechazados } from './memoria';
+import { posiblesDuplicados } from './triaje';
+import { readProductsFromFile } from '../productStore';
 import type { Candidato, Politica, VerificacionComercial } from './tipos';
 
 export const ARCHIVO_VERIFICACIONES = 'abastecimiento-verificaciones.json';
@@ -48,12 +52,21 @@ export interface EntradaVerificacion {
   descripcion: string;
   /** Confirma que ha abierto el anuncio y que lo anterior es lo que ha visto. */
   confirmo: boolean;
+  /** El artículo del anuncio es nuevo (la API no lo dice). */
+  nuevo: boolean;
+  /** Sólo si se parece a una ficha publicada: confirma que no es el mismo producto. */
+  noEsDuplicado?: boolean;
 }
 
-export interface RegistroVerificacion { en: string; actor: string; accion: 'verificar' | 'anular'; clave: string; resultado: 'guardada' | 'rechazada'; motivos: string[] }
+/** Lo último que escribió quien verificó: se ofrece al volver a verificar (la verificación caduca a los pocos días). */
+export interface VerificacionAnterior { varianteNombre: string; sku: string; descripcion: string; en: string }
+
+export type AccionRegistrada = 'verificar' | 'anular' | 'rechazar' | 'restaurar' | 'corregir' | 'quitar_correccion';
+export interface RegistroVerificacion { en: string; actor: string; accion: AccionRegistrada; clave: string; resultado: 'guardada' | 'rechazada'; motivos: string[] }
 
 /** Enlace directo al anuncio (sin afiliado: abrirlo no cuenta como clic de la tienda). */
-export function enlaceDirecto(c: Pick<Candidato, 'red' | 'sourceId'>): string | null {
+export function enlaceDirecto(c: Pick<Candidato, 'red' | 'sourceId'> & { mercado?: string | null }): string | null {
+  if (c.red === 'ebay' && c.mercado === 'ES' && /^\d{9,15}$/.test(String(c.sourceId))) return `https://www.ebay.es/itm/${c.sourceId}`;
   return c.red === 'aliexpress' && /^\d{8,20}$/.test(String(c.sourceId)) ? `https://es.aliexpress.com/item/${c.sourceId}.html` : null;
 }
 
@@ -65,12 +78,14 @@ export function verificable(c: Candidato, politica: Politica, ahora = new Date()
 }
 
 /** Comprueba lo que ha escrito la persona y construye la verificación. No escribe nada. */
-export function construirVerificacion(c: Candidato, e: EntradaVerificacion, actor: string, ahora = new Date()): { ok: true; verificacion: VerificacionComercial } | { ok: false; motivos: string[] } {
+export function construirVerificacion(c: Candidato, e: EntradaVerificacion, actor: string, ahora = new Date(), posibleDuplicado: string | null = null): { ok: true; verificacion: VerificacionComercial } | { ok: false; motivos: string[] } {
   const m: string[] = [];
   const nombre = String(e.varianteNombre ?? '').trim();
   const sku = String(e.sku ?? '').trim();
   const descripcion = String(e.descripcion ?? '').replace(/<[^>]*>/g, ' ').replace(/[ \t]+/g, ' ').trim();
   if (e.confirmo !== true) m.push('Falta confirmar que has abierto el anuncio y has visto la variante.');
+  if (e.nuevo !== true) m.push('Falta confirmar que el artículo es nuevo.');
+  if (posibleDuplicado && e.noEsDuplicado !== true) m.push(`Se parece a la ficha publicada «${posibleDuplicado}»: confirma que no es el mismo producto, o recházalo por duplicado.`);
   if (!nombre || nombre.length > 200) m.push('Indica el nombre de la variante que has visto (p. ej. «Negro» o «Única»), hasta 200 caracteres.');
   if (sku.length > 80 || /[^\w.:/-]/.test(sku)) m.push('El SKU sólo admite letras, números y . : / - (hasta 80).');
   if (typeof e.precio !== 'number' || !Number.isFinite(e.precio) || e.precio <= 0) m.push('Indica el precio que ves en la página.');
@@ -87,15 +102,22 @@ export function construirVerificacion(c: Candidato, e: EntradaVerificacion, acto
     verificacion: {
       varianteId: sku ? `${c.sourceId}:${sku}` : String(c.sourceId), varianteNombre: nombre,
       precio: c.precio as number, moneda: c.moneda as string, disponibilidad: e.disponibilidad, descripcion,
-      fuente: `revision_manual:${actor}`, verificadoEn: ahora.toISOString(),
+      fuente: `revision_manual:${actor}`, verificadoEn: ahora.toISOString(), condicion: 'nuevo',
+      ...(posibleDuplicado ? { descartaDuplicado: true } : {}),
     },
   };
 }
 
-function registrar(r: RegistroVerificacion): void {
-  const previo = leerJson<{ historial?: RegistroVerificacion[] }>(ARCHIVO_VERIFICACIONES, {});
-  escribirJson(ARCHIVO_VERIFICACIONES, { historial: [...(previo.historial ?? []), r].slice(-HISTORIAL_MAXIMO) });
+interface ArchivoVerificaciones { historial?: RegistroVerificacion[]; ultimas?: Record<string, VerificacionAnterior> }
+const leerArchivo = () => leerJson<ArchivoVerificaciones>(ARCHIVO_VERIFICACIONES, {});
+/** Anota en el historial (y, si se da, lo último que se escribió de cada candidato). Una sola escritura por acción, aunque sea un lote. */
+export function registrar(r: RegistroVerificacion | RegistroVerificacion[], ultima?: [string, VerificacionAnterior]): void {
+  const previo = leerArchivo();
+  const ultimas = Object.entries({ ...previo.ultimas, ...(ultima ? { [ultima[0]]: ultima[1] } : {}) }).sort((a, b) => a[1].en.localeCompare(b[1].en)).slice(-HISTORIAL_MAXIMO);
+  escribirJson(ARCHIVO_VERIFICACIONES, { historial: [...(previo.historial ?? []), ...[r].flat()].slice(-HISTORIAL_MAXIMO), ultimas: Object.fromEntries(ultimas) });
 }
+export const verificacionesAnteriores = (): Record<string, VerificacionAnterior> => leerArchivo().ultimas ?? {};
+export const historialVerificacion = (n = 20): RegistroVerificacion[] => (leerArchivo().historial ?? []).slice(-n).reverse();
 
 /** Sustituye la verificación del candidato en el archivo de candidatos guardados (lo que ve el panel hasta la próxima ronda). */
 function anotarEnGuardados(clave: string, verificacion: VerificacionComercial | null): void {
@@ -106,8 +128,18 @@ function anotarEnGuardados(clave: string, verificacion: VerificacionComercial | 
   if (cambio) escribirJson(ARCHIVO_CANDIDATOS, { ...raw, candidatos });
 }
 
-const candidatoGuardado = (clave: string): Candidato | null =>
-  leerJson<{ candidatos?: Candidato[] }>(ARCHIVO_CANDIDATOS, {}).candidatos?.find((c) => c.clave === clave) ?? null;
+/**
+ * Los candidatos de la última ronda con las decisiones tomadas DESPUÉS (rechazos y subcategorías corregidas): lo que ve y puede
+ * verificar una persona. Restaurar un rechazo anterior a la ronda no se ve hasta la siguiente (la ronda ya lo descartó).
+ */
+export function candidatosVigentes(): Candidato[] {
+  const rechazados = leerRechazados(); const correcciones = leerCorrecciones();
+  return (leerJson<{ candidatos?: Candidato[] }>(ARCHIVO_CANDIDATOS, {}).candidatos ?? []).map((c) => {
+    const conCategoria = correcciones[c.clave] && c.clasificacion ? { ...c, clasificacion: conCorreccion(correcciones[c.clave], c.clasificacion) } : c;
+    return rechazados[c.clave] && c.estado !== 'publicado' ? { ...conCategoria, estado: 'descartado' as const, motivos: [...new Set([...c.motivos, 'rechazado_por_el_administrador'])] } : conCategoria;
+  });
+}
+const candidatoGuardado = (clave: string): Candidato | null => candidatosVigentes().find((c) => c.clave === clave) ?? null;
 
 export function verificarCandidato(e: EntradaVerificacion, actor: string, ahora = new Date(), politica: Politica = cargarPolitica().politica): { ok: boolean; mensaje: string; motivos?: string[]; publicable?: boolean } {
   const rechazo = (motivos: string[]) => { registrar({ en: ahora.toISOString(), actor, accion: 'verificar', clave: String(e.clave ?? ''), resultado: 'rechazada', motivos }); return { ok: false, mensaje: motivos[0], motivos }; };
@@ -115,12 +147,13 @@ export function verificarCandidato(e: EntradaVerificacion, actor: string, ahora 
   if (!c) return rechazo(['El candidato no está en la última ronda de candidatos.']);
   const puede = verificable(c, politica, ahora);
   if (!puede.ok) return rechazo([puede.motivo!]);
-  const r = construirVerificacion(c, e, actor, ahora);
+  const r = construirVerificacion(c, e, actor, ahora, posiblesDuplicados([c], readProductsFromFile() as Array<Record<string, any>>).get(c.clave) ?? null);
   if (!r.ok) return rechazo(r.motivos);
   const cat = anotarVerificacionEnCatalogo(c.red, c.sourceId, r.verificacion as unknown as Record<string, unknown>);
   if (!cat.ok) return rechazo([cat.mensaje]);
   anotarEnGuardados(c.clave, r.verificacion);
-  registrar({ en: ahora.toISOString(), actor, accion: 'verificar', clave: c.clave, resultado: 'guardada', motivos: [] });
+  registrar({ en: ahora.toISOString(), actor, accion: 'verificar', clave: c.clave, resultado: 'guardada', motivos: [] },
+    [c.clave, { varianteNombre: r.verificacion.varianteNombre, sku: String(e.sku ?? '').trim(), descripcion: r.verificacion.descripcion, en: ahora.toISOString() }]);
   const faltan = motivosPublicacion(politica, { ...c, verificacion: r.verificacion }, ahora);
   return {
     ok: true, publicable: !faltan.length,
@@ -156,7 +189,7 @@ export interface GrupoVerificacion { subcategoriaId: string; nombre: string; rai
 export function vistaVerificacion(opts: { candidatos?: Candidato[]; validosPorSub?: Record<string, number>; existentes?: ReadonlySet<string>; politica?: Politica; ahora?: Date; porSubcategoria?: number } = {}): { grupos: GrupoVerificacion[]; total: number; diasValidez: number; historial: RegistroVerificacion[] } {
   const ahora = opts.ahora ?? new Date();
   const politica = opts.politica ?? cargarPolitica().politica;
-  const candidatos = opts.candidatos ?? leerJson<{ candidatos?: Candidato[] }>(ARCHIVO_CANDIDATOS, {}).candidatos ?? [];
+  const candidatos = opts.candidatos ?? candidatosVigentes();
   const porSub = new Map<string, GrupoVerificacion>();
   let total = 0;
   for (const c of candidatos) {
@@ -187,6 +220,6 @@ export function vistaVerificacion(opts: { candidatos?: Candidato[]; validosPorSu
   const prioridad = (id: string) => Math.min(3, ...PLAN_BUSQUEDAS.filter((e) => e.sub === id).map((e) => e.prioridad));
   const vendedores = new Map([...porSub.values()].map((g) => [g.subcategoriaId, new Set(g.pendientes.map((f) => f.comercio)).size]));
   grupos.sort((a, b) => a.validosEnWeb - b.validosEnWeb || prioridad(a.subcategoriaId) - prioridad(b.subcategoriaId) || vendedores.get(b.subcategoriaId)! - vendedores.get(a.subcategoriaId)! || a.nombre.localeCompare(b.nombre, 'es'));
-  const historial = (leerJson<{ historial?: RegistroVerificacion[] }>(ARCHIVO_VERIFICACIONES, {}).historial ?? []).slice(-20).reverse();
+  const historial = historialVerificacion();
   return { grupos, total, diasValidez: DIAS_VERIFICACION, historial };
 }

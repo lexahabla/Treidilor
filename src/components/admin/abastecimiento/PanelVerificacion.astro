@@ -1,80 +1,168 @@
 ---
 /**
- * TREIDILOR — Panel de abastecimiento · «Verificación comercial asistida» (B2).
- * Candidatos admisibles que sólo esperan la verificación comercial, por subcategoría (primero las que menos productos válidos
- * tienen en la web). Una persona abre el anuncio, confirma variante, precio y existencias y escribe la descripción.
+ * TREIDILOR — Panel de abastecimiento · «Verificación de productos».
+ * Todos los candidatos con su clase, lo que está demostrado y lo que falta. Empieza por el lote que más subcategorías abre. Una persona abre
+ * el anuncio y lo verifica (uno a uno), o rechaza y corrige la subcategoría de varios a la vez.
  * POST /api/admin/abastecimiento/verificar-candidato. No importa ni publica: eso lo hace el lote diario.
  */
 import BloquePlegable from '../BloquePlegable.astro';
-import type { vistaVerificacion } from '../../../lib/abastecimiento/verificacion';
+import { MAXIMO_POR_LOTE, MOTIVOS_RECHAZO, type bandeja } from '../../../lib/abastecimiento/bandeja';
+import { ETIQUETA_CLASE, LETRA, type Clase, type EstadoRequisito, type Requisito } from '../../../lib/abastecimiento/triaje';
+import { etiquetaCandidato } from './etiquetasCandidatos';
 
-export interface Props { vista: ReturnType<typeof vistaVerificacion> | null; error?: string }
-const { vista, error } = Astro.props;
+export interface Props { vista: ReturnType<typeof bandeja> | null; error?: string; loteActivo?: boolean }
+const { vista: v, error, loteActivo = false } = Astro.props;
 const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 const precio = (n: number | null, m: string | null) => (typeof n === 'number' ? `${n.toFixed(2).replace('.', ',')} ${m === 'EUR' ? '€' : (m ?? '')}` : 'sin precio');
-const pendientes = vista?.grupos.reduce((s, g) => s + g.pendientes.length, 0) ?? 0;
-const verificados = vista?.grupos.reduce((s, g) => s + g.verificados.filter((f) => f.publicable).length, 0) ?? 0;
+const CLASES: Clase[] = ['pendiente_actualizacion', 'revision_humana', 'verificado', 'rechazado'];
+const ESTADO: Record<EstadoRequisito, [string, string]> = { probado: ['✓', 'demostrado'], sin_dato: ['?', 'sin dato'], dudoso: ['!', 'dudoso'], caducado: ['⏱', 'caducado'], incumple: ['✕', 'no cumple'] };
+const ACCION: Record<string, string> = { verificar: 'verificó', anular: 'quitó la verificación', rechazar: 'rechazó', restaurar: 'restauró', corregir: 'corrigió la subcategoría', quitar_correccion: 'quitó la corrección' };
+/** Evidencias agrupadas por quién tiene que actuar. */
+const GRUPOS: Array<[string, (r: Requisito) => boolean]> = [
+  ['Debe mirarlo una persona', (r) => r.resuelve === 'persona'], ['Se resuelve al actualizar', (r) => r.resuelve === 'automatico'],
+  ['No cumple', (r) => r.estado === 'incumple'], ['Demostrado', (r) => r.estado === 'probado'],
+];
+const evidencia = (r: Requisito) => (r.estado === 'probado' ? r.evidencia : etiquetaCandidato(r.evidencia) === r.evidencia.split(':')[0].replace(/_/g, ' ') ? r.evidencia : etiquetaCandidato(r.evidencia));
+const f = v?.filtros;
+/** Enlace al mismo panel con otros filtros (siempre vuelve a la primera página salvo que se diga). */
+const ir = (cambios: Record<string, string>) => {
+  const q = new URLSearchParams();
+  const base: Record<string, string> = f ? { vvista: f.vista, vclase: f.clase, vmotivo: f.motivo, vsub: f.sub, vtexto: f.texto } : {};
+  for (const [k, x] of Object.entries({ ...base, ...cambios })) if (x) q.set(k, x);
+  return `?${q}#ab-verificacion`;
+};
+const raices = v ? [...new Set(v.destinos.map((d) => d.raiz))] : [];
 ---
 
-<BloquePlegable id="ab-verificacion" nivel={2} variante="principal" icono="🔎" titulo="Verificación comercial asistida"
-  descripcion="Lo que la API de AliExpress no da: variante, existencias y descripción. Lo confirma una persona; no publica nada.">
-  {!vista ? (
+<BloquePlegable id="ab-verificacion" nivel={2} variante="principal" icono="🔎" titulo="Verificación de productos"
+  descripcion="Lo que las fuentes no dan (variante, existencias, descripción) lo confirma una persona. No publica nada.">
+  {!v || !f ? (
     <p class="ab-vacio">No se pudo leer la lista de verificación{error ? `: ${error}` : ''}.</p>
   ) : (
-    <div class="vf">
+    <div class="vf" data-vf data-vf-maximo={MAXIMO_POR_LOTE}>
       <p class="vf-nota">
-        <strong>{vista.total}</strong> candidato(s) admisibles · <strong>{verificados}</strong> publicables ahora · la verificación vale
-        <strong>{vista.diasValidez} días</strong> y se pierde si cambia el precio. Abre el anuncio, elige la variante cuyo precio coincide con el
-        indicado, comprueba que tiene existencias y escribe una descripción tuya en español (mín. 80 caracteres), sin superlativos, ventas,
-        ofertas, envío, garantías ni homologaciones. Los verificados entran en el <em>lote diario</em> sólo si está activado.
+        Verificando <strong>{v.apertura.necesarios}</strong> candidatos se abrirían <strong>{v.apertura.abre}</strong> subcategorías más en la web
+        (3 productos de 2 vendedores en cada una). Hay {v.apertura.suplentes} suplentes por si alguno no vale.
+        {v.apertura.sinReserva.length > 0 && <> Sin reserva suficiente: {v.apertura.sinReserva.map((a) => a.nombre).join(', ')}.</>}
+        {' '}{loteActivo ? 'Los verificados entran en el lote diario.' : 'El lote diario está apagado: verificar no publica nada por ahora.'}
       </p>
-      {vista.grupos.length === 0 && <p class="ab-vacio">No hay candidatos admisibles por verificar.</p>}
-      {vista.grupos.map((g, i) => (
-        <details open={i < 2}>
-          <summary><strong>{g.nombre}</strong> <span class="vf-raiz">{g.raiz}</span> · {g.validosEnWeb} válidos en la web · {g.pendientes.length} por verificar · {g.verificados.length} verificados</summary>
-          {g.verificados.length > 0 && (
-            <ul class="vf-hechos">{g.verificados.map((f) => (
-              <li>
-                {f.publicable ? '✅' : '⚠'} {f.titulo.slice(0, 90)} · {precio(f.precio, f.moneda)} · {f.comercio} · verificado {fecha(f.verificadoEn)}, caduca {fecha(f.caducaEn)}
-                {!f.publicable && <small> (falta: {f.faltan.join(', ')})</small>}
-                <button type="button" class="btn-secondary btn-sm" data-vf-anular={f.clave}>Quitar</button>
-              </li>
-            ))}</ul>
-          )}
-          {g.pendientes.map((f) => (
-            <form class="vf-form" data-vf-form>
-              <input type="hidden" name="clave" value={f.clave} />
+
+      <nav class="vf-clases" aria-label="Candidatos por estado">
+        <a href={ir({ vvista: 'prioritarios', vclase: '', vmotivo: '', vsub: '', vtexto: '' })} aria-current={f.vista === 'prioritarios' ? 'true' : undefined}>Lote prioritario <b>{v.apertura.necesarios + v.apertura.suplentes}</b></a>
+        {CLASES.map((c) => <a href={ir({ vvista: 'todos', vclase: c, vmotivo: '' })} aria-current={f.vista === 'todos' && f.clase === c ? 'true' : undefined}>{ETIQUETA_CLASE[c]} <b>{v.porClase[c]}</b></a>)}
+        <a href={ir({ vvista: 'todos', vclase: '', vmotivo: '', vsub: '', vtexto: '' })} aria-current={f.vista === 'todos' && !f.clase && !f.motivo && !f.sub && !f.texto ? 'true' : undefined}>Todos</a>
+      </nav>
+
+      <form class="vf-filtros" method="get" action="#ab-verificacion" role="search" aria-label="Filtrar candidatos">
+        <input type="hidden" name="vvista" value={f.vista} />
+        {f.clase && <input type="hidden" name="vclase" value={f.clase} />}
+        <label>Qué lo bloquea
+          <select name="vmotivo"><option value="">Cualquier motivo</option>{v.motivos.map((m) => <option value={m.motivo} selected={m.motivo === f.motivo}>{etiquetaCandidato(m.motivo)} ({m.n})</option>)}</select></label>
+        <label>Subcategoría
+          <select name="vsub"><option value="">Todas</option>{v.subcategorias.map((s) => <option value={s.id} selected={s.id === f.sub}>{s.raiz} › {s.nombre} ({s.n})</option>)}</select></label>
+        <label>Título, vendedor o clave <input type="search" name="vtexto" value={f.texto} maxlength="80" /></label>
+        <button type="submit" class="btn-secondary btn-sm">Filtrar</button>
+      </form>
+
+      <p class="vf-meta" role="status">{v.coincidencias} candidato(s) · página {f.pagina} de {v.paginas}</p>
+
+      {v.filas.length === 0 ? <p class="ab-vacio">Ningún candidato coincide con estos filtros.</p> : (
+        <>
+          <div class="vf-lote" role="group" aria-label="Acciones para los marcados">
+            <label class="vf-marca"><input type="checkbox" data-vf-todos /> Marcar la página</label>
+            <span data-vf-marcados>0 marcados</span>
+            <div class="vf-accion">
+              <label>Motivo <input list="vf-motivos" data-vf-motivo maxlength="200" placeholder="Elige o escribe" /></label>
+              <button type="button" class="btn-secondary btn-sm" data-vf-lote="rechazar" disabled>Rechazar</button>
+            </div>
+            <div class="vf-accion">
+              <label>Mover a <select data-vf-destino><option value="">Elige subcategoría</option>{raices.map((r) => <optgroup label={r}>{v.destinos.filter((d) => d.raiz === r).map((d) => <option value={d.id}>{d.nombre}</option>)}</optgroup>)}</select></label>
+              <button type="button" class="btn-secondary btn-sm" data-vf-lote="corregir" disabled>Corregir</button>
+            </div>
+            <datalist id="vf-motivos">{MOTIVOS_RECHAZO.map((m) => <option value={m} />)}</datalist>
+            <p class="vf-aviso" role="status" data-vf-aviso-lote></p>
+          </div>
+
+          <ul class="vf-lista">{v.filas.map((c) => (
+            <li class="vf-fila">
               <div class="vf-cab">
-                {f.imagen && <img src={f.imagen} alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" />}
-                <div>
-                  <strong>{f.titulo}</strong>
-                  <div class="vf-meta">Precio de la API: <strong>{precio(f.precio, f.moneda)}</strong> · {f.comercio}
-                    {f.enlace ? <> · <a href={f.enlace} target="_blank" rel="noopener noreferrer nofollow">Abrir el anuncio ↗</a></> : ' · sin enlace directo'}</div>
+                <input type="checkbox" data-vf-marca value={c.clave} aria-label={`Marcar ${c.titulo.slice(0, 80)}`} />
+                {c.imagen && <img src={c.imagen} alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" />}
+                <div class="vf-datos">
+                  <strong>{c.titulo}</strong>
+                  <div class="vf-meta">
+                    <span class:list={['vf-clase', `vf-clase--${LETRA[c.clase]}`]}>{ETIQUETA_CLASE[c.clase]}</span>
+                    {c.puesto && <span>{c.suplente ? 'Suplente' : 'Prioridad'} {c.puesto}</span>}
+                    <span>{precio(c.precio, c.moneda)}</span><span>{c.comercio}</span><span>{c.red}</span>
+                    {c.senales.ventas && <span>{c.senales.ventas.toLocaleString('es-ES')} ventas declaradas</span>}
+                    {c.enlace && <a href={c.enlace} target="_blank" rel="noopener noreferrer nofollow">Abrir el anuncio ↗</a>}
+                  </div>
+                  <div class="vf-meta">{c.subcategoria ?? 'Sin subcategoría'}{c.correccion ? ` (corregida por ${c.correccion.actor})` : c.confianza !== 'segura' ? ` (${c.confianza === 'probable' ? 'probable' : 'dudosa'})` : ''}{c.subcategoria && !c.destinoExiste && ' · no existe en administración'}</div>
+                  {c.motivos.length > 0 && <div class="vf-porque">{[...new Set(c.motivos.map(etiquetaCandidato))].join(' · ')}</div>}
+                  {c.duplicado && <div class="vf-porque">Se parece a la ficha publicada «{c.duplicado.titulo.slice(0, 100)}».</div>}
+                  {c.copias > 0 && <div class="vf-meta">Otros {c.copias} anuncio(s) parecen el mismo producto.</div>}
+                  {c.rechazo && <div class="vf-porque">Rechazado por {c.rechazo.actor}: {c.rechazo.motivo}</div>}
+                  {c.verificadoEn && <div class="vf-meta">Verificado {fecha(c.verificadoEn)}, caduca {fecha(c.caducaEn)}</div>}
                 </div>
               </div>
-              <div class="vf-campos">
-                <label>Variante que has visto <input name="varianteNombre" required maxlength="200" placeholder="p. ej. Negro · 128 GB, o Única" /></label>
-                <label>SKU (opcional) <input name="sku" maxlength="80" pattern="[\w.:/-]*" /></label>
-                <label>Precio en la página <input name="precio" required inputmode="decimal" placeholder={typeof f.precio === 'number' ? f.precio.toFixed(2).replace('.', ',') : ''} /></label>
-                <fieldset><legend>Existencias</legend>
-                  <label><input type="radio" name="disponibilidad" value="in_stock" required /> Hay existencias</label>
-                  <label><input type="radio" name="disponibilidad" value="out_of_stock" /> Agotado</label>
-                </fieldset>
+              <div class="vf-botones">
+                {c.verificadoEn && <button type="button" class="btn-secondary btn-sm" data-vf-anular={c.clave}>Quitar verificación</button>}
+                {c.rechazo && <button type="button" class="btn-secondary btn-sm" data-vf-uno="restaurar" data-vf-clave={c.clave}>Restaurar</button>}
+                {c.correccion && <button type="button" class="btn-secondary btn-sm" data-vf-uno="quitar_correccion" data-vf-clave={c.clave}>Quitar corrección</button>}
               </div>
-              <label class="vf-desc">Descripción (tuya, en español) <span data-vf-cuenta>0</span>/2000
-                <textarea name="descripcion" required minlength="80" maxlength="2000" rows="4"></textarea>
-              </label>
-              <label class="vf-conf"><input type="checkbox" name="confirmo" required /> He abierto el anuncio y lo anterior es lo que he visto.</label>
-              <button type="submit" class="btn-primary btn-sm">Guardar verificación</button>
-              <span role="status" class="vf-aviso" data-vf-aviso></span>
-            </form>
-          ))}
-        </details>
-      ))}
-      {vista.historial.length > 0 && (
+              <details>
+                <summary>Evidencias ({c.requisitos.filter((r) => r.estado === 'probado').length} de {c.requisitos.length} demostradas)</summary>
+                <div class="vf-evidencias">{GRUPOS.map(([nombre, es]) => {
+                  const suyos = c.requisitos.filter(es);
+                  return suyos.length > 0 && (
+                    <div><h4>{nombre}</h4><ul>{suyos.map((r) => (
+                      <li class={`vf-req--${r.estado}`}><span aria-hidden="true">{ESTADO[r.estado][0]}</span><span>{r.nombre}{!r.obligatorio && ' (opcional)'}
+                        <small>{r.estado === 'probado' ? evidencia(r) : `${ESTADO[r.estado][1]} · ${evidencia(r)}`}</small></span></li>
+                    ))}</ul></div>
+                  );
+                })}</div>
+              </details>
+              {c.verificable && (
+                <details>
+                  <summary>{c.verificadoEn ? 'Volver a verificar' : 'Verificar este producto'}</summary>
+                  <form class="vf-form" data-vf-form>
+                    <input type="hidden" name="clave" value={c.clave} />
+                    <p class="vf-guia">Abre el anuncio y elige la variante que cuesta <strong>{precio(c.precio, c.moneda)}</strong>. {c.anterior && 'He recuperado lo que se escribió la última vez: compruébalo.'}</p>
+                    <div class="vf-campos">
+                      <label>Variante que has visto <input name="varianteNombre" required maxlength="200" value={c.anterior?.varianteNombre} placeholder="p. ej. Negro · 128 GB, o Única" /></label>
+                      <label>SKU (opcional) <input name="sku" maxlength="80" pattern="[\w.:\/\-]*" value={c.anterior?.sku} /></label>
+                      <label>Precio en la página <input name="precio" required inputmode="decimal" placeholder={typeof c.precio === 'number' ? c.precio.toFixed(2).replace('.', ',') : ''} /></label>
+                      <fieldset><legend>Existencias</legend>
+                        <label><input type="radio" name="disponibilidad" value="in_stock" required /> Hay</label>
+                        <label><input type="radio" name="disponibilidad" value="out_of_stock" /> Agotado</label>
+                      </fieldset>
+                    </div>
+                    <label class="vf-desc"><span>Descripción tuya, en español, sin ofertas, garantías ni rankings. Entre 80 y 2000 caracteres; llevas <b data-vf-cuenta>{c.anterior?.descripcion.length ?? 0}</b>.</span>
+                      <textarea name="descripcion" required minlength="80" maxlength="2000" rows="4">{c.anterior?.descripcion}</textarea>
+                    </label>
+                    <label class="vf-conf"><input type="checkbox" name="nuevo" required /> El artículo es nuevo.</label>
+                    {c.duplicado && <label class="vf-conf"><input type="checkbox" name="noEsDuplicado" required /> No es el mismo producto que la ficha a la que se parece.</label>}
+                    <label class="vf-conf"><input type="checkbox" name="confirmo" required /> He abierto el anuncio, es de «{c.subcategoria}» y lo anterior es lo que he visto.</label>
+                    <button type="submit" class="btn-primary btn-sm">Guardar verificación</button>
+                    <span role="status" class="vf-aviso" data-vf-aviso></span>
+                  </form>
+                </details>
+              )}
+            </li>
+          ))}</ul>
+
+          {v.paginas > 1 && (
+            <nav class="vf-paginas" aria-label="Páginas de candidatos">
+              {f.pagina > 1 && <a class="btn-secondary btn-sm" href={ir({ vpag: String(f.pagina - 1) })}>Anterior</a>}
+              {f.pagina < v.paginas && <a class="btn-secondary btn-sm" href={ir({ vpag: String(f.pagina + 1) })}>Siguiente</a>}
+            </nav>
+          )}
+        </>
+      )}
+      {v.historial.length > 0 && (
         <details>
-          <summary>Últimas verificaciones ({vista.historial.length})</summary>
-          <ul class="vf-hist">{vista.historial.map((h) => <li>{fecha(h.en)} · {h.actor} · {h.accion} · {h.resultado}{h.motivos[0] ? ` · ${h.motivos[0]}` : ''} · <code>{h.clave}</code></li>)}</ul>
+          <summary>Últimas decisiones ({v.historial.length})</summary>
+          <ul class="vf-hist">{v.historial.map((h) => <li>{fecha(h.en)} · {h.actor.replace(/^admin:/, '')} {ACCION[h.accion] ?? h.accion}{h.resultado === 'rechazada' ? ' (no se guardó)' : ''}{h.motivos[0] ? ` · ${h.motivos[0]}` : ''} · <code>{h.clave}</code></li>)}</ul>
         </details>
       )}
     </div>
@@ -92,42 +180,107 @@ const verificados = vista?.grupos.reduce((s, g) => s + g.verificados.filter((f) 
       if (aviso) aviso.textContent = 'Error de red.';
     }
   };
-  document.querySelectorAll<HTMLFormElement>('[data-vf-form]').forEach((form) => {
-    const texto = form.querySelector<HTMLTextAreaElement>('textarea[name="descripcion"]');
-    const cuenta = form.querySelector<HTMLElement>('[data-vf-cuenta]');
-    texto?.addEventListener('input', () => { if (cuenta) cuenta.textContent = String(texto.value.trim().length); });
-    form.addEventListener('submit', (evento) => {
-      evento.preventDefault();
-      const d = new FormData(form);
-      enviar({
-        accion: 'verificar', clave: d.get('clave'), varianteNombre: d.get('varianteNombre'), sku: d.get('sku'),
-        precio: Number(String(d.get('precio') ?? '').replace(',', '.')), disponibilidad: d.get('disponibilidad'),
-        descripcion: d.get('descripcion'), confirmo: d.get('confirmo') === 'on',
-      }, form.querySelector<HTMLElement>('[data-vf-aviso]'));
+  const raiz = document.querySelector<HTMLElement>('[data-vf]');
+  if (raiz) {
+    const avisoLote = raiz.querySelector<HTMLElement>('[data-vf-aviso-lote]');
+    const marcas = [...raiz.querySelectorAll<HTMLInputElement>('[data-vf-marca]')];
+    const todos = raiz.querySelector<HTMLInputElement>('[data-vf-todos]');
+    const botones = raiz.querySelectorAll<HTMLButtonElement>('[data-vf-lote]');
+    const marcados = () => marcas.filter((m) => m.checked).map((m) => m.value);
+    const pintar = () => {
+      const n = marcados().length;
+      const texto = raiz.querySelector<HTMLElement>('[data-vf-marcados]');
+      if (texto) texto.textContent = n === 1 ? '1 marcado' : n + ' marcados';
+      if (todos) { todos.checked = n > 0 && n === marcas.length; todos.indeterminate = n > 0 && n < marcas.length; }
+      botones.forEach((b) => { b.disabled = n === 0; });
+    };
+    todos?.addEventListener('change', () => { marcas.forEach((m) => { m.checked = todos.checked; }); pintar(); });
+    marcas.forEach((m) => m.addEventListener('change', pintar));
+    pintar();
+    botones.forEach((b) => b.addEventListener('click', () => {
+      const accion = b.dataset.vfLote!; const claves = marcados();
+      const motivo = raiz.querySelector<HTMLInputElement>('[data-vf-motivo]')?.value.trim() ?? '';
+      const destino = raiz.querySelector<HTMLSelectElement>('[data-vf-destino]');
+      const falta = accion === 'rechazar' && motivo.length < 3 ? 'Indica el motivo del rechazo.' : accion === 'corregir' && !destino?.value ? 'Elige la subcategoría.' : '';
+      if (falta) { if (avisoLote) avisoLote.textContent = falta; return; }
+      const pregunta = accion === 'rechazar' ? '¿Rechazar ' + claves.length + ' candidato(s) por «' + motivo + '»? No volverán a proponerse.' : '¿Mover ' + claves.length + ' candidato(s) a «' + destino!.selectedOptions[0].textContent + '»?';
+      if (window.confirm(pregunta)) enviar({ accion, claves, motivo: accion === 'rechazar' ? motivo : '', subcategoriaId: destino?.value ?? '' }, avisoLote);
+    }));
+    raiz.querySelectorAll<HTMLButtonElement>('[data-vf-uno]').forEach((b) => b.addEventListener('click', () => enviar({ accion: b.dataset.vfUno, claves: [b.dataset.vfClave] }, avisoLote)));
+    raiz.querySelectorAll<HTMLButtonElement>('[data-vf-anular]').forEach((b) => b.addEventListener('click', () => {
+      if (window.confirm('¿Quitar esta verificación? El candidato dejará de ser publicable.')) enviar({ accion: 'anular', clave: b.dataset.vfAnular }, avisoLote);
+    }));
+    raiz.querySelectorAll<HTMLFormElement>('[data-vf-form]').forEach((form) => {
+      const texto = form.querySelector<HTMLTextAreaElement>('textarea[name="descripcion"]');
+      const cuenta = form.querySelector<HTMLElement>('[data-vf-cuenta]');
+      texto?.addEventListener('input', () => { if (cuenta) cuenta.textContent = String(texto.value.trim().length); });
+      form.addEventListener('submit', (evento) => {
+        evento.preventDefault();
+        const d = new FormData(form);
+        enviar({
+          accion: 'verificar', clave: d.get('clave'), varianteNombre: d.get('varianteNombre'), sku: d.get('sku'),
+          precio: Number(String(d.get('precio') ?? '').replace(',', '.')), disponibilidad: d.get('disponibilidad'),
+          descripcion: d.get('descripcion'), confirmo: d.get('confirmo') === 'on', nuevo: d.get('nuevo') === 'on', noEsDuplicado: d.get('noEsDuplicado') === 'on',
+        }, form.querySelector<HTMLElement>('[data-vf-aviso]'));
+      });
     });
-  });
-  document.querySelectorAll<HTMLButtonElement>('[data-vf-anular]').forEach((b) => b.addEventListener('click', () => {
-    if (window.confirm('¿Quitar esta verificación? El candidato dejará de ser publicable.')) enviar({ accion: 'anular', clave: b.dataset.vfAnular }, b.parentElement);
-  }));
+  }
 </script>
 
 <style>
-  .vf { display: flex; flex-direction: column; gap: 0.6rem; }
-  .vf-nota { margin: 0; font-size: 0.82rem; color: var(--color-text-muted); }
-  .vf summary { cursor: pointer; font-size: 0.88rem; }
-  .vf-raiz { color: var(--color-text-muted); font-size: 0.8rem; }
-  .vf-form { border: 1px solid var(--color-border); border-radius: 8px; padding: 0.6rem; margin: 0.5rem 0; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.84rem; }
-  .vf-cab { display: flex; gap: 0.6rem; align-items: flex-start; }
+  .vf { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+  .vf-nota { margin: 0; font-size: 0.9rem; line-height: 1.55; }
+  .vf summary { cursor: pointer; font-size: 0.86rem; min-height: 32px; display: list-item; padding: 0.35rem 0; }
+  .vf-clases { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .vf-clases a { display: inline-flex; gap: 0.45rem; align-items: center; min-height: 40px; padding: 0.35rem 0.85rem; border: 1px solid var(--color-border-hover); border-radius: 999px; color: var(--color-text-main); font-size: 0.84rem; text-decoration: none; }
+  .vf-clases a:hover { border-color: var(--color-primary); }
+  .vf-clases a[aria-current] { border-color: var(--color-primary); background: var(--color-bg-card-hover); font-weight: 700; }
+  .vf-filtros { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: end; }
+  .vf-filtros label, .vf-accion label, .vf-campos label, .vf-desc { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; color: var(--color-text-muted); min-width: 0; }
+  .vf-filtros label { flex: 1 1 200px; }
+  .vf select, .vf input:not([type='checkbox']):not([type='radio']), .vf textarea { width: 100%; max-width: 100%; min-height: 40px; padding: 0.4rem 0.6rem; font: inherit; font-size: 0.88rem; color: var(--color-text-main); background: var(--color-bg-card); border: 1px solid var(--color-border-hover); border-radius: var(--border-radius-sm); }
+  .vf select option, .vf select optgroup { color: var(--color-text-main); background: var(--color-bg-card); }
+  .vf-lote { display: flex; flex-wrap: wrap; gap: 0.7rem 1.2rem; align-items: end; padding: 0.8rem; border: 1px solid var(--color-border); border-radius: var(--border-radius-md); font-size: 0.84rem; }
+  .vf-lote > span, .vf-marca { align-self: center; }
+  .vf-marca, .vf-conf { display: flex; gap: 0.5rem; align-items: center; min-height: 32px; font-size: 0.84rem; }
+  .vf-accion { display: flex; gap: 0.5rem; align-items: end; flex: 1 1 280px; min-width: 0; }
+  .vf-accion label { flex: 1 1 auto; }
+  .vf-aviso { flex-basis: 100%; margin: 0; font-size: 0.84rem; }
+  .vf-aviso:empty { display: none; }
+  .vf-lista, .vf-evidencias ul, .vf-hist { list-style: none; margin: 0; padding: 0; }
+  .vf-lista { display: flex; flex-direction: column; }
+  .vf-fila { padding: 0.9rem 0; border-top: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+  .vf-cab { display: flex; gap: 0.75rem; align-items: flex-start; min-width: 0; }
+  .vf-cab input { margin-top: 0.25rem; width: 18px; height: 18px; flex-shrink: 0; }
   .vf-cab img { object-fit: cover; border-radius: 6px; flex-shrink: 0; }
-  .vf-meta { font-size: 0.8rem; color: var(--color-text-muted); }
-  .vf-campos { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; }
-  .vf-campos label, .vf-desc { display: flex; flex-direction: column; gap: 0.2rem; }
-  .vf-campos fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 0.6rem; }
-  .vf-campos fieldset label { flex-direction: row; align-items: center; gap: 0.3rem; }
-  .vf-desc textarea { width: 100%; }
-  .vf-conf { display: flex; gap: 0.4rem; align-items: center; }
-  .vf-aviso { font-size: 0.8rem; }
-  .vf-hechos, .vf-hist { margin: 0.4rem 0; padding-left: 1.1rem; font-size: 0.8rem; }
-  .vf-hechos li { margin-bottom: 0.3rem; }
-  .vf-hechos button { margin-left: 0.4rem; }
+  .vf-datos { min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; overflow-wrap: anywhere; font-size: 0.9rem; }
+  .vf-meta { margin: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; font-size: 0.8rem; color: var(--color-text-muted); }
+  .vf-porque { font-size: 0.82rem; }
+  .vf-porque::first-letter { text-transform: uppercase; }
+  .vf-clase { font-weight: 700; color: var(--color-text-main); }
+  .vf-botones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .vf-botones:empty { display: none; }
+  .vf-evidencias { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 0.8rem 1.6rem; font-size: 0.82rem; padding: 0.4rem 0; overflow-wrap: anywhere; }
+  .vf-evidencias h4 { margin: 0 0 0.35rem; font-size: 0.8rem; color: var(--color-text-muted); }
+  .vf-evidencias li { display: flex; gap: 0.5rem; padding: 0.15rem 0; }
+  .vf-evidencias small { display: block; color: var(--color-text-muted); }
+  .vf-req--probado > span:first-child { color: var(--color-success, #22c55e); }
+  .vf-req--dudoso > span:first-child, .vf-req--caducado > span:first-child { color: var(--color-warning, #f59e0b); }
+  .vf-req--incumple > span:first-child { color: var(--color-danger, #ef4444); }
+  .vf-guia { margin: 0; }
+  .vf-meta a { color: var(--color-primary); text-decoration: underline; }
+  .vf button, .vf-paginas a { min-height: 40px; padding: 0.4rem 0.95rem; font: inherit; font-size: 0.84rem; font-weight: 700; color: var(--color-text-main); background: var(--color-surface-subtle, var(--color-bg-card)); border: 1px solid var(--color-border-hover); border-radius: var(--border-radius-sm); cursor: pointer; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; }
+  .vf button:hover:not(:disabled), .vf-paginas a:hover { border-color: var(--color-primary); }
+  .vf button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .vf .btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+  .vf :is(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  .vf-form { padding: 0.5rem 0; display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.84rem; align-items: flex-start; }
+  .vf-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0.7rem; width: 100%; align-items: end; }
+  .vf-campos fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 0.9rem; min-height: 40px; align-items: center; }
+  .vf-campos legend { font-size: 0.8rem; color: var(--color-text-muted); float: left; }
+  .vf-campos fieldset label { flex-direction: row; align-items: center; color: var(--color-text-main); }
+  .vf-desc { width: 100%; }
+  .vf-hist { font-size: 0.8rem; overflow-wrap: anywhere; }
+  .vf-hist li { padding: 0.2rem 0; }
+  .vf-paginas { display: flex; gap: 0.6rem; }
 </style>

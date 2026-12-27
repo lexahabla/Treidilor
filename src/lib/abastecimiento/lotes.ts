@@ -45,7 +45,7 @@ import { construirCandidatos, registroDeImportacion, resumirCandidatos, type Res
 import { cargarClasificador, type Clasificador } from './clasificacion';
 import { autoimportacionGlobalActiva, interruptorComercialActivo, cargarPolitica, evaluarCandidato, motivosPublicacion, limiteDeEscalon, modelosDeTitulo, titulosCasiIdenticos } from './politica';
 import { leerEstado } from './estado';
-import { leerHistorial, leerRechazados, precioDeReferencia } from './memoria';
+import { leerCorrecciones, leerHistorial, leerRechazados, precioDeReferencia } from './memoria';
 import { calcularCambios, guardarLote, leerLote, leerLotes, revertirLote } from './registroLotes';
 import type { Candidato, CambioProducto, Lote, Politica } from './tipos';
 import type { ImportTarget } from '../jsonImport/types';
@@ -111,7 +111,7 @@ export async function calcularCandidatos(ctx: Contexto = {}): Promise<{ candidat
   const productos = snap?.products ?? [];
   const historial = leerHistorial();
   const r = construirCandidatos(productos, readProductsFromFile(), {
-    clasificar, sincronizadoEn: snap?.syncedAt ?? null, eliminados: loadDeletedSnapshot(), rechazados: leerRechazados(),
+    clasificar, sincronizadoEn: snap?.syncedAt ?? null, eliminados: loadDeletedSnapshot(), rechazados: leerRechazados(), correcciones: leerCorrecciones(),
     precioDeReferencia: (clave, precio) => precioDeReferencia(historial[clave], precio, ctx.ahora ?? new Date()),
   });
   const cache = new Map<string, Any>();

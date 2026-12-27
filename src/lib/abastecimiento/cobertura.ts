@@ -62,7 +62,7 @@ export type EstadoCobertura = 'sin_productos' | 'insuficiente' | 'suficiente';
 export interface FilaCobertura {
   id: string; raizId: string; nombre: string; nombrePedido: string | null;
   existe: boolean; visible: boolean;
-  fichas: number; validos: number; vendedores: number;
+  fichas: number; validos: number; vendedores: number; nombresVendedores: string[];
   disponibilidad: { confirmada: number; noIndicada: number; agotada: number };
   /** Productos válidos por red de origen: mide si la subcategoría depende de un solo proveedor. */
   porRed: Record<string, number>;
@@ -100,7 +100,7 @@ export function calcularCobertura({ politica, candidatos, productos, categorias 
     candidatos: { admisibles: 0, publicables: 0, revision: 0, rechazados: 0, motivos: {} },
     objetivo: metas.porSubcategoria[n.id] ?? metas.porDefecto, estado: 'sin_productos', falta: 0, faltaBuscar: 0,
     terminosBusqueda: PLAN_BUSQUEDAS.filter((e) => e.sub === n.id).reduce((s, e) => s + e.aliexpress.length, 0),
-    anuncios: new Set<string>(), tiendas: new Set<string>(),
+    nombresVendedores: [], anuncios: new Set<string>(), tiendas: new Set<string>(),
   }]));
 
   const porRaiz = new Map<string, { fichas: number; anuncios: Set<string>; tiendas: Set<string> }>(RAICES_APROBADAS.map((r) => [r, { fichas: 0, anuncios: new Set<string>(), tiendas: new Set<string>() }]));
@@ -142,7 +142,7 @@ export function calcularCobertura({ politica, candidatos, productos, categorias 
   }
 
   const subcategorias = [...filas.values()].map(({ anuncios, tiendas: t, ...f }) => {
-    f.validos = anuncios.size; f.vendedores = t.size;
+    f.validos = anuncios.size; f.vendedores = t.size; f.nombresVendedores = [...t].sort();
     const cumple = f.validos >= f.objetivo.validos && f.vendedores >= f.objetivo.vendedores;
     f.estado = f.validos === 0 ? 'sin_productos' : cumple ? 'suficiente' : 'insuficiente';
     // Con productos de sobra pero de un solo vendedor sigue faltando uno de otra tienda.

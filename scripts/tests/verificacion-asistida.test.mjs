@@ -32,7 +32,7 @@ function ronda() {
   return candidatos;
 }
 const clave = (id) => `aliexpress:${id}:ES`;
-const entrada = (over = {}) => ({ clave: clave(CONSOLA), varianteNombre: 'Negra', precio: 39.9, disponibilidad: 'in_stock', descripcion: DESCRIPCION, confirmo: true, ...over });
+const entrada = (over = {}) => ({ clave: clave(CONSOLA), varianteNombre: 'Negra', precio: 39.9, disponibilidad: 'in_stock', descripcion: DESCRIPCION, confirmo: true, nuevo: true, ...over });
 
 fs.writeFileSync(path.join(dir, 'affiliate-catalog.json'), JSON.stringify({ syncedAt: AHORA.toISOString(), products: [
   producto(CONSOLA, 'Consola de videojuegos retro portátil 4 pulgadas', 39.9),
@@ -56,6 +56,7 @@ test('construirVerificacion: rechaza precio distinto, descripción corta o en in
   assert.match(motivos({ descripcion: `${DESCRIPCION} Es la más vendida y tiene envío gratis.` }), /rankings de ventas|superlativos/);
   assert.match(motivos({ descripcion: `${DESCRIPCION} Homologada por la DGT.` }), /homologaciones/);
   assert.match(motivos({ confirmo: false }), /confirmar/);
+  assert.match(motivos({ nuevo: false }), /artículo es nuevo/);
   assert.match(motivos({ varianteNombre: '  ' }), /variante/);
   const ok = V.construirVerificacion(c, entrada({ precio: 39.9, sku: 'NEGRA-01' }), 'admin:prueba', AHORA);
   assert.equal(ok.ok, true);

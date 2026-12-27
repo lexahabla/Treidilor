@@ -51,6 +51,10 @@ export interface VerificacionComercial {
   descripcion: string;
   fuente: string;
   verificadoEn: string;
+  /** Estado del artículo que ha visto quien verifica (la API de AliExpress no lo da). */
+  condicion?: string;
+  /** Quien verifica ha comprobado que no es la ficha publicada a la que se parece. */
+  descartaDuplicado?: boolean;
 }
 
 export interface Candidato {

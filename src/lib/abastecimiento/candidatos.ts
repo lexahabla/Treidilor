@@ -40,6 +40,7 @@ import type { DeletedSnapshot } from '../deletedIdentity';
 import { matchDeletedProduct } from '../deletedIdentity';
 import type { Candidato, ResultadoClasificacion } from './tipos';
 import type { Clasificador } from './clasificacion';
+import type { Correccion } from './memoria';
 
 type Any = Record<string, any>;
 
@@ -159,6 +160,8 @@ export interface OpcionesCandidatos {
   eliminados?: DeletedSnapshot;
   /** Claves rechazadas por una persona (memoria.ts): nunca se vuelven a proponer. */
   rechazados?: Record<string, unknown>;
+  /** Subcategoría corregida por una persona (memoria.ts): manda sobre el clasificador, salvo en lo que está fuera de la taxonomía. */
+  correcciones?: Record<string, Correccion>;
   /** Precio anterior distinto y reciente de la misma clave (para detectar precios no fiables). */
   precioDeReferencia?: (clave: string, precio: number | null) => number | undefined;
 }
@@ -192,6 +195,12 @@ export function limpiarTexto(texto: string): string {
 /** Título: además, sin separadores colgando en los extremos. */
 export function limpiarTitulo(titulo: string): string {
   return limpiarTexto(titulo).replace(/^[\s\-–—|,;:·*]+|[\s\-–—|,;:·*]+$/g, '');
+}
+
+/** Aplica la corrección de una persona a lo que dice el clasificador. */
+export function conCorreccion(c: Correccion | undefined, r: ResultadoClasificacion): ResultadoClasificacion {
+  if (!c || r.motivo?.startsWith('fuera_de_taxonomia')) return r;
+  return { categoriaId: c.subcategoriaId.split('--')[0], subcategoriaId: c.subcategoriaId, familiaId: null, confianza: 'segura', motivo: `correccion_manual:${c.actor}; el clasificador decía ${r.subcategoriaId ?? 'nada'} (${r.confianza})` };
 }
 
 /** Clave del contrato: `red:sourceId:mercado`. */
@@ -279,14 +288,14 @@ export function construirCandidato(p: Any, opts: OpcionesCandidatos, ctx: { cata
   }
   if (enCatalogo) atributos.productoCatalogo = enCatalogo;
 
-  const clasificacion: ResultadoClasificacion = opts.clasificar({
+  const clasificacion: ResultadoClasificacion = conCorreccion(opts.correcciones?.[clave], opts.clasificar({
     titulo,
     categoriaOrigen: p.category ?? null,
     subcategoriaOrigen: p.subCategory ?? null,
     red,
     marca: p.brand ?? null,
     atributos: { ...atributos },
-  });
+  }));
 
   const duros = motivos.filter((m) => !m.startsWith('aviso:') && !m.startsWith('revision:'));
   const estado: Candidato['estado'] = enCatalogo && !duros.includes('duplicado_en_cache')
