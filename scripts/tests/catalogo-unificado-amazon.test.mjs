@@ -64,7 +64,7 @@ test('permisos: los nueve cerrados por defecto, sólo «true» abre y ninguno ab
   assert.deepEqual(abiertos({ AMAZON_CREATORS_ALTA_OCULTA: 'true' }), ['alta_oculta']);
   assert.deepEqual(abiertos({ AMAZON_CREATORS_CATALOGO: 'true' }), []);
   assert.deepEqual(abiertos({ AMAZON_CREATORS_OFERTAS: 'true' }), []);
-  assert.deepEqual(abiertos({ AMAZON_CREATORS_OFERTAS: 'true', AMAZON_CREATORS_APROBACION_ESCRITA: 'true' }), ['ofertas']);
+  assert.deepEqual(abiertos({ AMAZON_CREATORS_OFERTAS: 'true', AMAZON_CREATORS_APROBACION_ESCRITA: 'true' }), ['acumulacion', 'ofertas']);
 });
 
 test('entrada: palabras, ASIN y URL de amazon.es; otros países y enlaces cortos se rechazan', () => {
