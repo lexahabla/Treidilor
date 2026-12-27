@@ -26,6 +26,8 @@ export interface OfertaAmazon {
 
 export interface ItemAmazon {
   asin: string;
+  /** ASIN del grupo de variantes, si se pide `parentASIN` y Amazon lo da. */
+  asinPadre?: string;
   titulo: string;
   /** `detailPageURL` tal cual: Amazon atribuye las ventas a la API por sus parámetros. */
   enlace: string;
@@ -99,6 +101,7 @@ export function leerItem(x: Any): ItemAmazon | null {
   const variantes = (Array.isArray(x?.images?.variants) ? x.images.variants : []).map((v: Any) => https(v?.large?.url) ?? https(v?.medium?.url)).filter((u: string | undefined): u is string => Boolean(u) && u !== imagen);
   return {
     asin, titulo, enlace,
+    asinPadre: /^[A-Z0-9]{10}$/.test(texto(x?.parentASIN)) ? texto(x.parentASIN) : undefined,
     marca: texto(x?.itemInfo?.byLineInfo?.brand?.displayValue) || texto(x?.itemInfo?.byLineInfo?.manufacturer?.displayValue) || undefined,
     caracteristicas: (Array.isArray(x?.itemInfo?.features?.displayValues) ? x.itemInfo.features.displayValues : []).map(texto).filter(Boolean),
     grupo: texto(x?.itemInfo?.classifications?.productGroup?.displayValue) || undefined,

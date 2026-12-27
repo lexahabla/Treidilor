@@ -1,0 +1,16 @@
+---
+/** Precio oficial de Amazon en la ficha mientras esté vigente. La página sólo lo incluye con el permiso abierto. */
+---
+<div data-oferta-nota hidden></div>
+<script>
+  import { montarOfertaOficial } from '../scripts/ofertaOficial';
+  montarOfertaOficial();
+</script>
+<style is:global>
+  [data-oferta-nota] { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.4rem; }
+  [data-oferta-nota][hidden] { display: none; }
+  [data-oferta-nota] p { margin: 0; }
+  .oferta-detalle { font-size: 0.9rem; font-weight: 600; color: var(--color-text-main); }
+  .oferta-sello { font-size: 0.8rem; color: var(--color-text-main); }
+  .oferta-legal { font-size: 0.72rem; line-height: 1.45; color: var(--color-text-muted); }
+</style>

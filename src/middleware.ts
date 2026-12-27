@@ -21,6 +21,7 @@ import { startPriceAlertScheduler } from './lib/priceAlerts';
 import { startOfferRefreshScheduler } from './lib/offerRefresh';
 import { startAbastecimientoScheduler } from './lib/abastecimiento/programador';
 import { startEbayRefreshScheduler } from './lib/ebay/vigilancia';
+import { startAmazonScheduler } from './lib/networks/amazon/vigilancia';
 import { relevoDelProceso } from './lib/abastecimiento/relevo';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
@@ -49,6 +50,8 @@ relevoDelProceso();
 startAbastecimientoScheduler();
 // Precios de eBay (lib/ebay/vigilancia.ts): APAGADO por defecto. Sin EBAY_REFRESH_ENABLED=true no crea ningún temporizador ni consulta nada.
 startEbayRefreshScheduler();
+// Fichas de Amazon (lib/networks/amazon/vigilancia.ts): APAGADO por defecto. Sin su permiso no crea ningún temporizador ni consulta nada.
+startAmazonScheduler();
 // Fuentes adicionales de actualización (AliExpress/eBay por id): sólo si OFFER_REFRESH_EXTRA_SOURCES las activa; sin ella no hace nada.
 void ensureExtraAdapters();
 

@@ -38,7 +38,8 @@ import { buildOffersView } from '../../lib/offersView';
 import { buildSpecsView } from '../../lib/specsView';
 import { withPublicText } from '../../lib/publicClaims';
 import { esIlustracion, precioOculto, textoPrecio, tiendaDelPrecio } from '../../lib/amazonCumplimiento';
-import { atributosImagenOficial } from '../../lib/imagenesAmazon';
+import { atributosImagenOficial, atributosOfertaOficial } from '../../lib/imagenesAmazon';
+import OfertaOficial from '../../components/OfertaOficial.astro';
 import OffersComparator from '../../components/OffersComparator.astro';
 import { leerDocumento as leerEditorial, publicados as guiasPublicadas } from '../../lib/editorial/articulos';
 import { urlArticulo } from '../../lib/editorial/seo';
@@ -76,6 +77,7 @@ product = withPublicText(product as any) as typeof product;
 displayDescription = cleanMarketplaceSuffix(product.description);
 // Amazon: sin importe, disponibilidad ni valoraciones (lib/amazonCumplimiento.ts). El precio se consulta en la tienda.
 const oculto = precioOculto(product);
+const ofertaOficial = atributosOfertaOficial(product);
 const visibleCustomFields = getVisibleCustomFieldEntries(product);
 
 // Pantalla puente de Compra Delegada: resumen (envío, transportista, vendedor)
@@ -434,7 +436,7 @@ const productSchema = {
         <p class="product-desc-text">{displayDescription}</p>
 
         <!-- Bloque de precio -->
-        <div class="price-block">
+        <div class="price-block" {...ofertaOficial}>
           <div class="price-row">
             {oculto
               ? <a class="price-main is-consulta" href={checkoutUrl}>{textoPrecio(product, formatCurrency)}</a>
@@ -453,6 +455,7 @@ const productSchema = {
             <StockBadge product={product as any} size="md" />
           </div>
           <StockAlert product={product as any} />
+          {ofertaOficial['data-oferta-oficial'] && <OfertaOficial />}
           <p class="price-disclaimer">
             {oculto ? (
               `El precio y la disponibilidad son los que muestre ${tiendaDelPrecio(product)} en el momento de la compra.`

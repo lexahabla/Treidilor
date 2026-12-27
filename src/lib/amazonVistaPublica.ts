@@ -17,7 +17,7 @@
  * ==============================================================================
  */
 
-import { AMAZON_DATOS_PUBLICABLES, esAmazonRestringido, esRedAmazon, esUrlAmazon } from './amazonCumplimiento';
+import { AMAZON_DATOS_PUBLICABLES, esAmazonRestringido, esRedAmazon, esUrlAmazon, ilustracionDeCategoria } from './amazonCumplimiento';
 import { imagenesAmazonOcultas, imagenPublicable } from './imagenesAmazon';
 import { CLAIM_RULES } from './publicClaims';
 
@@ -117,7 +117,8 @@ function vistaDeAmazon(p: Any): Any {
   for (const k of CAMPOS_RETIRADOS) if (k in out) out[k] = undefined;
   for (const k of ['badge', 'awardBadge']) if (INSIGNIA.test(String(out[k] ?? ''))) out[k] = undefined;
   if (imagenesAmazonOcultas()) {
-    out.image = imagenPublicable(p.image, p.category);
+    // La subcategoría manda: hay portátiles con el nombre de categoría antiguo «Fotografía y Vídeo».
+    out.image = imagenPublicable(p.image, ilustracionDeCategoria(p.subcategory_id) === ilustracionDeCategoria() ? p.category : p.subcategory_id);
     if (Array.isArray(p.gallery)) out.gallery = p.gallery.filter((u: unknown) => imagenPublicable(u) === u);
   }
   if ('description' in p) out.description = sinFrases(p.description);

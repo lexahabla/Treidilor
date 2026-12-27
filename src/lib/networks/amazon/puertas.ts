@@ -9,7 +9,9 @@
  *   acumulacion            conservar contenido de Amazon (Licencia §2(e)): aprobación escrita
  *   descubrimiento         búsquedas automáticas: rondas de abastecimiento y ciclo comercial (`comercio/motor.ts`)
  *   imagenes               enseñar en la tienda la foto oficial, por su enlace y sin guardarla (imagenes.ts)
- *   actualizacion · publicacion   reservados: ninguna función los usa todavía
+ *   ofertas                enseñar en la ficha el precio y la disponibilidad oficiales, como mucho 1 h y sin guardarlos (ofertas.ts)
+ *   actualizacion          comprobar solo, cada cierto tiempo, que los ASIN publicados siguen existiendo (vigilancia.ts)
+ *   publicacion            que una persona publique una ficha creada como oculta (lib/publicacionAmazon.ts)
  * Con el descubrimiento cerrado el ciclo no llama a Amazon; además, no guarda nada mientras `puertaCatalogo` esté cerrada.
  * La comprobación de conexión del panel (`comprobacion.ts`) no depende de ningún permiso.
  */
@@ -25,6 +27,8 @@ const PERMISOS = {
   acumulacion: [[APROBACION, FALTA_APROBACION]],
   descubrimiento: [['AMAZON_CREATORS_DESCUBRIMIENTO', 'el descubrimiento automático está desactivado'], [CATALOGO, FALTA_CATALOGO], [APROBACION, FALTA_APROBACION]],
   imagenes: [['AMAZON_CREATORS_IMAGENES', 'las fotos oficiales en la tienda están desactivadas']],
+  // Una web que también se ve en el móvil necesita la aprobación escrita de la Licencia §2(d) para enseñar contenido de Amazon.
+  ofertas: [['AMAZON_CREATORS_OFERTAS', 'los precios oficiales en la tienda están desactivados'], [APROBACION, FALTA_APROBACION]],
   actualizacion: [['AMAZON_CREATORS_ACTUALIZACION', 'la actualización automática está desactivada'], [APROBACION, FALTA_APROBACION]],
   publicacion: [['AMAZON_CREATORS_PUBLICACION', 'la publicación está desactivada'], [APROBACION, FALTA_APROBACION]],
 } as const satisfies Record<string, ReadonlyArray<readonly [variable: string, motivo: string]>>;

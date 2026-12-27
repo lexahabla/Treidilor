@@ -18,6 +18,7 @@
 import { DIAS_EVIDENCIA_ENVIO, readAffiliateCatalog, anotarVerificacionEnCatalogo, fusionarEnCatalogoAfiliados, renovarEnCatalogoAfiliados, type RenovacionAnuncio } from '../affiliateCatalog';
 import { agruparMismoProducto, soloFaltaVerificar } from './triaje';
 import { priorizar } from './bandeja';
+import { consultaNoConcedida } from '../comercio/incidencias';
 import { comprobacionVigente, comprobarAliExpress, comprobarEbay, type ArticuloEbay, type Comprobacion, type VarianteAliExpress } from './comprobacion';
 import { readProductsFromFile } from '../productStore';
 import { getCategories } from '../categories';
@@ -420,9 +421,10 @@ async function comprobarCandidatos(ctx: ContextoDescubrimiento, politica: Politi
   const r = { peticiones: 0, pedidos: 0, comprobados: 0, sinRespuesta: 0 };
   ronda.comprobacion = r;
   const cotizado = new Map((readAffiliateCatalog()?.products ?? []).filter((p: any) => p.skuCotizado).map((p: any) => [`${p.network}:${normalizeSourceId(String(p.externalId ?? ''))}`, String(p.skuCotizado)]));
+  const noConcedidas = new Set<string>();
   for (const c of lista) {
     const red = (estado.redes[c.red] ??= { erroresSeguidos: 0, pausadaHasta: null });
-    if (red.erroresSeguidos || (red.pausadaHasta && Date.parse(red.pausadaHasta) > ahora.getTime())) continue;
+    if (noConcedidas.has(c.red) || red.erroresSeguidos || (red.pausadaHasta && Date.parse(red.pausadaHasta) > ahora.getTime())) continue;
     const quedan = restanteDe(politica, c.red, ahora);
     if (quedan.red <= 0) { ronda.metricas.sinPresupuesto = true; break; }
     const conector = (ctx.conector ? ctx.conector(c.red) : getConnector(c.red)) as unknown as Partial<Record<'getSkuDetails' | 'getItemFacts', (id: string, pais: string) => Promise<unknown>>> | undefined;
@@ -438,6 +440,7 @@ async function comprobarCandidatos(ctx: ContextoDescubrimiento, politica: Politi
     } catch (error) {
       const motivo = String((error as Error)?.message ?? error).slice(0, 200);
       if (contador.bloqueadas) ronda.metricas.sinPresupuesto = true;
+      else if (consultaNoConcedida(error)) { noConcedidas.add(c.red); r.sinRespuesta += 1; } // buscar en esa red sigue funcionando: no se pausa
       else { ronda.metricas.errores.push({ red: c.red, termino: '(comprobación)', motivo }); red.erroresSeguidos += 1; red.motivo = motivo; }
     }
     if (contador.enviadas) {

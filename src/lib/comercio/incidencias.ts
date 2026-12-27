@@ -54,6 +54,8 @@ export function clasificarError(e: unknown): ErrorProveedor {
   if (/fetch failed|timeout|timed out|abort|ENOTFOUND|ECONN|EAI_AGAIN|socket|network|sin conexi[oó]n|no respondi[oó]/i.test(mensaje)) return de('conexion');
   return de('temporal_proveedor');
 }
+/** El proveedor funciona, pero no concede ESA consulta a nuestra aplicación (AliExpress, variantes: respuesta real del 27/12/2026). No es una avería: sólo se deja de pedir. */
+export const consultaNoConcedida = (e: unknown): boolean => /does not have permission to access this api/i.test(String((e as Error)?.message ?? e ?? ''));
 /** Tras un permiso rechazado o una cuota agotada, insistir en la misma pasada no sirve de nada. */
 export const detieneLaPasada = (e: ErrorProveedor): boolean => e.tipo === 'autenticacion' || e.tipo === 'cuota_agotada';
 

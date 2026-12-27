@@ -20,7 +20,7 @@ import { readProductsFromFile, writeProductsToFile } from '../productStore';
 import { hasAffiliateTracking } from '../purchaseUrl';
 import { anunciantePorId } from './anunciantes';
 import { leerFichaComercio } from './fichaComercio';
-import { anotarIncidencia, clasificarError, contarIncidencias, detieneLaPasada, efectoDe, falloGeneral, INCIDENCIAS, tocaComprobar, type ErrorProveedor, type Incidencia, type IncidenciaCerrada, type TipoIncidencia } from './incidencias';
+import { anotarIncidencia, clasificarError, consultaNoConcedida, contarIncidencias, detieneLaPasada, efectoDe, falloGeneral, INCIDENCIAS, tocaComprobar, type ErrorProveedor, type Incidencia, type IncidenciaCerrada, type TipoIncidencia } from './incidencias';
 
 export const ARCHIVO_VIGILADOS = 'comercio-vigilados.json';
 export const DIAS_MAXIMOS = 3;
@@ -283,7 +283,7 @@ async function consultarAliExpress(ctx: ContextoReverificacion, lista: Vigilado[
       const previo = veredictos.get(v.productId) as Incidente;
       if (nuestra?.precio && nuestra.moneda === 'EUR') veredictos.set(v.productId, juzgar(v, { ...detalles.get(v.sourceId)!, price: nuestra.precio, skuId: v.sku! }));
       else if (l.length && l.length < TOPE_VARIANTES && !nuestra) veredictos.set(v.productId, { ...previo, clase: 'variante_no_ofrecida', motivo: 'la_variante_ya_no_se_ofrece', fuente: 'aliexpress:product.sku.detail.get', detalle: `${previo.detalle}; no está entre las ${l.length} variantes` });
-    } catch (e) { const f = clasificarError(e); ultimoError = f; if (detieneLaPasada(f)) parar = f; }
+    } catch (e) { if (consultaNoConcedida(e)) break; const f = clasificarError(e); ultimoError = f; if (detieneLaPasada(f)) parar = f; }
   }
   const error = parar ?? (fallidos.length ? ultimoError : null) as ErrorProveedor | null;
   return { veredictos, proveedor: { ultimaRespuesta: respondidos.size ? ahora.toISOString() : null, ultimoError: error ? { tipo: error.tipo, mensaje: error.mensaje.slice(0, 160), en: ahora.toISOString() } : null } };

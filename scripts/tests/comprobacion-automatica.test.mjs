@@ -69,7 +69,7 @@ test('eBay: existencias, estado y envío sólo con lo que declara', () => {
 test('eBay: la respuesta de getItem se traduce sin suponer lo que falta', () => {
   const r = hechosDeArticulo({ itemId: 'v1|123|0', price: { value: '25.50', currency: 'EUR' }, conditionId: '1000', estimatedAvailabilities: [{ estimatedAvailabilityStatus: 'IN_STOCK' }],
     shipToLocations: { regionIncluded: [{ regionType: 'COUNTRY', regionId: 'ES' }, { regionType: 'COUNTRY', regionId: 'FR' }], regionExcluded: [{ regionType: 'COUNTRY', regionId: 'FR' }] } });
-  assert.deepEqual(r, { precio: 25.5, moneda: 'EUR', existencias: 'IN_STOCK', condicionId: '1000', condicion: null, conVariantes: false, idVariante: '0', aspectos: [], paisesDeEnvio: ['ES'], costeEnvio: null });
+  assert.deepEqual(r, { precio: 25.5, moneda: 'EUR', existencias: 'IN_STOCK', unidades: null, condicionId: '1000', condicion: null, conVariantes: false, idVariante: '0', aspectos: [], paisesDeEnvio: ['ES'], costeEnvio: null });
   const vacio = hechosDeArticulo({}); assert.equal(vacio.precio, null); assert.equal(vacio.existencias, null); assert.equal(vacio.paisesDeEnvio, null);
   assert.equal(hechosDeArticulo({ itemId: 'v1|123|456' }).conVariantes, true);
 });

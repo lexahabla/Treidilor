@@ -57,6 +57,19 @@ export function cabecerasEbay(token: string, mercado: MercadoEbay, campaignId?: 
   };
 }
 
+/**
+ * Coste del envío a la península en euros; null = eBay no lo indica. Un anuncio puede declarar sólo «Envío estándar a las islas Canarias» y
+ * «a Ceuta/Melilla» (visto en una respuesta real, 27/12/2026): sus importes no valen para la península, ni el primero ni el más barato.
+ */
+const FUERA_DE_LA_PENINSULA = /canarias|ceuta|melilla|baleares|canary|balearic|internacional|international/i;
+export function costeEnvioPeninsular(opciones: unknown): number | null {
+  const costes = (Array.isArray(opciones) ? opciones : []).flatMap((o: { shippingServiceCode?: unknown; shippingCost?: { value?: unknown; currency?: unknown } }) => {
+    const v = String(o?.shippingCost?.value ?? '').trim(), n = Number(v);
+    return v && Number.isFinite(n) && n >= 0 && (o.shippingCost?.currency ?? 'EUR') === 'EUR' && !FUERA_DE_LA_PENINSULA.test(String(o.shippingServiceCode ?? '')) ? [n] : [];
+  });
+  return costes.length ? Math.min(...costes) : null;
+}
+
 /** Filtros Browse API del mercado (deliveryCountry siempre; itemLocationCountry y FIXED_PRICE opcionales). */
 export function filtrosEbay(params: UnifiedSearchParams, mercado: MercadoEbay): string {
   const filtros = [`deliveryCountry:${mercado.pais}`];
@@ -160,18 +173,15 @@ export class EbayConnector implements NetworkConnector {
       price?: { value?: string; currency?: string };
       estimatedAvailabilities?: Array<{ estimatedAvailabilityStatus?: string; estimatedSoldQuantity?: number }>;
       shortDescription?: string;
-      shippingOptions?: Array<{ shippingCost?: { value?: string } }>;
+      shippingOptions?: Array<{ shippingServiceCode?: string; shippingCost?: { value?: string } }>;
     };
     const price = Number(String(data.price?.value ?? '').replace(',', '.'));
     const status = data.estimatedAvailabilities?.[0]?.estimatedAvailabilityStatus;
-    // Sin coste declarado es desconocido: `Number('')` daría 0, es decir, «gratis».
-    const envio = String(data.shippingOptions?.[0]?.shippingCost?.value ?? '').trim();
-    const ship = envio === '' ? NaN : Number(envio);
     return {
       price: Number.isFinite(price) && price > 0 ? price : undefined,
       currency: data.price?.currency,
       inStock: status === 'IN_STOCK' || status === 'LIMITED_STOCK' ? true : status === 'OUT_OF_STOCK' ? false : null,
-      shippingCost: Number.isFinite(ship) && ship >= 0 ? ship : null,
+      shippingCost: costeEnvioPeninsular(data.shippingOptions),
       title: data.title,
       // Estimación de eBay de unidades vendidas de ESTE anuncio: señal de demanda, no venta verificada ni de TREIDILOR.
       unidadesVendidasEstimadas: Number.isInteger(data.estimatedAvailabilities?.[0]?.estimatedSoldQuantity) ? data.estimatedAvailabilities![0].estimatedSoldQuantity! : null,
@@ -305,12 +315,12 @@ export function hechosDeArticulo(d: Record<string, any>): import('../../abasteci
   const fuera = new Set(excluye.filter((r) => r.regionType === 'COUNTRY').map((r) => String(r.regionId ?? '').toUpperCase()));
   const variante = String(d.itemId ?? '').split('|')[2] ?? null;
   return {
-    precio: n(d.price?.value), moneda: d.price?.currency ?? null, existencias: d.estimatedAvailabilities?.[0]?.estimatedAvailabilityStatus ?? null,
+    precio: n(d.price?.value), moneda: d.price?.currency ?? null, existencias: d.estimatedAvailabilities?.[0]?.estimatedAvailabilityStatus ?? null, unidades: n(d.estimatedAvailabilities?.[0]?.estimatedAvailableQuantity),
     condicionId: d.conditionId ? String(d.conditionId) : null, condicion: d.condition ?? null,
     conVariantes: Boolean(d.primaryItemGroup || d.itemGroupHref) || Boolean(variante && variante !== '0'), idVariante: variante,
     // Sólo los aspectos que distinguen la variante; si eBay no los señala, no se elige ninguno.
     aspectos: (['color', 'size', 'pattern', 'material'] as const).map((k) => d[k]).filter((x): x is string => typeof x === 'string' && Boolean(x.trim())),
-    paisesDeEnvio: incluye ? paises.filter((p) => !fuera.has(p)) : null, costeEnvio: n(d.shippingOptions?.[0]?.shippingCost?.value),
+    paisesDeEnvio: incluye ? paises.filter((p) => !fuera.has(p)) : null, costeEnvio: costeEnvioPeninsular(d.shippingOptions),
   };
 }
 

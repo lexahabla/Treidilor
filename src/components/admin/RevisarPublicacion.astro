@@ -1,0 +1,58 @@
+---
+/** Panel · último paso del alta oculta de Amazon: qué falta y aprobar. Lo abre cualquier botón `[data-revisar-publicacion="id"]`. */
+---
+<dialog class="rp" id="revisar-publicacion" aria-labelledby="rp-titulo">
+  <h2 id="rp-titulo">Revisar antes de publicar</h2>
+  <p class="rp-nombre" data-rp-nombre></p>
+  <ul class="rp-lista" data-rp-lista></ul>
+  <label class="rp-confirma"><input type="checkbox" data-rp-confirma /> He escrito yo el título y la descripción, y no hay textos ni fotos copiados de Amazon.</label>
+  <p class="rp-estado" role="status" data-rp-estado></p>
+  <div class="rp-acciones">
+    <button type="button" class="btn-secondary" data-rp-cerrar>Cerrar</button>
+    <button type="button" class="btn-primary" data-rp-publicar>Publicar</button>
+  </div>
+</dialog>
+
+<script>
+  const d = document.querySelector<HTMLDialogElement>('#revisar-publicacion')!, q = <T extends HTMLElement>(s: string) => d.querySelector<T>(s)!;
+  const lista = q<HTMLUListElement>('[data-rp-lista]'), estado = q('[data-rp-estado]'), casilla = q<HTMLInputElement>('[data-rp-confirma]'), publicar = q<HTMLButtonElement>('[data-rp-publicar]');
+  let id = '', lista_ = false;
+  const pedir = async (accion: string) => (await fetch('/api/admin/catalog/publicar-amazon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, accion, confirmado: casilla.checked }) })).json();
+  const activar = () => { publicar.disabled = !lista_ || !casilla.checked; };
+  const pintar = (r: { titulo: string; lista: boolean; publicada: boolean; permiso: { abierta: boolean; motivo: string }; requisitos: Array<{ texto: string; cumple: boolean; detalle: string }> }) => {
+    q('[data-rp-nombre]').textContent = r.titulo; lista_ = r.lista && !r.publicada;
+    lista.replaceChildren(...r.requisitos.map((x) => { const li = document.createElement('li'), a = document.createElement('strong'), b = document.createElement('span'); li.className = x.cumple ? 'bien' : 'falta'; a.textContent = `${x.cumple ? '✓' : '✗'} ${x.texto}`; b.textContent = x.detalle; li.append(a, b); return li; }));
+    publicar.textContent = r.permiso.abierta ? 'Publicar' : 'Probar sin publicar';
+    estado.textContent = r.publicada ? 'Ya está publicada.' : r.permiso.abierta ? '' : `Ahora sólo se puede probar: ${r.permiso.motivo}.`; activar();
+  };
+  document.addEventListener('click', async (ev) => {
+    const b = (ev.target as Element).closest<HTMLElement>('[data-revisar-publicacion]'); if (!b) return;
+    id = b.dataset.revisarPublicacion!; casilla.checked = false; lista.replaceChildren(); lista_ = false; activar(); estado.textContent = 'Comprobando…'; d.showModal();
+    try { const r = await pedir('revisar'); if (r.success) pintar(r.revision); else estado.textContent = r.message; } catch { estado.textContent = 'No se pudo conectar con el panel.'; }
+  });
+  casilla.addEventListener('change', activar);
+  q('[data-rp-cerrar]').addEventListener('click', () => d.close());
+  publicar.addEventListener('click', async () => {
+    publicar.disabled = true; estado.textContent = 'Un momento…';
+    try { const r = await pedir('publicar'); if (r.revision) pintar(r.revision); estado.textContent = r.mensaje ?? r.message; if (r.publicada) { const b = [...document.querySelectorAll<HTMLElement>('[data-revisar-publicacion]')].find((x) => x.dataset.revisarPublicacion === id); b?.previousElementSibling?.remove(); b?.remove(); document.dispatchEvent(new CustomEvent('ficha-publicada')); } } catch { estado.textContent = 'No se pudo conectar con el panel.'; activar(); }
+  });
+</script>
+
+<style is:global>
+  .rp { width: min(34rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1.25rem; border: 1px solid var(--color-border-hover); border-radius: var(--border-radius-md); background: var(--color-surface, #14161c); color: var(--color-text-main); }
+  .rp::backdrop { background: rgb(0 0 0 / 0.6); }
+  .rp h2 { margin: 0 0 0.25rem; font-size: 1.1rem; }
+  .rp-nombre { margin: 0 0 0.8rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
+  .rp-lista { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; }
+  .rp-lista li { display: grid; gap: 0.1rem; padding: 0.5rem 0.7rem; border: 1px solid var(--color-border); border-left-width: 3px; border-radius: var(--border-radius-sm); font-size: 0.85rem; }
+  .rp-lista li.bien { border-left-color: var(--color-success, #22c55e); }
+  .rp-lista li.falta { border-left-color: var(--color-danger, #ef4444); }
+  .rp-lista span { color: var(--color-text-muted); font-size: 0.78rem; overflow-wrap: anywhere; }
+  .rp-confirma { display: flex; gap: 0.6rem; align-items: flex-start; font-size: 0.85rem; cursor: pointer; }
+  .rp-confirma input { flex: 0 0 auto; width: 1.15rem; height: 1.15rem; margin-top: 0.1rem; }
+  .rp-estado { min-height: 1.3em; margin: 0.8rem 0; font-size: 0.85rem; }
+  .rp-acciones { display: flex; gap: 0.6rem; justify-content: flex-end; flex-wrap: wrap; }
+  .rp-acciones button { min-height: 2.75rem; }
+  .rp-acciones button:disabled { opacity: 0.5; cursor: default; }
+  .rp-abrir { min-height: 1.9rem; padding: 0.15rem 0.6rem; border-radius: 999px; border: 1px solid var(--color-border-hover); background: transparent; color: var(--color-text-main); font: inherit; font-size: 0.72rem; cursor: pointer; }
+</style>

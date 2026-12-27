@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import { getMergedCredentialValues } from '../networks/credentials';
-import { cabecerasEbay } from '../networks/connectors/ebay';
+import { cabecerasEbay, costeEnvioPeninsular } from '../networks/connectors/ebay';
 import { MERCADO_POR_DEFECTO, mercadoEbay } from '../networks/mercados';
 
 const URL_PERMISO = 'https://api.ebay.com/identity/v1/oauth2/token';
@@ -94,12 +94,11 @@ export function interpretar(d: Record<string, any>): Lectura {
   if (!d?.itemId || precio === null || precio <= 0 || !d.price?.currency) throw new FalloEbay('respuesta_invalida', 'La respuesta de eBay no trae un precio válido');
   const estados = (Array.isArray(d.estimatedAvailabilities) ? d.estimatedAvailabilities : []).map((a: any) => a?.estimatedAvailabilityStatus).filter(Boolean);
   const anterior = num(d.marketingPrice?.originalPrice?.value);
-  const envios = (Array.isArray(d.shippingOptions) ? d.shippingOptions : []).filter((s: any) => (s?.shippingCost?.currency ?? 'EUR') === 'EUR').map((s: any) => num(s?.shippingCost?.value)).filter((n: number | null): n is number => n !== null && n >= 0);
   return {
     itemId: String(d.itemId), titulo: String(d.title ?? ''), precio, moneda: String(d.price.currency).toUpperCase(), convertido: Boolean(d.price.convertedFromCurrency),
     precioAnterior: anterior !== null && anterior > precio ? anterior : null,
     disponible: estados.some((s: string) => s === 'IN_STOCK' || s === 'LIMITED_STOCK') ? true : estados.includes('OUT_OF_STOCK') ? false : null,
-    envio: envios.length ? Math.min(...envios) : null, vendedor: d.seller?.username ? String(d.seller.username) : null, estado: d.condition ? String(d.condition) : null,
+    envio: costeEnvioPeninsular(d.shippingOptions), vendedor: d.seller?.username ? String(d.seller.username) : null, estado: d.condition ? String(d.condition) : null,
     grupo: d.primaryItemGroup?.itemGroupId ? String(d.primaryItemGroup.itemGroupId) : null, fin: d.itemEndDate ? String(d.itemEndDate) : null,
   };
 }

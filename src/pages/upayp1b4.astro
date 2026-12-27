@@ -8,6 +8,7 @@ import AdminNav from '../components/AdminNav.astro';
 import AdminSectionHeader from '../components/admin/AdminSectionHeader.astro';
 import AdminUserMenu from '../components/AdminUserMenu.astro';
 import TrafficSalesDashboard from '../components/admin/TrafficSalesDashboard.astro';
+import RevisarPublicacion from '../components/admin/RevisarPublicacion.astro';
 import fs from 'node:fs';
 import { dataFile } from '../lib/paths';
 import type { Product } from './api/products/add';
@@ -1647,6 +1648,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
         <a class="guide-link" href="/upayp1b4/trafico-ventas/guia">Guía y Glosario <span aria-hidden="true">→</span></a>
       </div>
       <TrafficSalesDashboard />
+      <RevisarPublicacion />
     </section>
     )}
 
@@ -3714,6 +3716,7 @@ function renderTableRows(products, resetPage = true) {
               })()}
               <div class="row-meta">
                 ${p.retirado ? `<span class="pill-badge" title="No se muestra en la tienda: ${escapeHtml(p.retirado.motivo || '')}">Oculta</span>` : ''}
+                ${p.retirado?.motivo === 'alta_oculta_pendiente_de_revision' ? `<button type="button" class="rp-abrir" data-revisar-publicacion="${escapeHtml(p.id)}">Revisar y publicar</button>` : ''}
                 ${p.category ? `<span class="pill-category">${escapeHtml(p.category)}</span>` : ''}
                 ${p.subcategory_id ? `<span class="pill-subcategory">${escapeHtml((allCats.find((c) => c.id === p.subcategory_id) || {}).name || p.subcategory_id)}</span>` : ''}
                 ${p.badge ? `<span class="pill-badge">${escapeHtml(p.badge)}</span>` : ''}
@@ -7338,6 +7341,7 @@ function renderTableRows(products, resetPage = true) {
      * en memoria desactualizada y marcar como ya añadidos productos que en
      * realidad ya no existen en products.json.
      */
+    document.addEventListener('ficha-publicada', () => { refreshCurrentProductsQuiet(); });
     async function refreshCurrentProductsQuiet() {
       try {
         const res = await fetch('/api/products/add');

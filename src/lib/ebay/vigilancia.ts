@@ -13,13 +13,11 @@
  *  - Retirar es ocultar (`retirado.por`): sólo repone lo que retiró este motor. No borra nada.
  *  - La simulación consulta eBay y no escribe NADA, ni siquiera el registro.
  */
-import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
 import { soltarCerrojo, tomarCerrojo } from '../abastecimiento/circuito';
 import { hayRelevo } from '../abastecimiento/relevo';
+import { crearTurno } from '../cerrojoTurno';
 import { writeJsonArrayFile } from '../jsonStore';
 import { ebayAdapter } from '../offerRefreshExtra';
-import { dataFile } from '../paths';
 import { mergePoint } from '../priceHistory';
 import { DATA_FILE_PATH, readProductsFromFile, updateCatalog, type Product } from '../productStore';
 import { readLockedFields } from '../reimportMerge';
@@ -37,8 +35,6 @@ const GRUPO = 10;
 const EN_PARALELO = 3;
 const VARIACION_DUDOSA = 0.5;
 const FALLOS_PARA_CORTAR = 3;
-const CERROJO = 'ebay-refresh.lock';
-const CERROJO_CADUCA_MS = 90_000;
 
 /* ───────────── Decisión (pura) ───────────── */
 
@@ -93,19 +89,7 @@ export function parche(p: Product, l: Lectura, ahora: Date): { antes: Any; despu
   return { antes, despues };
 }
 
-/* ───────────── Cerrojo propio (compartido entre contenedores) ───────────── */
-
-let latido: ReturnType<typeof setInterval> | null = null;
-function tomarTurno(): string | null {
-  const ruta = dataFile(CERROJO), id = randomUUID();
-  for (let i = 0; i < 2; i++) {
-    try { fs.writeFileSync(ruta, id, { flag: 'wx' }); latido = setInterval(() => { try { const d = new Date(); fs.utimesSync(ruta, d, d); } catch { /* retirado */ } }, 20_000); latido.unref?.(); return id; }
-    catch { try { if (Date.now() - fs.statSync(ruta).mtimeMs > CERROJO_CADUCA_MS) fs.rmSync(ruta, { force: true }); else return null; } catch { /* lo soltaron */ } }
-  }
-  return null;
-}
-const esMio = (id: string): boolean => { try { return fs.readFileSync(dataFile(CERROJO), 'utf-8') === id; } catch { return false; } };
-function soltarTurno(id: string): void { if (latido) clearInterval(latido); latido = null; if (esMio(id)) try { fs.rmSync(dataFile(CERROJO), { force: true }); } catch { /* ya no está */ } }
+const { tomar: tomarTurno, esMio, soltar: soltarTurno } = crearTurno('ebay-refresh.lock');
 
 /* ───────────── Selección ───────────── */
 

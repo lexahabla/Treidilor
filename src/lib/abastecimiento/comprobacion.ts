@@ -29,6 +29,8 @@ export interface ArticuloEbay {
   precio: number | null; moneda: string | null;
   /** `estimatedAvailabilityStatus` tal cual */
   existencias: string | null;
+  /** `estimatedAvailableQuantity`, si lo da */
+  unidades?: number | null;
   condicionId: string | null; condicion: string | null;
   /** el anuncio pertenece a un grupo de variantes */
   conVariantes: boolean; idVariante: string | null; aspectos: string[];
@@ -65,7 +67,7 @@ export function comprobarEbay(c: Pick<Candidato, 'precio' | 'moneda' | 'mercado'
     : !a.conVariantes ? H('probado', 'Única', 'El anuncio no pertenece a un grupo de variantes y su precio coincide')
     : a.idVariante && a.idVariante !== '0' && a.aspectos.length ? H('probado', a.aspectos.join(' · ').slice(0, 200), 'Variante identificada por eBay y su precio coincide')
     : H('ambiguo', '', 'El anuncio tiene variantes y no consta cuál es');
-  const existencias = a.existencias === 'IN_STOCK' || a.existencias === 'LIMITED_STOCK' ? H('probado', a.existencias === 'LIMITED_STOCK' ? 'Pocas unidades' : 'Con existencias', `estimatedAvailabilityStatus = ${a.existencias}`)
+  const existencias = a.existencias === 'IN_STOCK' || a.existencias === 'LIMITED_STOCK' ? H('probado', (a.existencias === 'LIMITED_STOCK' ? 'Pocas unidades' : 'Con existencias') + (a.unidades ? ` (${a.unidades})` : ''), `estimatedAvailabilityStatus = ${a.existencias}`)
     : a.existencias === 'OUT_OF_STOCK' ? H('en_contra', 'Agotado', 'estimatedAvailabilityStatus = OUT_OF_STOCK') : NO_LO_DICE('existencias');
   // 1000 = nuevo. Los reacondicionados, abiertos o usados tienen otros códigos.
   const condicion = a.condicionId === '1000' ? H('probado', a.condicion || 'Nuevo', 'conditionId = 1000') : a.condicionId ? H('en_contra', a.condicion || a.condicionId, `conditionId = ${a.condicionId}`) : NO_LO_DICE('el estado del artículo');

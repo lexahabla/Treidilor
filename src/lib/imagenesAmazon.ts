@@ -27,6 +27,12 @@ export function atributosImagenOficial(product: unknown): Record<string, string>
   return asin ? { 'data-imagen-oficial': asin } : {};
 }
 
+/** Atributos del bloque de precio de una ficha de Amazon: el navegador pedirá la oferta oficial. Vacío con el permiso cerrado. */
+export function atributosOfertaOficial(product: unknown): Record<string, string> {
+  const asin = puertaAmazon('ofertas').abierta && esAmazonRestringido(product) ? asinDe(product) : undefined;
+  return asin ? { 'data-oferta-oficial': asin } : {};
+}
+
 /** Imagen que se puede publicar: la misma o, si es de Amazon y están ocultas, la ilustración. */
 export function imagenPublicable<T>(url: T, categoria?: unknown): T | string {
   return esImagenDeAmazon(url) && imagenesAmazonOcultas() ? ilustracionDeCategoria(categoria) : url;
