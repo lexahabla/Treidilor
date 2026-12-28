@@ -61,6 +61,20 @@ al abrir el proyecto, y el agente debe seguirlas en cada sesión.
    de reintentar deploys a ciegas.
 7. **Cada tarea termina actualizando los archivos de estructura** (`estructura_limpia.txt` / `estructura.txt`) si se han añadido, modificado o eliminado archivos en el proyecto, seguido de commit + push + verificación de deploy + aviso al usuario con el resultado (y con el fallo si lo hay) en el mismo turno; esta regla es obligatoria también entre sesiones y agentes distintos.
 
+## Regla permanente: ningún cambio de interfaz sin autorización expresa
+
+Cualquier modificación VISIBLE de la interfaz necesita autorización previa y expresa del propietario. Obliga a cualquier agente y a cualquier
+modelo de IA, en todas las sesiones, y no la sustituye ninguna autorización general de desarrollo, corrección o despliegue. Incluye:
+
+- nombres de botones, botones nuevos y retirada de controles;
+- distribución, menús, navegación, colores, estilos, formularios y terminología visible;
+- procedimientos de trabajo de quien usa el panel;
+- diseño del catálogo, de las fichas y de la web pública.
+
+Cómo se aplica: sólo se hace lo que la autorización describe expresamente. Todo lo demás se **propone antes** (qué cambia, dónde y por qué, si
+hace falta con un boceto) y se espera la respuesta; mientras tanto se deja como está y se sigue con lo que no sea visible. Una mejora evidente,
+una incoherencia o un «ya que estoy» también se proponen. Al entregar, se enumeran los cambios visibles hechos y la autorización de cada uno.
+
 ## Qué es este proyecto
 
 Treidilor es un portal de recomendación, curación y comparativas de productos de alta
@@ -170,11 +184,12 @@ una persona, uno a uno. La afiliación de una ficha se juzga con `falloDeSalida`
     `config.ts` umbrales · `metrics.ts` contadores · `job.ts` reproceso en
     segundo plano)
   - `networks/` - Conectores con las redes de afiliación (registry, connectors, credentials, types)
-  - `networks/amazon/` - Cliente ÚNICO de Amazon Creators API (sustituye a PA-API 5.0): `cliente` (token, GetItems, SearchItems), `credenciales` (precedencia panel → entorno, sin mezclar), `tokens` (memoria, por credencial), `errores` (nunca afirma un bloqueo de IP), `comprobacion` (autenticación, elegibilidad y catálogo por separado) `depaso`/`enlaces`/`imagenes`/`ofertas` (contenido oficial en memoria para la tienda), `vigilancia`, `descubrimiento` (búsqueda nocturna rotatoria: sólo guarda ASIN) y `puertas`. Lo usan el panel, la tienda y el ciclo comercial
+  - `networks/amazon/` - Cliente ÚNICO de Amazon Creators API (sustituye a PA-API 5.0): `cliente` (token, GetItems, SearchItems), `credenciales` (precedencia panel → entorno, sin mezclar), `tokens` (memoria, por credencial), `errores` (nunca afirma un bloqueo de IP), `comprobacion` (autenticación, elegibilidad y catálogo por separado) `depaso`/`enlaces`/`imagenes`/`ofertas` (contenido oficial en memoria para la tienda), `vigilancia`, `descubrimiento` (búsqueda nocturna rotatoria: sólo guarda ASIN; y `explorarAMano`: «Sincronizar» Amazon sin texto, 3 búsquedas por pulsación que comparten esa rotación y no guardan ningún producto) y `puertas`. Lo usan el panel, la tienda y el ciclo comercial
   - Catálogo unificado (27/12/2026): `api/admin/catalog` busca en la API de la red elegida lo escrito en «Buscar» (`query`, `page`) o hace la sincronización general; DELETE `{claves:['red:id']}` quita candidatos de cualquier red. Un conector con `temporales()` (hoy Amazon) enseña resultados que NO se escriben en disco. Estado por red en `estados`: una puerta cerrada se explica, nunca se devuelve «ok» vacío
   - `networks/amazon/puertas.ts` (un permiso por uso, todos cerrados) y `networks/amazon/contenido.ts` (contenido en memoria: 1 h la oferta, 24 h la ficha)
   - `networks/amazon/comisiones.ts` + `utils/datosComerciales.ts` - Comisión de Amazon ESTIMADA: tarifa pública de Amazon.es con su fuente y fecha (revisarla cada 90 días) y reglas desde la categoría de la API, nunca desde la editorial. Intervalo si caben varias tarifas, «n. d.» sin correspondencia; no hay porcentaje por defecto. Cada celda de la tabla dice si es oficial, calculada, estimada o de un informe. El puesto en los más vendidos no son ventas, y categoría y puesto sólo se piden en la consulta manual: no entran en el Score ni se guardan. Ventas propias: `GET /api/admin/ventas-afiliados?vista=por-producto`
-  - `altaOculta.ts` + `api/admin/catalog/alta-oculta` - Fichas RETIRADAS del escaparate a partir de resultados de Amazon: sólo ASIN, enlace propio y categoría; con el permiso cerrado, simulación
+  - `altaOculta.ts` + `api/admin/catalog/alta-oculta` - Lo que hace «Añadir» con un producto de Amazon: ficha RETIRADA del escaparate con sólo ASIN, enlace propio y categoría; con el permiso cerrado, simulación
+  - `editorAmazon.ts` + `components/admin/InformacionAmazon.astro` - Esas fichas en el editor: al añadirlas se pide toda su información oficial (1 llamada cada 10 ASIN, `completar` del conector), el editor la enseña al lado sin guardarla y dice qué falta; al guardar no queda nada de Amazon y nada suyo se envía a la IA
   - `gastoAmazon.ts` - ScraperAPI y Apify para Amazon exigen la cabecera `x-confirmar-gasto: si` (409 sin ella). Temu no
   - `productNetwork.ts` - Red de cada producto y su nombre; `tiendaGuardada` para Mi Radar (desconocida = '', nunca «amazon» por defecto)
 - `src/types/radar.ts` - Tipos compartidos cliente/servidor de Mi Radar
