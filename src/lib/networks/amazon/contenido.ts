@@ -34,7 +34,7 @@ export class AlmacenContenido {
     return asins.every((a) => { const e = this.datos.get(a); return e !== undefined && ahora - e.en < VIGENCIA_MS.oferta; });
   }
 
-  /** Lo que todavía se puede enseñar. Pasada una hora, sin precio, disponibilidad ni vendedor. */
+  /** Lo que todavía se puede enseñar. Pasada una hora, sin precio, disponibilidad, vendedor, categoría ni puesto de ventas. */
   vigentes(ahora: number): ItemVigente[] {
     this.purgar(ahora);
     return [...this.datos.values()].map(presentar);
@@ -51,7 +51,7 @@ export class AlmacenContenido {
   purgar(ahora: number): void {
     for (const [asin, e] of this.datos) {
       if (ahora - e.en >= VIGENCIA_MS.ficha) this.datos.delete(asin);
-      else if (ahora - e.en >= VIGENCIA_MS.oferta && !e.sinOferta) { e.sinOferta = true; Object.assign(e.item, { precio: undefined, precioAnterior: undefined, moneda: undefined, disponibilidad: 'unknown', condicion: undefined, vendedor: undefined, vendedorId: undefined, posicionVentas: undefined, ofertas: [] }); }
+      else if (ahora - e.en >= VIGENCIA_MS.oferta && !e.sinOferta) { e.sinOferta = true; Object.assign(e.item, { precio: undefined, precioAnterior: undefined, ahorroPct: undefined, referencia: undefined, moneda: undefined, disponibilidad: 'unknown', condicion: undefined, vendedor: undefined, vendedorId: undefined, posicionVentas: undefined, nodos: [], ofertas: [] }); }
     }
   }
 

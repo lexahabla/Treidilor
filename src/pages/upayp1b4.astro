@@ -1306,6 +1306,9 @@ const h = headerConfig[initialSection] || headerConfig.products;
                   <option value="descuento">Mayor descuento</option>
                   <option value="precio">Precio</option>
                   <option value="nombre">Nombre</option>
+                  <option value="puesto">Más vendidos en Amazon</option>
+                  <option value="ventas_propias">Ventas propias (30 días)</option>
+                  <option value="rentabilidad">Comisión real por venta</option>
                   <option value="fecha">Fecha de alta</option>
                 </select>
                 <button type="button" id="aliFSortDir" class="btn-secondary btn-sm ali-sort-dir" data-dir="desc" title="Orden actual: mayor a menor. Pulsa para invertir.">↓</button>
@@ -2196,8 +2199,8 @@ const h = headerConfig[initialSection] || headerConfig.products;
   sólo expone funciones puras en `window`, no toca el DOM.
 -->
 <script>
-  import { caducarTemporales, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, shippingCharge, storeTierOf } from '../utils/aliCatalogFilters';
-  window.tradylorAliFilters = { caducarTemporales, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, shippingCharge, storeTierOf };
+  import { caducarTemporales, celdasDe, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, shippingCharge, storeTierOf } from '../utils/aliCatalogFilters';
+  window.tradylorAliFilters = { caducarTemporales, celdasDe, filterAliCatalog, mountAliFilters, ofertaCaducada, queryAliCatalog, shippingCharge, storeTierOf };
 </script>
 
 <!-- Subpanel «Menú Top Selecciones» (fuera del condicional, como el script anterior; sólo actúa si existe #topSelectionsAdmin, que es exclusivo del admin). -->
@@ -6340,6 +6343,8 @@ function renderTableRows(products, resetPage = true) {
       const affiliateLink = extraOf('Enlace de afiliado') || extraOf('Enlace de afiliado final') || product.promotionUrl || product.productUrl || null;
       const buyNow = extraOf('Enlace de compra directa') || extraOf('Buy Now') || extraOf('Buy Now URL') || null;
       const specs = extraOf('Especificaciones') || extraOf('Specs') || null;
+      const celdas = aliCeldas(product);
+      const explicada = (c) => `${c.texto}${c.procedencia ? ` (${c.procedencia})` : ''} · ${c.titulo}`;
       const rows = [
         ['Red', product.network],
         ['ID externo', product.externalId],
@@ -6353,11 +6358,14 @@ function renderTableRows(products, resetPage = true) {
         ['Precio', product.price > 0 ? money(product.price, product.currency) : 'No indicado por la red'],
         ['Precio original', product.originalPrice != null ? money(product.originalPrice, product.currency) : null],
         ['Moneda', product.currency],
-        ['Comisión (%)', product.commissionRate != null ? `${product.commissionRate}%` : 'No indicada por la red'],
-        ['Comisión estimada', product.commissionAmount != null ? money(product.commissionAmount, product.currency) : null],
+        ['Descuento', explicada(celdas.descuento)],
+        ['Comisión (%)', explicada(celdas.comisionPct)],
+        ['Comisión (€)', explicada(celdas.comisionEur)],
+        ['Puesto en Amazon', product.network === 'amazon' ? explicada(celdas.puesto) : null],
+        ['Ventas propias', explicada(celdas.ventasPropias)],
         ['Valoración (0–5)', product.rating != null ? `${product.rating} / 5` : null],
         ['Nº de opiniones', product.reviewsCount],
-        ['Ventas / alcance', product.popularity],
+        ['Ventas / alcance', explicada(celdas.ventasRed)],
         ['Stock', product.availability === 'unknown' ? 'No indicado por la red' : product.inStock ? 'En stock' : 'Sin stock'],
         ['Enlace de Afiliado Final', affiliateLink],
         ['Enlace de Compra Directa (Buy Now)', buyNow],
@@ -6376,6 +6384,7 @@ function renderTableRows(products, resetPage = true) {
         'Enlace de afiliado', 'Enlace de afiliado final', 'Enlace de compra directa', 'Buy Now', 'Buy Now URL',
         'Envío', 'Texto de envío', 'Días de envío', 'Origen de datos', 'Alta en catálogo', 'URL del producto',
         'Especificaciones', 'Specs', 'Tienda', 'ID tienda', 'Marketplace de origen',
+        'Descuento', 'Comisión (%)', 'Comisión estimada', 'Ventas (30 días)',
       ]);
       if (product.ofertaCaducaEn) rows.push(['Precio, stock y vendedor válidos hasta', aliOfertaCaducada(product) ? 'Caducados: vuelve a pedirlos' : aliFmtDate(product.ofertaCaducaEn)?.split(' · ')[0]]);
       for (const [label, value] of Object.entries(product.extra || {})) {
@@ -6876,7 +6885,7 @@ function renderTableRows(products, resetPage = true) {
     bindSubcatDestCascade(aliCatAssign, aliSubcatAssign);
 
     // Columnas de la tabla de afiliados (incluye las columnas «Comerciante» y «Estado»).
-    const ALI_COLS = 11;
+    const ALI_COLS = 13;
     let aliProducts = [];
     let aliVisible = [];
     /** Productos por página de la tabla de afiliados (25 / 50 / 75). */
@@ -7140,13 +7149,23 @@ function renderTableRows(products, resetPage = true) {
       return '<span class="cond-pill cond-new" title="Producto nuevo">nuevo</span>';
     }
 
-    function aliDiscount(product) {
-      const raw = aliExtra(product, 'Descuento');
-      if (raw) return `${String(raw).replace('%', '')}%`;
-      const price = Number(product.price);
-      const original = Number(product.originalPrice);
-      if (price > 0 && original > price) return `${Math.round(((original - price) / original) * 100)}%`;
-      return null;
+    /** Ventas propias por producto, de los informes importados (`null` hasta que se leen o si no se pueden leer). */
+    let aliVentas = null;
+    async function cargarAliVentas() {
+      try {
+        const res = await fetch('/api/admin/ventas-afiliados?vista=por-producto', { headers: { Accept: 'application/json' } });
+        const data = await res.json();
+        aliVentas = res.ok && data.success && data.almacen !== 'danado' ? data.ventas : null;
+      } catch (_) {
+        aliVentas = null; // sin informes legibles, la columna dice «n. d.»
+      }
+    }
+
+    /** Descuento, comisión, puesto y ventas con su procedencia (`utils/datosComerciales.ts`). */
+    function aliCeldas(product) {
+      const vacia = { texto: 'n. d.', titulo: 'Dato no disponible.' };
+      return window.tradylorAliFilters?.celdasDe?.(product, aliVentas)
+        || { descuento: vacia, comisionPct: vacia, comisionEur: vacia, ventasRed: vacia, puesto: vacia, ventasPropias: vacia };
     }
 
     /**
@@ -7166,6 +7185,7 @@ function renderTableRows(products, resetPage = true) {
         getProducts: () => aliProducts,
         getEstadoIndex: () => aliEstadoIndex(),
         getBusqueda: () => (aliBusqueda && aliBusqueda.texto ? aliBusqueda : null),
+        getVentas: () => aliVentas,
         onChange: onAliFilterChange,
         getNetworkLabel: (id) => {
           const match = (networksCache || []).find((n) => n.id === id);
@@ -7264,10 +7284,12 @@ function renderTableRows(products, resetPage = true) {
                 <th>Producto</th>
                 <th class="aff-num">comercio</th>
                 <th class="aff-num">Precio</th>
-                <th class="aff-num">Dto.</th>
-                <th class="aff-num">Comisión %</th>
-                <th class="aff-num">Comisión €</th>
-                <th class="aff-num">Ventas</th>
+                <th class="aff-num" title="Descuento sobre el precio de referencia que da la red">Dto.</th>
+                <th class="aff-num" title="Comisión que declara la red o, si no la da, la que se estima con su tarifa pública">Comisión %</th>
+                <th class="aff-num" title="Lo que se cobraría por una venta. En Amazon, sobre el precio sin IVA">Comisión €</th>
+                <th class="aff-num" title="Ventas o alcance que publica la red. No son de TREIDILOR">Ventas</th>
+                <th class="aff-num" title="Puesto en los más vendidos de Amazon: 1 es el mejor. No son unidades">Puesto Amazon</th>
+                <th class="aff-num" title="Ventas de TREIDILOR en los últimos 30 días, según los informes importados">Ventas propias</th>
                 <th class="aff-num">Estado</th>
                 <th></th>
               </tr>
@@ -7276,9 +7298,7 @@ function renderTableRows(products, resetPage = true) {
               ${slice
                 .map((product, offset) => {
                   const index = offset;
-                  const discount = aliDiscount(product);
-                  const shippingDays = aliExtra(product, 'Días de envío');
-                  const sales = product.popularity != null ? product.popularity : aliExtra(product, 'Ventas (30 días)');
+                  const celdas = aliCeldas(product);
                   const checked = aliSelected.has(aliKey(product)) ? ' checked' : '';
                   const estado = aliEstadoIndex().get(aliKey(product));
                   const yaAnadido = estado === 'IMPORTED';
@@ -7301,10 +7321,9 @@ function renderTableRows(products, resetPage = true) {
                   </td>
                   <td class="aff-num"><span class="aff-store">${escapeHtml(network)}</span>${vendedor ? `<small class="aff-vendedor" title="Vendedor que declara la red">${escapeHtml(vendedor)}</small>` : ''}</td>
                   <td class="aff-num">${product.price > 0 ? money(product.price, product.currency) : aliOfertaCaducada(product) ? `<button type="button" class="btn-secondary btn-sm" data-ac-renovar="${index}" title="El precio de Amazon sólo vale una hora. Vuelve a pedir este y los demás caducados de la página, hasta 10 en una llamada">↻ Caducado</button>` : '<span title="La red no ha dado el precio">—</span>'}</td>
-                  <td class="aff-num ac-discount">${discount ? escapeHtml(discount) : '—'}</td>
-                  <td class="aff-num">${product.commissionRate != null ? `${escapeHtml(product.commissionRate)}%` : '—'}</td>
-                  <td class="aff-num">${product.commissionAmount != null ? money(product.commissionAmount, product.currency) : '—'}</td>
-                  <td class="aff-num">${sales != null ? escapeHtml(sales) : '—'}</td>
+                  ${[celdas.descuento, celdas.comisionPct, celdas.comisionEur, celdas.ventasRed, celdas.puesto, celdas.ventasPropias]
+                    .map((c, n) => `<td class="aff-num${n === 0 ? ' ac-discount' : ''}" title="${escapeHtml(c.titulo)}"><span${c.texto === 'n. d.' || c.texto === '—' ? ' class="aff-sin-dato"' : ''}>${escapeHtml(c.texto)}</span>${c.procedencia ? `<small class="aff-procede is-${escapeHtml(c.procedencia)}">${escapeHtml(c.procedencia)}</small>` : ''}</td>`)
+                    .join('')}
                   <td class="aff-num">${aliConditionBadge(product)}</td>
                     <td class="aff-actions">
                       <button type="button" class="${addBtnClass}" data-ac-import="${index}"${yaAnadido ? ' disabled title="Ya está en el catálogo"' : aliTemporal(product) ? ' title="Prepara una ficha oculta, sin contenido de Amazon, para revisarla antes de publicarla"' : ''}>${yaAnadido ? 'Añadido' : aliTemporal(product) ? 'Preparar' : 'Añadir'}</button>
@@ -7320,6 +7339,7 @@ function renderTableRows(products, resetPage = true) {
             </tbody>
           </table>
         </div>
+        <p class="ali-catalog-meta aff-leyenda"><b class="aff-procede is-oficial">oficial</b> lo da la red · <b class="aff-procede is-calculado">calculado</b> con datos de la red · <b class="aff-procede is-estimado">estimado</b> sin confirmar ni garantizar · <b class="aff-procede is-informe">informe</b> ventas acreditadas · <b>n. d.</b> no se sabe (no es cero). Abre una fila para ver la explicación.</p>
         ${aliPagerHtml(aliPage, pages, filtered.length, start, slice.length)}`;
       aliUpdateSelectionUI(pageIds);
     }
@@ -7367,6 +7387,8 @@ function renderTableRows(products, resetPage = true) {
       // que termine, para que el estado «Añadido»/«Añadir» de cada fila
       // refleje lo que de verdad hay en el catálogo en este mismo instante.
       const currentProductsRefresh = refreshCurrentProductsQuiet();
+      // Las ventas propias llegan aparte: si tardan o fallan, la tabla no espera.
+      cargarAliVentas().then(() => { if (aliVentas && aliProducts.length) { aliFilterPanel?.refresh(); renderAliCatalog(); } });
 
       // 1. Hidratación instantánea desde caché de sesión local (render en 0 ms)
       if (!aliProducts || aliProducts.length === 0) {
@@ -15469,20 +15491,27 @@ function renderTableRows(products, resetPage = true) {
 }
 
 :global(#aliCatalogHost .products-table th:nth-child(9)),
-:global(#aliCatalogHost .products-table td:nth-child(9)) {
-  width: 70px;
-  text-align: center;
-  white-space: nowrap;
-}
-
+:global(#aliCatalogHost .products-table td:nth-child(9)),
 :global(#aliCatalogHost .products-table th:nth-child(10)),
-:global(#aliCatalogHost .products-table td:nth-child(10)) {
+:global(#aliCatalogHost .products-table td:nth-child(10)),
+:global(#aliCatalogHost .products-table th:nth-child(11)),
+:global(#aliCatalogHost .products-table td:nth-child(11)),
+:global(#aliCatalogHost .products-table th:nth-child(12)),
+:global(#aliCatalogHost .products-table td:nth-child(12)) {
   width: 60px;
   text-align: center;
 }
 
-:global(#aliCatalogHost .products-table th:nth-child(11)),
-:global(#aliCatalogHost .products-table td:nth-child(11)) {
+/* De dónde sale cada dato comercial: se distingue por la palabra, no sólo por el color. */
+:global(#aliCatalogHost .aff-procede) { color: #93c5fd; font-size: .6rem; font-weight: 700; }
+:global(#aliCatalogHost .aff-procede.is-calculado) { color: #cbd5e1; }
+:global(#aliCatalogHost .aff-procede.is-estimado) { color: #fbbf24; font-style: italic; }
+:global(#aliCatalogHost .aff-procede.is-informe) { color: #6ee7b7; }
+:global(#aliCatalogHost .aff-sin-dato) { color: var(--color-text-muted); }
+:global(#aliCatalogHost .aff-leyenda) { margin: .5rem 0; white-space: normal; color: var(--color-text-muted); font-size: .72rem; line-height: 1.6; }
+
+:global(#aliCatalogHost .products-table th:nth-child(13)),
+:global(#aliCatalogHost .products-table td:nth-child(13)) {
   width: 130px;
   text-align: right;
   white-space: nowrap;

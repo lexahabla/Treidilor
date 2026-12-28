@@ -37,6 +37,7 @@ import {
   type OperacionVenta,
   type Plataforma,
   atribuirOperacion,
+  claveIdPlataforma,
 } from './modelo';
 
 export type BaseFecha = 'operacion' | 'pedido' | 'confirmacion' | 'pago' | 'actualizacion';
@@ -496,6 +497,52 @@ export function agruparPorProducto(ops: OperacionVenta[], base: BaseFecha, ctx?:
     });
   }
   return filas;
+}
+
+/* ───────────── Ventas propias por producto de la plataforma (catálogo del panel) ───────────── */
+
+/** Lo que dicen los informes de UN producto en UNA moneda. `null` = el informe no trae unidades. */
+export interface VentasPropias { moneda: string; unidades: number | null; comision: number }
+export interface VentasPorProducto {
+  desde: string;
+  hasta: string;
+  /**
+   * Por plataforma: `ceroFiable` = un producto que no aparece en `productos` vendió 0 en los últimos 30 días (hay un informe que cubre el
+   * periodo entero y todas sus líneas identifican el producto). Si es false, no aparecer no significa nada.
+   */
+  plataformas: Record<string, { estado: EstadoDatos; ceroFiable: boolean; ultimaImportacion: string | null }>;
+  /** `plataforma:id` (`claveIdPlataforma`) → últimos 30 días e histórico importado. */
+  productos: Record<string, { dias30: VentasPropias[]; historico: VentasPropias[] }>;
+}
+
+export function ventasPorProducto(almacen: AlmacenVentas, ahora: Date = new Date()): VentasPorProducto {
+  const dia = (n: number) => new Date(ahora.getTime() - n * 86_400_000).toISOString().slice(0, 10);
+  // 30 días completos hasta ayer: los informes no traen el día en curso.
+  const f = { desde: dia(30), hasta: dia(1), base: 'operacion' as const };
+  const ops = almacen.operaciones.filter((op) => op.tipo !== 'pago');
+  marcarReversionesAbsorbidas(ops);
+  const recientes = filtrarPorFechas(ops, f).incluidas;
+  const resumir = (lista: OperacionVenta[]): VentasPropias[] => resumirPorMoneda(lista).map((r) => ({ moneda: r.moneda, unidades: r.unidades, comision: r.comisionNeta }));
+
+  const grupos = new Map<string, OperacionVenta[]>();
+  for (const op of ops) {
+    if (!op.productoIdPlataforma) continue;
+    const clave = claveIdPlataforma(op.plataforma, op.productoIdPlataforma);
+    const g = grupos.get(clave);
+    if (g) g.push(op); else grupos.set(clave, [op]);
+  }
+  const enPeriodo = new Set(recientes);
+  return {
+    desde: f.desde,
+    hasta: f.hasta,
+    plataformas: Object.fromEntries(resumirPorPlataforma(recientes, almacen.importaciones, f, ahora).map((p) => [p.plataforma, {
+      estado: p.estadoDatos,
+      ceroFiable: almacen.importaciones.some((i) => i.plataforma === p.plataforma && cubrePeriodo(i, f.desde, f.hasta))
+        && ops.every((op) => op.plataforma !== p.plataforma || op.tipo === 'ajuste' || op.tipo === 'bonificacion' || (Boolean(op.productoIdPlataforma) && Boolean(fechaSegunBase(op, f.base)))),
+      ultimaImportacion: p.ultimaImportacion,
+    }])),
+    productos: Object.fromEntries([...grupos].map(([clave, g]) => [clave, { dias30: resumir(g.filter((op) => enPeriodo.has(op))), historico: resumir(g) }])),
+  };
 }
 
 /* ───────────────────────────── Serie temporal ───────────────────────────── */

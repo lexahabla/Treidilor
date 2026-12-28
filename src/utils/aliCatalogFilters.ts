@@ -36,13 +36,16 @@
  *        AND envio_gratis IS TRUE ... AND total_imagenes >= :imagesMin
  *     ORDER BY <sortBy> <sortDir>          -- nulos siempre al final
  *       sortBy ∈ ventas | visitas | comision_eur | comision_pct | valoracion |
- *                descuento | precio | nombre | fecha (fecha_alta = `firstSeenAt`)
+ *                descuento | precio | nombre | fecha (fecha_alta = `firstSeenAt`) |
+ *                puesto (más vendidos de Amazon) | ventas_propias | rentabilidad
  *     LIMIT :limit OFFSET :offset
  * ==============================================================================
  */
 
 import { gastosDeEnvio, type Gastos } from '../lib/envio';
 import type { UnifiedProduct } from '../lib/networks/types';
+import type { VentasPorProducto } from '../lib/ventasAfiliados/consulta';
+import { celdasComerciales, rentabilidadPropia, unidadesPropias, type CeldasComerciales } from './datosComerciales';
 
 /**
  * Puente público hacia el script principal del panel (`upayp1b4.astro`, que es
@@ -59,6 +62,7 @@ declare global {
       caducarTemporales: typeof caducarTemporales;
       shippingCharge: typeof shippingCharge;
       ofertaCaducada: typeof ofertaCaducada;
+      celdasDe: typeof celdasDe;
     };
   }
 }
@@ -93,6 +97,12 @@ export type AliSortKey =
   | 'descuento'
   | 'precio'
   | 'nombre'
+  /** Puesto en los más vendidos de Amazon: 1 es el mejor, así que lo natural es `asc`. No se mezcla con `ventas`. */
+  | 'puesto'
+  /** Unidades de TREIDILOR en los últimos 30 días, según los informes importados. */
+  | 'ventas_propias'
+  /** Comisión real acreditada por unidad vendida. */
+  | 'rentabilidad'
   /** Fecha de alta en la caché (`firstSeenAt`): desc = más recientes primero. */
   | 'fecha';
 
@@ -203,10 +213,10 @@ export function caducarTemporales(products: UnifiedProduct[], ahora = Date.now()
   const vigentes = products.flatMap((p): UnifiedProduct[] => {
     if (!p.caducaEn) return [p];
     if (!(Date.parse(p.caducaEn) > ahora)) { cambios = true; return []; }
-    if (!ofertaCaducada(p, ahora) || (p.availability === 'unknown' && !p.price && !EXTRA_DE_OFERTA.some((k) => k in (p.extra ?? {})))) return [p];
+    if (!ofertaCaducada(p, ahora) || (p.availability === 'unknown' && !p.price && !p.comercial && !EXTRA_DE_OFERTA.some((k) => k in (p.extra ?? {})))) return [p];
     cambios = true;
     const resto = Object.fromEntries(Object.entries(p.extra ?? {}).filter(([k]) => !EXTRA_DE_OFERTA.includes(k)));
-    return [{ ...p, price: 0, originalPrice: undefined, commissionAmount: undefined, inStock: false, availability: 'unknown', extra: { ...resto, Disponibilidad: 'desconocida' } }];
+    return [{ ...p, price: 0, originalPrice: undefined, commissionAmount: undefined, comercial: undefined, inStock: false, availability: 'unknown', extra: { ...resto, Disponibilidad: 'desconocida' } }];
   });
   return cambios ? vigentes : products;
 }
@@ -217,6 +227,8 @@ export interface AliQueryContext {
   estadoIndex?: Map<string, AliImportState>;
   /** Mientras el texto y la categoría no cambien, sus resultados salen primero y no se vuelven a filtrar por ellos (ya lo hizo la red). */
   busqueda?: AliBusquedaApi | null;
+  /** Ventas propias de los informes importados, para ordenar por ellas. */
+  ventas?: VentasPorProducto | null;
 }
 
 /** Preset rápido de una capa (1 clic). */
@@ -354,19 +366,23 @@ export function visits(product: UnifiedProduct): number | null {
   );
 }
 
-/** Comisión estimada en € (la calcula el conector; si falta, la derivamos). Sin precio o sin porcentaje conocidos, no hay comisión que estimar. */
+/**
+ * Comisión estimada en € (la calcula el conector; si falta, la derivamos). Sin precio o sin porcentaje conocidos, no hay comisión que estimar.
+ * De una estimación con intervalo cuenta el MÍNIMO: ordenar o filtrar por el máximo la haría parecer mejor que una comisión declarada.
+ */
 export function commissionEur(product: UnifiedProduct): number | null {
   const declarada = toNumber(product.commissionAmount);
   if (declarada != null) return declarada;
+  if (product.comercial?.comision) return product.comercial.comision.eurMin ?? null;
   const precio = knownPrice(product);
   const pct = commissionPct(product);
   return precio != null && pct != null ? Math.round(precio * pct) / 100 : null;
 }
 
-/** Comisión en %; 0 significa que la red no la ha dado (nunca «0 % confirmado»). */
+/** Comisión en %; un 0 de la red significa que no la ha dado. El 0 de una estimación sí es un 0: la tarifa excluye esa categoría. */
 export function commissionPct(product: UnifiedProduct): number | null {
   const pct = toNumber(product.commissionRate) ?? toNumber(extra(product, 'Comisión (%)'));
-  return pct != null && pct > 0 ? pct : null;
+  return pct != null && pct > 0 ? pct : product.comercial?.comision?.pctMin ?? null;
 }
 
 /** Comisión Hot en % (> 0 ⇒ producto en campaña Hot). */
@@ -385,6 +401,14 @@ export function discountPct(product: UnifiedProduct): number | null {
   }
   return null;
 }
+
+/** Puesto en los más vendidos de toda la tienda (sólo lo da Amazon). El de su categoría no se compara con el de otra. */
+export const puestoVentas = (product: UnifiedProduct): number | null => product.comercial?.puesto?.general ?? null;
+
+/** Celdas de la tabla con su procedencia y su explicación (`datosComerciales.ts`). */
+export const celdasDe = (product: UnifiedProduct, ventas?: VentasPorProducto | null): CeldasComerciales => celdasComerciales(product, {
+  descuento: discountPct(product), comisionPct: commissionPct(product), comisionEur: commissionEur(product), ventas: sales30d(product),
+}, ventas);
 
 /**
  * Fecha de alta del producto en la caché (`firstSeenAt`) como marca de tiempo (ms),
@@ -585,7 +609,7 @@ function sanitizePreset(
 
 /* ──────────────────────── CAPA DE CONSULTA (PURA) ────────────────────────── */
 
-const SORTERS: Record<Exclude<AliSortKey, 'nombre'>, (product: UnifiedProduct) => number | null> = {
+const SORTERS: Record<Exclude<AliSortKey, 'nombre'>, (product: UnifiedProduct, ventas?: VentasPorProducto | null) => number | null> = {
   ventas: sales30d,
   visitas: visits,
   comision_eur: commissionEur,
@@ -594,7 +618,13 @@ const SORTERS: Record<Exclude<AliSortKey, 'nombre'>, (product: UnifiedProduct) =
   descuento: discountPct,
   precio: knownPrice,
   fecha: firstSeenTime,
+  puesto: puestoVentas,
+  ventas_propias: unidadesPropias,
+  rentabilidad: rentabilidadPropia,
 };
+
+/** Órdenes que sólo tienen sentido con un dato que casi ninguna red da: se avisa de lo que queda al final (nunca se excluye). */
+const ORDEN_CON_AVISO: Partial<Record<AliSortKey, string>> = { puesto: 'puesto en los más vendidos', comision_eur: 'comisión', comision_pct: 'comisión', descuento: 'descuento', ventas_propias: 'ventas propias', rentabilidad: 'rentabilidad' };
 
 /**
  * Filtra y ordena el catálogo. No pagina: `queryAliCatalog` lo hace encima.
@@ -723,8 +753,8 @@ export function filterAliCatalog(
     if (primero && primero.has(a) !== primero.has(b)) return primero.has(a) ? -1 : 1;
     if (sortBy === 'nombre') return dir * String(a.title).localeCompare(String(b.title), 'es');
     const get = SORTERS[sortBy as Exclude<AliSortKey, 'nombre'>] ?? SORTERS.ventas;
-    const av = get(a);
-    const bv = get(b);
+    const av = get(a, context.ventas);
+    const bv = get(b, context.ventas);
     if (av == null && bv == null) return 0;
     if (av == null) return 1; // los nulos siempre al final
     if (bv == null) return -1;
@@ -754,6 +784,15 @@ export function datosAusentes(products: UnifiedProduct[], params: ProductFilterP
     if (lista) lista.push(p); else porRed.set(red, [p]);
   }
   return enUso.flatMap(([filtro, , dato]) => [...porRed].filter(([, lista]) => lista.every((p) => dato(p) == null)).map(([red, lista]) => ({ filtro, red, total: lista.length })));
+}
+
+/** Cuántos productos no tienen el dato por el que se ordena: salen al final, no con un cero. `null` si no hay nada que avisar. */
+export function sinDatoDeOrden(products: UnifiedProduct[], params: ProductFilterParams, ventas?: VentasPorProducto | null): { dato: string; sin: number; total: number } | null {
+  const clave = params.sortBy ?? 'ventas';
+  const dato = ORDEN_CON_AVISO[clave];
+  if (!dato || clave === 'nombre') return null;
+  const sin = products.filter((p) => SORTERS[clave](p, ventas) == null).length;
+  return sin ? { dato, sin, total: products.length } : null;
 }
 
 /**
@@ -810,6 +849,8 @@ export interface AliFilterHost {
   getEstadoIndex(): Map<string, AliImportState>;
   /** Última búsqueda lanzada a la API desde el panel, si la hay. */
   getBusqueda?(): AliBusquedaApi | null;
+  /** Ventas propias de los informes importados, si ya se han leído. */
+  getVentas?(): VentasPorProducto | null;
   /** Se llama cada vez que cambian filtros u orden: hay que repintar la tabla. */
   onChange(): void;
   /**
@@ -1000,7 +1041,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
   let products: UnifiedProduct[] = [];
   let availability: AliFilterAvailability = { freeShipping: false, fastDelivery: false, choice: false, hotCommission: false, secondHand: false };
 
-  const contexto = (): AliQueryContext => ({ estadoIndex: host.getEstadoIndex(), busqueda: host.getBusqueda?.() ?? null });
+  const contexto = (): AliQueryContext => ({ estadoIndex: host.getEstadoIndex(), busqueda: host.getBusqueda?.() ?? null, ventas: host.getVentas?.() ?? null });
 
   /** Nombre legible del comerciante/red de un producto (para agrupar con `<optgroup>`). */
   const networkLabelOf = (product: UnifiedProduct): string => {
@@ -1315,14 +1356,17 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
 
     const sortSelect = el.aliFSort as HTMLSelectElement | null;
     if (sortSelect) sortSelect.value = params.sortBy ?? 'ventas';
+    pintarDireccion();
+  }
+
+  function pintarDireccion(): void {
     const dirBtn = el.aliFSortDir as HTMLButtonElement | null;
-    if (dirBtn) {
-      dirBtn.dataset.dir = params.sortDir === 'asc' ? 'asc' : 'desc';
-      dirBtn.textContent = params.sortDir === 'asc' ? '↑' : '↓';
-      dirBtn.title = params.sortDir === 'asc'
-        ? 'Orden actual: menor a mayor. Pulsa para invertir.'
-        : 'Orden actual: mayor a menor. Pulsa para invertir.';
-    }
+    if (!dirBtn) return;
+    dirBtn.dataset.dir = params.sortDir === 'asc' ? 'asc' : 'desc';
+    dirBtn.textContent = params.sortDir === 'asc' ? '↑' : '↓';
+    dirBtn.title = params.sortDir === 'asc'
+      ? 'Orden actual: menor a mayor. Pulsa para invertir.'
+      : 'Orden actual: mayor a menor. Pulsa para invertir.';
   }
 
   function paintIndicators(): void {
@@ -1359,8 +1403,10 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
     // Aviso: filtros sobre datos que una red no facilita
     if (el.aliFAviso) {
       const faltan = datosAusentes(products, params);
-      el.aliFAviso.hidden = !faltan.length;
-      el.aliFAviso.textContent = faltan.map(({ filtro, red, total }) => `${host.getNetworkLabel?.(red) ?? red} no facilita ${filtro}: con este filtro quedan fuera sus ${total} productos.`).join(' ');
+      const ctx = contexto();
+      const orden = sinDatoDeOrden(filterAliCatalog(products, params, ctx), params, ctx.ventas);
+      el.aliFAviso.hidden = !faltan.length && !orden;
+      el.aliFAviso.textContent = [...faltan.map(({ filtro, red, total }) => `${host.getNetworkLabel?.(red) ?? red} no facilita ${filtro}: con este filtro quedan fuera sus ${total} productos.`), orden && (orden.sin === orden.total ? `Ningún producto de la tabla tiene el dato de ${orden.dato}: el orden no cambia nada.` : `${orden.sin} de ${orden.total} productos no tienen el dato de ${orden.dato}: salen al final.`)].filter(Boolean).join(' ');
     }
 
     // Contador de resultados
@@ -1405,6 +1451,7 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
   const onControlChange = () => {
     readFromDom();
     activePreset = null;
+    pintarDireccion();
     paintIndicators();
     host.onChange();
   };
@@ -1498,17 +1545,18 @@ export function mountAliFilters(host: AliFilterHost): AliFiltersController {
     host.onChange();
   });
 
+  // El mejor puesto es el 1: al elegirlo se ordena de menor a mayor, y al dejarlo se vuelve a mayor a menor.
+  // Va en captura para fijar la dirección antes de que `onControlChange` lea el formulario.
+  (el.aliFSort as HTMLSelectElement | null)?.addEventListener('change', (event) => {
+    const dirBtn = el.aliFSortDir as HTMLButtonElement | null;
+    const elegido = (event.target as HTMLSelectElement).value;
+    if (dirBtn && (elegido === 'puesto') !== (params.sortBy === 'puesto')) dirBtn.dataset.dir = elegido === 'puesto' ? 'asc' : 'desc';
+  }, { capture: true });
+
   // Orden: invertir dirección (mayor→menor / menor→mayor)
   (el.aliFSortDir as HTMLButtonElement | null)?.addEventListener('click', () => {
     params.sortDir = (params.sortDir ?? 'desc') === 'desc' ? 'asc' : 'desc';
-    const dirBtn = el.aliFSortDir as HTMLButtonElement | null;
-    if (dirBtn) {
-      dirBtn.dataset.dir = params.sortDir;
-      dirBtn.textContent = params.sortDir === 'asc' ? '↑' : '↓';
-      dirBtn.title = params.sortDir === 'asc'
-        ? 'Orden actual: menor a mayor. Pulsa para invertir.'
-        : 'Orden actual: mayor a menor. Pulsa para invertir.';
-    }
+    pintarDireccion();
     host.onChange();
   });
 

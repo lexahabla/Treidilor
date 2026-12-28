@@ -9,7 +9,8 @@
  * El enlace de afiliado es el que da Amazon, sin tocar sus parámetros.
  * ==============================================================================
  */
-import type { CanonicalAffiliateProduct } from '../../types';
+import type { CanonicalAffiliateProduct, DatosComerciales } from '../../types';
+import { estimarComisionAmazon } from '../../amazon/comisiones';
 import { masBarataRecibida, type ItemAmazon, type OfertaAmazon } from '../../amazon/items';
 
 const CONDICION: Record<string, string> = { New: 'Nuevo', Used: 'Usado', Refurbished: 'Reacondicionado' };
@@ -37,6 +38,21 @@ function filasDeOfertas(ofertas: OfertaAmazon[]): Record<string, string> {
   };
 }
 
+const REFERENCIA: Record<string, string> = { LIST_PRICE: 'Precio recomendado', WAS_PRICE: 'Precio anterior', LOWEST_PRICE: 'Precio más bajo de referencia', LOWEST_PRICE_STRIKETHROUGH: 'Precio más bajo de referencia' };
+
+/** El porcentaje que declara Amazon; si no lo da, el que sale de sus dos precios. Sin precio de referencia no hay descuento que enseñar. */
+function descuentoDe(i: ItemAmazon): DatosComerciales['descuento'] {
+  if (!i.precio) return undefined;
+  const referencia = i.referencia?.etiqueta ?? REFERENCIA[i.referencia?.tipo ?? ''] ?? 'Precio de referencia de Amazon (sin especificar cuál)';
+  if (i.ahorroPct) return { pct: i.ahorroPct, origen: 'oficial', referencia };
+  return i.precioAnterior && i.precioAnterior > i.precio ? { pct: Math.round((1 - i.precio / i.precioAnterior) * 100), origen: 'calculado', referencia } : undefined;
+}
+
+function puestoDe(i: ItemAmazon): DatosComerciales['puesto'] {
+  const mejor = i.nodos.filter((n) => n.puesto).sort((a, b) => a.puesto! - b.puesto!)[0];
+  return i.posicionVentas || mejor ? { general: i.posicionVentas, ...(mejor ? { categoria: { nombre: mejor.ruta.at(-1)!, puesto: mejor.puesto! } } : {}) } : undefined;
+}
+
 export class AmazonProductAdapter {
   constructor(private readonly partnerTag: string) {}
 
@@ -51,20 +67,25 @@ export class AmazonProductAdapter {
     if (etiqueta !== this.partnerTag) return null;
     const precio = i.precio ?? 0;
     const original = precio && i.precioAnterior && i.precioAnterior > precio ? i.precioAnterior : precio;
+    const descuento = descuentoDe(i);
+    const puesto = puestoDe(i);
+    // Sin categorías recibidas (no pedidas o ya caducadas) no se estima nada: tampoco se dice que «no se pueda».
+    const comision = i.nodos.length ? estimarComisionAmazon(i) : undefined;
     const specs: Record<string, string> = {};
     if (i.grupo) specs['Grupo de producto'] = i.grupo;
     i.caracteristicas.slice(0, 5).forEach((c, n) => { specs[`Característica ${n + 1}`] = c; });
     return {
       network: 'amazon', externalId: i.asin, affiliateUrl: i.enlace, directUrl: `https://www.amazon.es/dp/${i.asin}`,
       title: i.titulo, description: i.caracteristicas.slice(0, 5).join(' · '),
-      price: precio, originalPrice: original, currency: i.moneda ?? 'EUR', discountPercentage: original > precio ? Math.round(((original - precio) / original) * 10_000) / 100 : 0,
+      price: precio, originalPrice: original, currency: i.moneda ?? 'EUR', discountPercentage: descuento?.pct ?? 0,
       inStock: i.disponibilidad === 'in_stock', availability: i.disponibilidad,
-      commissionRate: 0, estimatedCommission: 0, // 0 = no informada (la API no la da); `canonicalToUnified` la deja sin valor
+      commissionRate: 0, estimatedCommission: 0, // 0 = no informada (la API no la da). La estimación va aparte, en `comercial`: no es un dato de la red
       category: i.grupo ?? 'Amazon', brand: i.marca, merchantName: i.vendedor ?? '', merchantId: i.vendedorId,
       rating: 0, reviewCount: 0,
       mainImage: i.imagen ?? '', extraImages: i.imagenes,
       technicalSpecs: Object.keys(specs).length ? specs : undefined,
       extra: { ...(i.condicion ? { Estado: CONDICION[i.condicion] ?? i.condicion } : {}), ...filasDeOfertas(i.ofertas) },
+      ...(descuento || puesto || comision ? { comercial: { descuento, comision, puesto } } : {}),
       syncedAt: new Date().toISOString(),
     };
   }

@@ -7,6 +7,8 @@
  *     serie, página de productos y de operaciones; nunca miles de filas de golpe).
  * GET /api/admin/ventas-afiliados?<filtros>&formato=csv&tabla=operaciones|productos
  *   → CSV (separador «;», UTF-8 con BOM) de TODAS las filas filtradas.
+ * GET /api/admin/ventas-afiliados?vista=por-producto
+ *   → { success, almacen, ventas } unidades y comisión por producto de la plataforma (30 días e histórico), para la tabla de Importar.
  * Filtros: desde, hasta (YYYY-MM-DD), base (operacion|pedido|confirmacion|pago|actualizacion),
  *   plataforma, estado, producto, categoria, atribucion (ficha|sin_atribucion), agrupacion
  *   (dia|semana|mes|anio), moneda; tablas: pp/pt/po/pd (productos) y op/ot/oo/od (operaciones).
@@ -24,6 +26,7 @@ import {
   exportarCsv,
   filasParaExportar,
   peticionDesdeParams,
+  ventasPorProducto,
 } from '../../../../lib/ventasAfiliados/consulta';
 
 export const prerender = false;
@@ -46,6 +49,7 @@ export const GET: APIRoute = async ({ request }) => {
     const params = new URL(request.url).searchParams;
     const peticion = peticionDesdeParams(params);
     const { estado, almacen } = leerAlmacen();
+    if (params.get('vista') === 'por-producto') return json(200, { success: true, almacen: estado, ventas: ventasPorProducto(almacen) });
     const indice = indiceSeguro();
     if (params.get('formato') === 'csv') {
       const tabla = params.get('tabla') === 'productos' ? 'productos' : 'operaciones';

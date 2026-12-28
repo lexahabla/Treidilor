@@ -174,6 +174,7 @@ export function canonicalToUnified(product: CanonicalAffiliateProduct): UnifiedP
       ?? undefined,
     inStock: product.inStock,
     ...(product.availability ? { availability: product.availability } : {}),
+    ...(product.comercial ? { comercial: product.comercial } : {}),
     ...(product.caducaEn ? { caducaEn: product.caducaEn, ofertaCaducaEn: product.ofertaCaducaEn } : {}),
     shippingInfo,
     shippingDays: shipDays,

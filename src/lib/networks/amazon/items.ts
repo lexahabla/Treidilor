@@ -6,6 +6,11 @@
 type Any = Record<string, any>;
 
 export type DisponibilidadAmazon = 'in_stock' | 'out_of_stock' | 'unknown';
+/** Con qué precio compara Amazon (`price.savingBasis`): recomendado (LIST_PRICE), anterior (WAS_PRICE) o el más bajo (LOWEST_PRICE…). */
+export interface ReferenciaAmazon { tipo?: string; etiqueta?: string }
+/** Categoría de Amazon en la que está el producto, de la raíz a la más concreta, y su puesto de ventas en ella si lo da. */
+export interface NodoAmazon { ruta: string[]; puesto?: number }
+
 /** Una oferta recibida (`offersV2.listings[]`). La API no da ni el coste de envío ni quién lo gestiona: no se deducen de «Prime». */
 export interface OfertaAmazon {
   /** Oferta destacada (`isBuyBoxWinner`): la que recomienda Amazon, que no tiene por qué ser la más barata. */
@@ -13,6 +18,9 @@ export interface OfertaAmazon {
   precio?: number;
   moneda?: string;
   precioAnterior?: number;
+  /** `price.savings.percentage`: el ahorro que declara Amazon (entero). */
+  ahorroPct?: number;
+  referencia?: ReferenciaAmazon;
   disponibilidad: DisponibilidadAmazon;
   /** Tipo oficial tal cual (PREORDER, LEADTIME…): matiza un «unknown». */
   tipoDisponibilidad?: string;
@@ -41,11 +49,16 @@ export interface ItemAmazon {
   precio?: number;
   moneda?: string;
   precioAnterior?: number;
+  ahorroPct?: number;
+  referencia?: ReferenciaAmazon;
   disponibilidad: DisponibilidadAmazon;
   condicion?: string;
   vendedor?: string;
   vendedorId?: string;
+  /** `websiteSalesRank`: puesto en los más vendidos de Amazon.es. Es un ORDEN, no unidades vendidas. */
   posicionVentas?: number;
+  /** Categorías reales de Amazon (sin sus nodos promocionales). Sólo si se piden (`RECURSOS.comercial`). */
+  nodos: NodoAmazon[];
   /** Todas las ofertas recibidas. Los campos sueltos de arriba son los de la destacada o, si no hay, los de la primera. */
   ofertas: OfertaAmazon[];
 }
@@ -58,6 +71,8 @@ export const RECURSOS = {
   /** Ficha SIN precio (política M1). */
   ficha: ['itemInfo.title', 'itemInfo.byLineInfo', 'itemInfo.features', 'itemInfo.classifications', 'images.primary.large', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner', 'offersV2.listings.merchantInfo'],
   oferta: ['itemInfo.title', 'itemInfo.productInfo', 'offersV2.listings.price', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner', 'offersV2.listings.merchantInfo', 'offersV2.listings.type', 'offersV2.listings.dealDetails'],
+  /** Categoría de Amazon (para estimar la comisión) y puesto en los más vendidos: sólo para la consulta a mano. */
+  comercial: ['browseNodeInfo.browseNodes', 'browseNodeInfo.browseNodes.ancestor', 'browseNodeInfo.browseNodes.salesRank', 'browseNodeInfo.websiteSalesRank'],
   /** Sólo los enlaces a las fotos (presentación temporal, `imagenes.ts`). */
   imagenes: ['itemInfo.title', 'images.primary.large'],
   /** Búsqueda automática: lo justo para saber que se vende; se conserva sólo el ASIN. */
@@ -68,6 +83,21 @@ const texto = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g,
 const https = (v: unknown): string | undefined => (/^https:\/\//.test(texto(v)) ? texto(v) : undefined);
 const positivo = (v: unknown): number | undefined => { const n = typeof v === 'number' ? v : NaN; return Number.isFinite(n) && n > 0 ? n : undefined; };
 
+/** Nodos con los que Amazon agrupa promociones: no son la categoría del producto. */
+const PROMOCIONAL = /Merchandising Root|Self Service|Special Features/i;
+/** Segundo nivel sin significado propio («Hogar y cocina > Categorías > …»). */
+const GENERICO = /^(Categorías|Materias|Productos|Departamentos)$/i;
+
+function leerNodos(info: Any): NodoAmazon[] {
+  const nodos: NodoAmazon[] = (Array.isArray(info?.browseNodes) ? info.browseNodes : []).map((n: Any) => {
+    const ruta: string[] = [];
+    for (let x = n, i = 0; x && i < 20; x = x.ancestor, i++) ruta.unshift(texto(x.displayName) || texto(x.contextFreeName));
+    return { ruta: ruta.filter(Boolean), puesto: positivo(n?.salesRank) };
+  }).filter((n: NodoAmazon) => n.ruta.length && !n.ruta.some((r) => PROMOCIONAL.test(r)));
+  const deCategoria = nodos.filter((n) => GENERICO.test(n.ruta[1] ?? ''));
+  return (deCategoria.length ? deCategoria : nodos).map((n) => ({ ...n, ruta: n.ruta.filter((r, i) => i !== 1 || !GENERICO.test(r)) }));
+}
+
 function leerOferta(l: Any): OfertaAmazon {
   const tipo = texto(l?.availability?.type).replace(/ /g, '_');
   const acceso = texto(l?.dealDetails?.accessType);
@@ -76,6 +106,8 @@ function leerOferta(l: Any): OfertaAmazon {
   return {
     destacada: l?.isBuyBoxWinner === true,
     precio: map ? undefined : positivo(l?.price?.money?.amount), moneda: texto(l?.price?.money?.currency) || undefined, precioAnterior: positivo(l?.price?.savingBasis?.money?.amount),
+    ahorroPct: map ? undefined : positivo(l?.price?.savings?.percentage),
+    referencia: l?.price?.savingBasis ? { tipo: texto(l.price.savingBasis.savingBasisType) || undefined, etiqueta: texto(l.price.savingBasis.savingBasisTypeLabel).replace(/\s*:$/, '') || undefined } : undefined,
     disponibilidad: tipo === 'IN_STOCK' || tipo === 'IN_STOCK_SCARCE' ? 'in_stock' : tipo === 'OUT_OF_STOCK' || tipo === 'UNAVAILABLE' ? 'out_of_stock' : 'unknown',
     tipoDisponibilidad: tipo && tipo !== 'UNKNOWN' ? tipo : undefined,
     condicion: conocido(l?.condition?.value), subcondicion: conocido(l?.condition?.subCondition),
@@ -112,9 +144,11 @@ export function leerItem(x: Any): ItemAmazon | null {
     grupo: texto(x?.itemInfo?.classifications?.productGroup?.displayValue) || undefined,
     imagen, imagenes: [...new Set<string>(variantes)],
     precio: principal?.precio, moneda: principal?.moneda, precioAnterior: principal?.precioAnterior,
+    ahorroPct: principal?.ahorroPct, referencia: principal?.referencia,
     disponibilidad: principal?.disponibilidad ?? 'unknown', condicion: principal?.condicion,
     vendedor: principal?.vendedor, vendedorId: principal?.vendedorId,
     ofertas,
+    nodos: leerNodos(x?.browseNodeInfo),
     posicionVentas: positivo(x?.browseNodeInfo?.websiteSalesRank?.salesRank),
   };
 }

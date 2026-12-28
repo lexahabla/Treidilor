@@ -33,6 +33,8 @@ import { PresupuestoAgotado } from '../contadorPeticiones';
 import { leerEntradaAmazon } from '../../../utils/amazon';
 
 const RECURSOS_CANONICOS = [...new Set([...RECURSOS.ficha, ...RECURSOS.oferta])];
+/** La categoría y el puesto en los más vendidos sólo se piden cuando alguien consulta desde el panel (misma llamada, sin gasto extra). */
+const RECURSOS_PANEL = [...RECURSOS_CANONICOS, ...RECURSOS.comercial];
 
 /** ASIN que se admiten de una vez en el panel (se piden de 10 en 10). */
 const MAX_ASIN_PANEL = 50;
@@ -82,10 +84,11 @@ export class AmazonConnector implements NetworkConnector {
       if ('asins' in entrada && pagina > 1) return [];
       if ('asins' in entrada && entrada.asins.length > MAX_ASIN_PANEL) throw new Error(`Máximo ${MAX_ASIN_PANEL} productos por consulta.`);
       const indice = departamentoAmazon(params.subcategoria);
+      const recursos = manual ? RECURSOS_PANEL : RECURSOS_CANONICOS;
       const pedir = async (): Promise<ItemAmazon[]> => {
-        if (!('asins' in entrada)) return (await searchItems({ palabras: entrada.palabras, pagina, indice, cuantos: params.limit, precioMin: params.minPrice, precioMax: params.maxPrice, recursos: RECURSOS_CANONICOS }, { credenciales })).items;
+        if (!('asins' in entrada)) return (await searchItems({ palabras: entrada.palabras, pagina, indice, cuantos: params.limit, precioMin: params.minPrice, precioMax: params.maxPrice, recursos }, { credenciales })).items;
         const items: ItemAmazon[] = [];
-        for (let i = 0; i < entrada.asins.length; i += MAX_ASIN) items.push(...(await getItems(entrada.asins.slice(i, i + MAX_ASIN), { credenciales, recursos: RECURSOS_CANONICOS })).items);
+        for (let i = 0; i < entrada.asins.length; i += MAX_ASIN) items.push(...(await getItems(entrada.asins.slice(i, i + MAX_ASIN), { credenciales, recursos })).items);
         return items;
       };
       // Todo lo recibido queda sólo en memoria y con su caducidad, también la sincronización general.

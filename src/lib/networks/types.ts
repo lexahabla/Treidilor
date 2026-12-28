@@ -44,6 +44,39 @@ export interface NetworkView {
   validatedAt?: string;
 }
 
+/**
+ * Comisión que CABRÍA esperar cuando la red no la da por producto (Amazon). Es una estimación con la tarifa pública: ni la confirma la red
+ * ni sustituye a la comisión de los informes (`ventasAfiliados`). Con varias tarifas posibles se da el intervalo, no un punto medio.
+ */
+export interface ComisionEstimada {
+  estado: 'estimada' | 'intervalo' | 'no_disponible';
+  pctMin?: number;
+  pctMax?: number;
+  /** Sobre el precio sin IVA. Sin precio vigente no hay importe. */
+  eurMin?: number;
+  eurMax?: number;
+  /** Tipos de IVA que pueden corresponder a esa categoría (nunca un 21 % supuesto para todo). */
+  ivaMin?: number;
+  ivaMax?: number;
+  /** Filas de la tarifa oficial que se han considerado, con su nombre literal. */
+  categorias: string[];
+  /** «Alta» no existe a propósito: la categoría que paga la decide la red al liquidar. */
+  confianza?: 'media' | 'baja';
+  motivo: string;
+  fuente: string;
+  /** Día en que se leyó la tarifa (AAAA-MM-DD). */
+  consultada: string;
+}
+
+/** Datos comerciales con su procedencia. En un contenido temporal caducan con la oferta (`ofertaCaducaEn`). */
+export interface DatosComerciales {
+  /** `referencia`: con qué precio se compara, tal como lo llama la red. */
+  descuento?: { pct: number; origen: 'oficial' | 'calculado'; referencia: string };
+  comision?: ComisionEstimada;
+  /** Puesto en los más vendidos de la red (1 = el que más). No son unidades ni ventas de TREIDILOR. */
+  puesto?: { general?: number; categoria?: { nombre: string; puesto: number } };
+}
+
 /** Producto normalizado devuelto por cualquier conector */
 export interface UnifiedProduct {
   network: string;
@@ -84,6 +117,7 @@ export interface UnifiedProduct {
    */
   firstSeenAt?: string;
   estimated: boolean;
+  comercial?: DatosComerciales;
   /** Datos extra de la red (tienda, ventas, alcance, descuento, enlace de afiliado…). */
   extra?: Record<string, string | number | boolean | null>;
 }
@@ -173,6 +207,8 @@ export interface CanonicalAffiliateProduct {
   categoriaOrigen?: string | null;
   /** Id oficial de esa categoría en la red de origen (AliExpress: segundo nivel; eBay: categoryId). */
   categoriaOrigenId?: string | null;
+
+  comercial?: DatosComerciales;
 
   syncedAt: string;
   /** Fecha ISO a partir de la cual el contenido NO se puede conservar (Amazon Creators API: 24 h). La caché de afiliados lo descarta. */
