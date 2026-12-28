@@ -23,21 +23,37 @@ export interface SpecsView { featured: SpecEntry[]; rest: SpecEntry[]; family: s
 const fold = (t: unknown) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** Conceptos por familia, en orden de relevancia. Cada regex se prueba contra la ETIQUETA de la especificación (sin tildes). */
-const COMPUTER = [/procesador|cpu/, /^ram$|memoria ram|ram instalada|memoria$/, /almacenamiento|disco|ssd/, /pantalla|screen/, /gpu|grafic/, /resoluc/, /bater/, /sistema operativo|^so$/];
-const PRIORITY: Record<string, RegExp[]> = {
+type Plantilla = Array<[nombre: string, etiqueta: RegExp]>;
+const COMPUTER: Plantilla = [['Procesador', /procesador|cpu/], ['Memoria RAM', /^ram$|memoria ram|ram instalada|memoria$/], ['Almacenamiento', /almacenamiento|disco|ssd/], ['Pantalla', /pantalla|screen/], ['Gráfica', /gpu|grafic/], ['Resolución', /resoluc/], ['Batería', /bater/], ['Sistema operativo', /sistema operativo|^so$/]];
+const PRIORITY: Record<string, Plantilla> = {
   portatil: COMPUTER,
-  tablet: [/pantalla|screen/, /procesador|cpu/, /^ram$|memoria ram|memoria$/, /almacenamiento|storage/, /bater/, /camara/, /sistema operativo/, /conectiv/],
-  movil: [/pantalla|screen/, /procesador|cpu/, /^ram$|memoria ram|memoria$/, /almacenamiento|storage/, /camara/, /bater/, /sistema operativo/, /conectiv/],
-  auriculares: [/autonom|duracion|horas/, /conectiv|bluetooth/, /bater/, /microfono|mic/, /^tipo$|tipo de|formato|diseno/, /cancelacion|anc|ruido/, /resistencia|impermeab|ipx/, /peso/],
-  altavoz: [/potencia|power|^w$/, /autonom|duracion|horas/, /conectiv|bluetooth/, /bater/, /resistencia|impermeab|ipx/, /^tipo$|formato/, /peso/],
-  reloj: [/pantalla/, /autonom|bater/, /conectiv|bluetooth/, /resistencia|impermeab|agua/, /sensor|salud|gps/, /compatib/, /peso/],
-  monitor: [/pantalla|tamano|pulgadas/, /resoluc/, /frecuencia|hz|refresco/, /panel|tipo/, /tiempo de respuesta/, /conectiv|puertos|hdmi/],
-  televisor: [/pantalla|tamano|pulgadas/, /resoluc/, /frecuencia|hz|refresco/, /panel|tipo/, /smart|sistema operativo/, /conectiv|puertos|hdmi/],
-  almacenamiento: [/capacidad|almacenamiento/, /interfaz|conexion|usb/, /velocidad|lectura|escritura/, /tipo|formato/, /peso/],
-  camara: [/resoluc|megapixel|mp/, /video|grabacion/, /bater|autonom/, /pantalla/, /conectiv|wifi/, /resistencia|agua/],
-  raton: [/sensor|dpi/, /conectiv|inalambric/, /bater|autonom/, /botones/, /peso/],
-  teclado: [/conectiv|inalambric/, /tipo|switch|mecanic/, /distribucion|idioma|layout/, /bater|autonom/, /retroiluminacion/],
+  tablet: [['Pantalla', /pantalla|screen/], ['Procesador', /procesador|cpu/], ['Memoria RAM', /^ram$|memoria ram|memoria$/], ['Almacenamiento', /almacenamiento|storage/], ['Batería', /bater/], ['Cámara', /camara/], ['Sistema operativo', /sistema operativo/], ['Conectividad', /conectiv/]],
+  movil: [['Pantalla', /pantalla|screen/], ['Procesador', /procesador|cpu/], ['Memoria RAM', /^ram$|memoria ram|memoria$/], ['Almacenamiento', /almacenamiento|storage/], ['Cámara', /camara/], ['Batería', /bater/], ['Sistema operativo', /sistema operativo/], ['Conectividad', /conectiv/]],
+  auriculares: [['Autonomía', /autonom|duracion|horas/], ['Conectividad', /conectiv|bluetooth/], ['Batería', /bater/], ['Micrófono', /microfono|mic/], ['Tipo', /^tipo$|tipo de|formato|diseno/], ['Cancelación de ruido', /cancelacion|anc|ruido/], ['Resistencia al agua', /resistencia|impermeab|ipx/], ['Peso', /peso/]],
+  altavoz: [['Potencia', /potencia|power|^w$/], ['Autonomía', /autonom|duracion|horas/], ['Conectividad', /conectiv|bluetooth/], ['Batería', /bater/], ['Resistencia al agua', /resistencia|impermeab|ipx/], ['Tipo', /^tipo$|formato/], ['Peso', /peso/]],
+  reloj: [['Pantalla', /pantalla/], ['Autonomía', /autonom|bater/], ['Conectividad', /conectiv|bluetooth/], ['Resistencia al agua', /resistencia|impermeab|agua/], ['Sensores', /sensor|salud|gps/], ['Compatibilidad', /compatib/], ['Peso', /peso/]],
+  monitor: [['Tamaño de pantalla', /pantalla|tamano|pulgadas/], ['Resolución', /resoluc/], ['Frecuencia de refresco', /frecuencia|hz|refresco/], ['Tipo de panel', /panel|tipo/], ['Tiempo de respuesta', /tiempo de respuesta/], ['Conexiones', /conectiv|puertos|hdmi/]],
+  televisor: [['Tamaño de pantalla', /pantalla|tamano|pulgadas/], ['Resolución', /resoluc/], ['Frecuencia de refresco', /frecuencia|hz|refresco/], ['Tipo de panel', /panel|tipo/], ['Sistema operativo', /smart|sistema operativo/], ['Conexiones', /conectiv|puertos|hdmi/]],
+  almacenamiento: [['Capacidad', /capacidad|almacenamiento/], ['Conexión', /interfaz|conexion|usb/], ['Velocidad', /velocidad|lectura|escritura/], ['Tipo', /tipo|formato/], ['Peso', /peso/]],
+  camara: [['Resolución', /resoluc|megapixel|mp/], ['Vídeo', /video|grabacion/], ['Batería', /bater|autonom/], ['Pantalla', /pantalla/], ['Conectividad', /conectiv|wifi/], ['Resistencia al agua', /resistencia|agua/]],
+  raton: [['Sensor', /sensor|dpi/], ['Conectividad', /conectiv|inalambric/], ['Batería', /bater|autonom/], ['Botones', /botones/], ['Peso', /peso/]],
+  teclado: [['Conectividad', /conectiv|inalambric/], ['Tipo de tecla', /tipo|switch|mecanic/], ['Distribución', /distribucion|idioma|layout/], ['Batería', /bater|autonom/], ['Retroiluminación', /retroiluminacion/]],
 };
+
+/** Familias que sólo se usan para decir qué falta al revisar una ficha: la tienda no las ordena de otra forma. */
+const SOLO_REVISION: Record<string, Plantilla> = {
+  aspirador: [['Potencia de succión', /succion|potencia|pascal|^pa$/], ['Autonomía', /autonom|bater|duracion/], ['Capacidad del depósito', /deposito|capacidad/], ['Filtro', /filtr|hepa/], ['Ruido', /ruido|sonor|db/], ['Peso', /peso/]],
+  freidora: [['Capacidad', /capacidad|litros/], ['Potencia', /potencia|vatios/], ['Temperatura', /temperatura/], ['Programas', /program|modos|funcion/], ['Medidas', /medida|dimension|tamano/]],
+  cafetera: [['Presión', /presion|bar/], ['Potencia', /potencia|vatios/], ['Capacidad del depósito', /deposito|capacidad/], ['Tipo de café', /tipo|capsula|molido|grano/], ['Medidas', /medida|dimension|tamano/]],
+};
+export const FAMILIA_EN_CLARO: Record<string, string> = { portatil: 'un portátil', tablet: 'una tableta', movil: 'un móvil', auriculares: 'unos auriculares', altavoz: 'un altavoz', reloj: 'un reloj', monitor: 'un monitor', televisor: 'un televisor', almacenamiento: 'una unidad de almacenamiento', camara: 'una cámara', raton: 'un ratón', teclado: 'un teclado', aspirador: 'una aspiradora', freidora: 'una freidora', cafetera: 'una cafetera' };
+
+/** Qué características propias de su familia no tiene la ficha. Sin familia reconocida no se exige ninguna. */
+export function caracteristicasPendientes(product: { title?: string; specs?: Record<string, unknown> | null }): { family: string | null; faltan: string[] } {
+  const family = functionFamilyOf({ title: product.title }), plantilla = (family && (PRIORITY[family] ?? SOLO_REVISION[family])) || [];
+  const etiquetas = Object.entries(product.specs ?? {}).filter(([k, v]) => k.trim() && String(v ?? '').trim()).map(([k]) => fold(k));
+  return { family, faltan: plantilla.filter(([, re]) => !etiquetas.some((e) => re.test(e))).map(([nombre]) => nombre) };
+}
 
 /** Ordena la ficha técnica: seis principales por categoría + el resto. Las entradas sin valor se omiten; ninguna se elimina del catálogo. */
 export function buildSpecsView(product: { title?: string; specs?: Record<string, unknown> | null }, max = FEATURED_MAX): SpecsView {
@@ -48,7 +64,7 @@ export function buildSpecsView(product: { title?: string; specs?: Record<string,
   const wanted = (family && PRIORITY[family]) || [];
   const featured: SpecEntry[] = [];
   const used = new Set<number>();
-  for (const re of wanted) {
+  for (const [, re] of wanted) {
     if (featured.length >= max) break;
     const i = entries.findIndex((e, idx) => !used.has(idx) && re.test(fold(e.label)));
     if (i >= 0) { used.add(i); featured.push(entries[i]); }

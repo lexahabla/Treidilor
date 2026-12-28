@@ -24,6 +24,7 @@ import { conflictsMessage, FORM_EDIT_FIELDS, resolveFormEdit, type FormConflict 
 import { autoLinkAlternatives, computeBadge, computeConversionScore } from '../../../lib/curation';
 import { extractAsinFromUrl, getAmazonAddToCartUrl } from '../../../utils/amazon';
 import { complementProductFromPage } from '../products/add';
+import { AVISO_SIN_IA, noEnviarAIA } from '../../../lib/editorAmazon';
 
 export const prerender = false;
 
@@ -104,6 +105,7 @@ export const POST: APIRoute = async ({ request }) => {
     if (!title) {
       return jsonResponse({ success: false, message: 'El campo "title" es obligatorio' }, 400);
     }
+    if (noEnviarAIA({ id: body?.id, textos: [title, body?.description] })) return jsonResponse({ success: false, message: AVISO_SIN_IA }, 200);
 
     const options = {
       text: body?.options?.text !== false,

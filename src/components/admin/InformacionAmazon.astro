@@ -1,0 +1,81 @@
+---
+/**
+ * Panel · editor de productos: lo que Amazon dice de una ficha añadida desde Amazon, para rellenarla sin salir del formulario, y qué le falta.
+ * Es sólo lectura y temporal (24 h; precio, 1 h): no pertenece al formulario y no se guarda. Con cualquier otra ficha no aparece.
+ * Lo pide `editorDeAmazon()` del panel con el evento `editor-amazon`; lo sirve `GET /api/admin/catalog/alta-oculta`.
+ */
+---
+<details class="info-amazon" id="infoAmazon" open hidden>
+  <summary><strong>Información de Amazon</strong> <span class="label-hint" data-ia-vigencia></span></summary>
+  <p class="ia-estado" role="status" data-ia-estado></p>
+  <div data-ia-cuerpo></div>
+</details>
+
+<script>
+  import type { FichaOficial } from '../../lib/editorAmazon';
+  const caja = document.querySelector<HTMLDetailsElement>('#infoAmazon');
+  const q = (s: string) => caja!.querySelector<HTMLElement>(s)!;
+  let turno = 0;
+
+  // Todo se escribe como texto: nada de lo que llega de fuera se interpreta como HTML.
+  const el = (etiqueta: string, clase = '', ...hijos: Array<Node | string>): HTMLElement => { const n = document.createElement(etiqueta); if (clase) n.className = clase; n.append(...hijos); return n; };
+  const enlace = (href: string, ...hijos: Array<Node | string>): HTMLElement => { const a = el('a', '', ...hijos) as HTMLAnchorElement; a.href = /^https:\/\/www\.amazon\.es\//.test(href) ? href : '#'; a.target = '_blank'; a.rel = 'sponsored nofollow noopener'; return a; };
+  const dato = (nombre: string, valor: string, titulo = ''): HTMLElement => { const d = el('div', 'aff-detail-item', el('dt', '', nombre), el('dd', '', valor)); if (titulo) d.title = titulo; return d; };
+  const rejilla = (titulo: string, ...datos: HTMLElement[]): HTMLElement[] => (datos.length ? [el('h4', '', titulo), el('dl', 'aff-detail-grid', ...datos)] : []);
+  const hora = (iso: string): string => new Date(iso).toLocaleString('es-ES', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  const CONDICION: Record<string, string> = { New: 'Nuevo', Used: 'Usado', Refurbished: 'Reacondicionado' };
+  const DISPONIBLE: Record<string, string> = { in_stock: 'En stock', out_of_stock: 'Agotado', unknown: 'No indicada' };
+
+  function pendientes(f: FichaOficial): HTMLElement[] {
+    const linea = (titulo: string, lista: FichaOficial['requisitos']) => (lista.length ? [el('li', '', el('strong', '', `${titulo}: `), lista.map((r) => `${r.texto.toLowerCase()} (${r.detalle.replace(/\.$/, '')})`).join('; '), '.')] : []);
+    const filas = [...linea('Falta para publicar', f.requisitos.filter((r) => !r.cumple)), ...linea('Recomendable', f.recomendados.filter((r) => !r.cumple))];
+    return [el('h4', '', 'Qué falta en esta ficha'), filas.length ? el('ul', 'ia-lista', ...filas) : el('p', 'ia-lista', 'Nada: ficha completa.')];
+  }
+
+  function oficial(o: NonNullable<FichaOficial['oficial']>): HTMLElement[] {
+    const oferta = o.oferta, p = o.producto;
+    const celdas = p ? window.tradylorAliFilters?.celdasDe?.(p) : undefined;
+    const celda = (nombre: string, c?: { texto: string; titulo: string; procedencia?: string }) => (c && c.texto !== '—' ? [dato(nombre, c.procedencia ? `${c.texto} (${c.procedencia})` : c.texto, c.titulo)] : []);
+    const precio = oferta?.precio === undefined ? 'No indicado' : new Intl.NumberFormat('es-ES', { style: 'currency', currency: oferta.moneda ?? 'EUR' }).format(oferta.precio);
+    return [
+      el('h4', '', 'Título en Amazon'), el('p', '', enlace(o.enlace, o.titulo)),
+      ...(o.fotos.length ? [el('div', 'aff-detail-thumbs', ...o.fotos.map((f, n) => {
+        const img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.loading = 'lazy'; img.alt = `Foto ${n + 1} en Amazon`; img.src = f.url;
+        const a = enlace(o.enlace, img); a.title = `Foto ${n + 1} de ${o.fotos.length}${f.ancho && f.alto ? ` · ${f.ancho} × ${f.alto} px` : ''}. Abre Amazon.`; return a;
+      }))] : []),
+      ...(o.caracteristicas.length ? [el('h4', '', 'Características según Amazon'), el('ul', 'ia-lista', ...o.caracteristicas.map((c) => el('li', '', c)))] : []),
+      ...rejilla('Datos técnicos según Amazon', ...o.datos.map((d) => dato(d.nombre, d.calculado ? `${d.valor} (≈ ${d.calculado})` : d.valor)), ...(o.asinPadre ? [dato('Grupo de variantes (ASIN)', o.asinPadre)] : [])),
+      ...(oferta ? rejilla(`Oferta (hasta el ${hora(o.ofertaCaducaEn)})`,
+        dato('Precio', precio), ...celda('Descuento', celdas?.descuento), ...celda('Comisión %', celdas?.comisionPct), ...celda('Comisión €', celdas?.comisionEur), ...celda('Puesto en ventas', celdas?.puesto),
+        dato('Disponibilidad', oferta.aviso ?? DISPONIBLE[oferta.disponibilidad]), ...(oferta.condicion ? [dato('Estado', [CONDICION[oferta.condicion] ?? oferta.condicion, oferta.nota].filter(Boolean).join(' · '))] : []),
+        ...(oferta.vendedor ? [dato('Vendedor', oferta.vendedor)] : []), ...(oferta.pedidoMax ? [dato('Unidades por pedido', `${oferta.pedidoMin ?? 1} a ${oferta.pedidoMax}`)] : []),
+        ...(o.nodos[0] ? [dato('Categoría en Amazon', o.nodos[0].ruta.join(' › '))] : [])) : []),
+    ];
+  }
+
+  document.addEventListener('editor-amazon', async (ev) => {
+    if (!caja) return;
+    const id = String((ev as CustomEvent).detail ?? ''), mio = ++turno;
+    caja.hidden = !id; q('[data-ia-cuerpo]').replaceChildren(); q('[data-ia-vigencia]').textContent = ''; q('[data-ia-estado]').textContent = id ? 'Consultando a Amazon…' : '';
+    if (!id) return;
+    try {
+      const r = await (await fetch(`/api/admin/catalog/alta-oculta?id=${encodeURIComponent(id)}`, { cache: 'no-store' })).json() as { amazon?: FichaOficial | null; message?: string };
+      if (mio !== turno) return; // ya se ha abierto otra ficha
+      const f = r.amazon; if (!f) { caja.hidden = !r.message; q('[data-ia-estado]').textContent = r.message ?? ''; return; }
+      q('[data-ia-vigencia]').textContent = f.oficial ? `ASIN ${f.asin} · sólo consulta: no se guarda y desaparece el ${hora(f.oficial.caducaEn)}` : `ASIN ${f.asin}`;
+      q('[data-ia-estado]').textContent = f.motivo ? `${f.motivo} Lo demás de la ficha se puede editar igual.` : '';
+      q('[data-ia-cuerpo]').replaceChildren(...pendientes(f), ...(f.oficial ? oficial(f.oficial) : []));
+    } catch { if (mio === turno) q('[data-ia-estado]').textContent = 'No se pudo consultar. La ficha se puede editar igual.'; }
+  });
+</script>
+
+<style is:global>
+  .info-amazon { margin-bottom: 1rem; padding: 0.75rem 0.9rem; border: 1px solid var(--color-border-hover); border-radius: var(--border-radius-sm); min-width: 0; }
+  .info-amazon > summary { cursor: pointer; min-height: 1.5rem; color: var(--color-text-main); }
+  .info-amazon h4 { margin: 0.8rem 0 0.35rem; font-size: 0.8rem; color: var(--color-text-muted); }
+  .info-amazon p { margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+  .info-amazon a { color: var(--color-text-main); text-decoration: underline; }
+  .ia-estado:not(:empty) { margin-top: 0.5rem; color: var(--color-text-muted); }
+  .info-amazon .ia-lista { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.25rem; font-size: 0.82rem; overflow-wrap: anywhere; }
+  .info-amazon p.ia-lista { padding-left: 0; }
+</style>

@@ -11,6 +11,7 @@ import {
   type Product,
 } from '../../../lib/productStore';
 import { nacidaDeAltaOculta } from '../../../lib/altaOculta';
+import { protegerGuardado } from '../../../lib/editorAmazon';
 import { asinDe } from '../../../lib/imagenesAmazon';
 import { deletionBlockMessage, matchDeletedProduct, recordProductDeletion } from '../../../lib/deletedIdentity';
 import { conflictsMessage, resolveFormEdit, type FormConflict } from '../../../lib/formConflicts';
@@ -1443,6 +1444,12 @@ export const POST: APIRoute = async ({ request }) => {
       // los huecos de la ficha (marca, specs, valoración, opiniones,
       // distribuidor, envío, compra directa y galería) con scrape + IA.
       const complementNotes: string[] = [];
+      // Ficha nacida del alta de Amazon: lo que Amazon da caduca, así que guardar el formulario no puede convertirlo en permanente.
+      const deAmazon = existingProduct && nacidaDeAltaOculta(existingProduct);
+      if (deAmazon) {
+        const copiado = protegerGuardado(dataToSave as Record<string, any>, existingProduct, complementNotes);
+        if (copiado) return new Response(JSON.stringify({ success: false, message: copiado }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       await complementProductFromPage(dataToSave as Record<string, any>, complementNotes, {
         title: String(dataToSave.title || ''),
       });
@@ -1612,7 +1619,7 @@ export const POST: APIRoute = async ({ request }) => {
 
       // Etiqueta destacada automática basada en datos técnicos e IA.
       // Sólo se calcula si el cliente no envió una badge explícita.
-      if (!dataToSave.badge) newProduct.badge = computeBadge(newProduct as Product & { hsrScore?: number });
+      if (!dataToSave.badge && !deAmazon) newProduct.badge = computeBadge(newProduct as Product & { hsrScore?: number });
 
       // Si ya existe un producto con el mismo ID, se actualiza; si no, se añade al principio.
       // Al actualizar se conservan los campos de curación que el formulario no
@@ -1711,7 +1718,7 @@ export const POST: APIRoute = async ({ request }) => {
       return new Response(
         JSON.stringify({
           success: true,
-          message: formConflicts.length ? conflictsMessage(formConflicts) : existedBefore ? 'Producto actualizado con éxito' : 'Producto guardado con éxito',
+          message: formConflicts.length ? conflictsMessage(formConflicts) : existedBefore ? ['Producto actualizado con éxito', ...(deAmazon ? complementNotes : [])].join('. ') : 'Producto guardado con éxito',
           conflicts: formConflicts,
           product: productToSave,
           notes: complementNotes,

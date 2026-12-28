@@ -6,8 +6,8 @@
  */
 import { dePaso } from './depaso';
 
-export interface ImagenOficial { url: string; /** Página del producto en Amazon, a la que debe llevar. */ enlace: string; caducaEn: string }
+export interface ImagenOficial { url: string; /** Las demás vistas del producto. */ otras: string[]; /** Página del producto en Amazon, a la que debe llevar. */ enlace: string; caducaEn: string }
 
 export async function imagenesOficiales(pedidos: string[]): Promise<Record<string, ImagenOficial>> {
-  return Object.fromEntries(Object.entries(await dePaso('imagenes', pedidos)).map(([a, v]) => [a, { url: v.item.imagen!, enlace: v.item.enlace, caducaEn: v.caducaEn }]));
+  return Object.fromEntries(Object.entries(await dePaso('imagenes', pedidos)).map(([a, v]) => [a, { url: v.item.imagen!, otras: v.item.imagenes.slice(0, 9), enlace: v.item.enlace, caducaEn: v.caducaEn }]));
 }

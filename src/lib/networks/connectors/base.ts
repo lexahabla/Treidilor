@@ -12,6 +12,7 @@
  */
 
 import { antesDePeticion } from '../contadorPeticiones';
+import type { ItemVigente } from '../amazon/contenido';
 import type { CanonicalAffiliateProduct, UnifiedProduct, UnifiedSearchParams } from '../types';
 
 export interface NetworkConnector {
@@ -36,6 +37,10 @@ export interface NetworkConnector {
   temporales?(): CanonicalAffiliateProduct[];
   /** Retira temporales por id (sin lista, todos). Devuelve cuántos había. */
   olvidar?(ids?: string[]): number;
+  /** Pide de una vez toda la información oficial de esos productos, reutilizando la que siga vigente. */
+  completar?(ids: string[]): Promise<void>;
+  /** La información oficial más completa que siga vigente en memoria. */
+  oficial?(id: string): ItemVigente | undefined;
 }
 
 /**

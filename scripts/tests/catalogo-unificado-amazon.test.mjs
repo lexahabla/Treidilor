@@ -134,12 +134,13 @@ test('G01-G05 · la búsqueda llega a Amazon, se normaliza, aparece en la lista 
   } finally { s.restore(); }
 });
 
-test('sin texto y con la consulta abierta: dice que hay que escribir una búsqueda', async () => {
+test('sin texto y sin subcategorías que explorar: dice que hay que escribir una búsqueda, sin llamar a Amazon', async () => {
   const s = amazon();
   try {
     const r = await post({ networkId: 'amazon' });
-    assert.equal(r.ok, false);
-    assert.match(r.estados[0].motivo, /Escribe palabras, un ASIN o una URL/);
+    assert.equal(r.recibidos, 0);
+    assert.match(r.estados[0].motivo, /escribe palabras, un ASIN o una URL/);
+    assert.equal(s.vistas.length, 0);
   } finally { s.restore(); }
 });
 

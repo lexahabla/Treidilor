@@ -10,6 +10,7 @@
  * ==============================================================================
  */
 
+import { nacidaDeAltaOculta } from '../altaOculta';
 import { readProductsFromFile } from '../productStore';
 import { getPipelineConfig } from './config';
 import { incrementMetric, touchMetrics } from './metrics';
@@ -168,7 +169,7 @@ export async function reprocessCatalog(
     model?: string;
   } = {},
 ): Promise<ReprocessResult> {
-  const products = readProductsFromFile();
+  const products = readProductsFromFile().filter((p) => !nacidaDeAltaOculta(p)); // su contenido lo escribe una persona, sin IA
   const targets = ids && ids.length ? products.filter((p) => ids.includes(p.id)) : products;
 
   const results: PipelineResult[] = [];

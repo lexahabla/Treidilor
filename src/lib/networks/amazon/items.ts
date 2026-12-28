@@ -30,7 +30,16 @@ export interface OfertaAmazon {
   vendedorId?: string;
   /** Precio que no paga cualquiera: suscripción, exclusivo Prime o con precio mínimo anunciado (MAP). */
   restringida?: 'suscripcion' | 'prime' | 'map';
+  /** Texto de disponibilidad, nota del vendedor sobre el estado y límites de unidades por pedido, tal como los da Amazon. */
+  aviso?: string;
+  nota?: string;
+  pedidoMin?: number;
+  pedidoMax?: number;
 }
+
+/** Un dato técnico tal como lo escribe Amazon. `calculado`: su conversión a unidades métricas, hecha aquí. */
+export interface DatoAmazon { id: string; nombre: string; valor: string; calculado?: string }
+export interface FotoAmazon { url: string; ancho?: number; alto?: number }
 
 export interface ItemAmazon {
   asin: string;
@@ -46,6 +55,10 @@ export interface ItemAmazon {
   grupo?: string;
   imagen?: string;
   imagenes: string[];
+  /** Todas las fotos con su tamaño, la principal primero. */
+  fotos: FotoAmazon[];
+  /** Fabricante, modelo, medidas, códigos… Sólo lo que Amazon da (`RECURSOS.completa` lo pide todo). */
+  datos: DatoAmazon[];
   precio?: number;
   moneda?: string;
   precioAnterior?: number;
@@ -64,6 +77,7 @@ export interface ItemAmazon {
 }
 
 /** Recursos mínimos por uso (pedir menos es más rápido y evita guardar lo que no hace falta). */
+const COMERCIAL = ['browseNodeInfo.browseNodes', 'browseNodeInfo.browseNodes.ancestor', 'browseNodeInfo.browseNodes.salesRank', 'browseNodeInfo.websiteSalesRank'] as const;
 export const RECURSOS = {
   comprobacion: ['itemInfo.title'],
   /** Comprobar la conexión: además de responder, ¿llegan los datos que usa la tienda? */
@@ -72,9 +86,16 @@ export const RECURSOS = {
   ficha: ['itemInfo.title', 'itemInfo.byLineInfo', 'itemInfo.features', 'itemInfo.classifications', 'images.primary.large', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner', 'offersV2.listings.merchantInfo'],
   oferta: ['itemInfo.title', 'itemInfo.productInfo', 'offersV2.listings.price', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner', 'offersV2.listings.merchantInfo', 'offersV2.listings.type', 'offersV2.listings.dealDetails'],
   /** Categoría de Amazon (para estimar la comisión) y puesto en los más vendidos: sólo para la consulta a mano. */
-  comercial: ['browseNodeInfo.browseNodes', 'browseNodeInfo.browseNodes.ancestor', 'browseNodeInfo.browseNodes.salesRank', 'browseNodeInfo.websiteSalesRank'],
+  comercial: COMERCIAL,
+  /** Todo lo que la API da de un producto (menos reseñas, que no se leen): al añadirlo o al abrir su ficha en el editor. */
+  completa: [
+    ...['title', 'byLineInfo', 'classifications', 'contentInfo', 'contentRating', 'externalIds', 'features', 'manufactureInfo', 'productInfo', 'technicalInfo', 'tradeInInfo'].map((r) => `itemInfo.${r}`),
+    'parentASIN', 'images.primary.large', 'images.variants.large',
+    ...['price', 'availability', 'condition', 'isBuyBoxWinner', 'merchantInfo', 'type', 'dealDetails', 'loyaltyPoints'].map((r) => `offersV2.listings.${r}`),
+    ...COMERCIAL,
+  ],
   /** Sólo los enlaces a las fotos (presentación temporal, `imagenes.ts`). */
-  imagenes: ['itemInfo.title', 'images.primary.large'],
+  imagenes: ['itemInfo.title', 'images.primary.large', 'images.variants.large'],
   /** Búsqueda automática: lo justo para saber que se vende; se conserva sólo el ASIN. */
   descubrimiento: ['itemInfo.title', 'offersV2.listings.availability', 'offersV2.listings.condition', 'offersV2.listings.isBuyBoxWinner'],
 } as const;
@@ -98,6 +119,50 @@ function leerNodos(info: Any): NodoAmazon[] {
   return (deCategoria.length ? deCategoria : nodos).map((n) => ({ ...n, ruta: n.ruta.filter((r, i) => i !== 1 || !GENERICO.test(r)) }));
 }
 
+/** Las medidas llegan en pulgadas y libras aunque la tienda sea la española: se enseñan como vienen y, aparte, en métrico. */
+const UNIDADES: Array<[RegExp, number, string]> = [[/^(pulgadas?|inch(es)?)$/i, 2.54, 'cm'], [/^(libras?|pounds?)$/i, 0.45359237, 'kg'], [/^(onzas?|ounces?)$/i, 28.349523125, 'g'], [/^(pies|foot|feet)$/i, 30.48, 'cm']];
+const cifra = (n: number): string => new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(n);
+const ETIQUETAS: Record<string, string> = {
+  marca: 'Marca', fabricante: 'Fabricante', creditos: 'Autoría', tipo: 'Tipo de producto', grupo: 'Grupo de producto', modelo: 'Modelo', referencia: 'Referencia del fabricante', garantia: 'Garantía',
+  color: 'Color', talla: 'Talla o tamaño', unidades: 'Unidades', largo: 'Largo', ancho: 'Ancho', alto: 'Alto', peso: 'Peso', lanzamiento: 'Fecha de lanzamiento', edicion: 'Edición', idiomas: 'Idiomas', paginas: 'Páginas', publicacion: 'Fecha de publicación',
+  edad: 'Clasificación por edades', adultos: 'Producto para adultos', formatos: 'Formatos', energia: 'Eficiencia energética', ean: 'EAN', upc: 'UPC', isbn: 'ISBN',
+};
+
+function leerDatos(info: Any): DatoAmazon[] {
+  const datos: DatoAmazon[] = [];
+  const pon = (id: string, v: unknown, calculado?: string) => {
+    const valor = Array.isArray(v) ? [...new Set(v.map((x) => texto(typeof x === 'number' ? cifra(x) : x)).filter(Boolean))].join(', ') : typeof v === 'number' ? cifra(v) : texto(v);
+    if (valor) datos.push({ id, nombre: ETIQUETAS[id], valor, ...(calculado ? { calculado } : {}) });
+  };
+  const medida = (id: string, m: Any) => {
+    if (typeof m?.displayValue !== 'number') return;
+    const u = UNIDADES.find(([re]) => re.test(texto(m.unit)));
+    pon(id, `${cifra(m.displayValue)} ${texto(m.unit)}`, u ? `${cifra(m.displayValue * u[1])} ${u[2]}` : undefined);
+  };
+  const fecha = (v: unknown) => texto(v).slice(0, 10);
+  const p = info?.productInfo, f = info?.manufactureInfo, c = info?.contentInfo, l = info?.byLineInfo, k = info?.classifications, t = info?.technicalInfo, e = info?.externalIds, d = p?.itemDimensions;
+  pon('marca', l?.brand?.displayValue); pon('fabricante', l?.manufacturer?.displayValue);
+  pon('creditos', (Array.isArray(l?.contributors) ? l.contributors : []).map((x: Any) => [texto(x?.name), texto(x?.role)].filter(Boolean).join(' · ')));
+  pon('modelo', f?.model?.displayValue); pon('referencia', f?.itemPartNumber?.displayValue);
+  pon('tipo', k?.binding?.displayValue); pon('grupo', k?.productGroup?.displayValue);
+  pon('color', p?.color?.displayValue); pon('talla', p?.size?.displayValue); pon('unidades', p?.unitCount?.displayValue);
+  medida('largo', d?.length); medida('ancho', d?.width); medida('alto', d?.height); medida('peso', d?.weight);
+  pon('garantia', f?.warranty?.displayValue); pon('energia', t?.energyEfficiencyClass?.displayValue); pon('formatos', t?.formats?.displayValues);
+  pon('edicion', c?.edition?.displayValue); pon('idiomas', (Array.isArray(c?.languages?.displayValues) ? c.languages.displayValues : []).map((x: Any) => x?.displayValue)); pon('paginas', c?.pagesCount?.displayValue);
+  pon('publicacion', fecha(c?.publicationDate?.displayValue)); pon('lanzamiento', fecha(p?.releaseDate?.displayValue));
+  pon('edad', info?.contentRating?.audienceRating?.displayValue); if (p?.isAdultProduct?.displayValue === true) pon('adultos', 'Sí');
+  pon('ean', e?.eans?.displayValues); pon('upc', e?.upcs?.displayValues); pon('isbn', e?.isbns?.displayValues);
+  return datos;
+}
+
+function leerFotos(imagenes: Any): FotoAmazon[] {
+  const fotos = [imagenes?.primary, ...(Array.isArray(imagenes?.variants) ? imagenes.variants : [])].flatMap((v: Any): FotoAmazon[] => {
+    const f = https(v?.large?.url) ? v.large : v?.medium, url = https(f?.url);
+    return url ? [{ url, ancho: positivo(f.width), alto: positivo(f.height) }] : [];
+  });
+  return fotos.filter((f, i) => fotos.findIndex((x) => x.url === f.url) === i);
+}
+
 function leerOferta(l: Any): OfertaAmazon {
   const tipo = texto(l?.availability?.type).replace(/ /g, '_');
   const acceso = texto(l?.dealDetails?.accessType);
@@ -113,6 +178,8 @@ function leerOferta(l: Any): OfertaAmazon {
     condicion: conocido(l?.condition?.value), subcondicion: conocido(l?.condition?.subCondition),
     vendedor: texto(l?.merchantInfo?.name) || undefined, vendedorId: texto(l?.merchantInfo?.id) || undefined,
     restringida: map ? 'map' : /SUBSCRIBE/.test(texto(l?.type)) ? 'suscripcion' : /PRIME/.test(acceso) ? 'prime' : undefined,
+    aviso: texto(l?.availability?.message) || undefined, nota: texto(l?.condition?.conditionNote) || undefined,
+    pedidoMin: positivo(l?.availability?.minOrderQuantity), pedidoMax: positivo(l?.availability?.maxOrderQuantity),
   };
 }
 
@@ -134,7 +201,7 @@ export function leerItem(x: Any): ItemAmazon | null {
   const ofertas: OfertaAmazon[] = (Array.isArray(x?.offersV2?.listings) ? x.offersV2.listings : []).map(leerOferta);
   const principal = ofertas.find((o) => o.destacada) ?? ofertas[0];
   const imagen = https(x?.images?.primary?.large?.url) ?? https(x?.images?.primary?.medium?.url);
-  const variantes = (Array.isArray(x?.images?.variants) ? x.images.variants : []).map((v: Any) => https(v?.large?.url) ?? https(v?.medium?.url)).filter((u: string | undefined): u is string => Boolean(u) && u !== imagen);
+  const fotos = leerFotos(x?.images);
   return {
     asin, titulo, enlace,
     asinPadre: /^[A-Z0-9]{10}$/.test(texto(x?.parentASIN)) ? texto(x.parentASIN) : undefined,
@@ -142,7 +209,8 @@ export function leerItem(x: Any): ItemAmazon | null {
     variante: [x?.itemInfo?.productInfo?.color, x?.itemInfo?.productInfo?.size].map((v) => texto(v?.displayValue)).filter(Boolean).join(' · ') || undefined,
     caracteristicas: (Array.isArray(x?.itemInfo?.features?.displayValues) ? x.itemInfo.features.displayValues : []).map(texto).filter(Boolean),
     grupo: texto(x?.itemInfo?.classifications?.productGroup?.displayValue) || undefined,
-    imagen, imagenes: [...new Set<string>(variantes)],
+    imagen, imagenes: fotos.map((f) => f.url).filter((u) => u !== imagen), fotos,
+    datos: leerDatos(x?.itemInfo),
     precio: principal?.precio, moneda: principal?.moneda, precioAnterior: principal?.precioAnterior,
     ahorroPct: principal?.ahorroPct, referencia: principal?.referencia,
     disponibilidad: principal?.disponibilidad ?? 'unknown', condicion: principal?.condicion,

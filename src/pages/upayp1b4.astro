@@ -8,6 +8,7 @@ import AdminNav from '../components/AdminNav.astro';
 import AdminSectionHeader from '../components/admin/AdminSectionHeader.astro';
 import AdminUserMenu from '../components/AdminUserMenu.astro';
 import TrafficSalesDashboard from '../components/admin/TrafficSalesDashboard.astro';
+import InformacionAmazon from '../components/admin/InformacionAmazon.astro';
 import RevisarPublicacion from '../components/admin/RevisarPublicacion.astro';
 import fs from 'node:fs';
 import { dataFile } from '../lib/paths';
@@ -277,6 +278,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
 
           <div class="form-basic-grid">
             <div class="form-fields">
+              <InformacionAmazon />
           <!-- Zona de datos básicos + vista previa en 2 columnas -->
 	          <div class="form-row">
             <div class="form-group full-width">
@@ -3196,7 +3198,20 @@ const h = headerConfig[initialSection] || headerConfig.products;
         btnSaveProductLabel.textContent = 'Guardar cambios';
       }, 2600);
     }
+    /**
+     * Ficha nacida del alta de Amazon: su precio lo da Amazon al momento (el campo queda vacío, no a 0) y al lado del formulario se ve la
+     * información oficial, que no se guarda (components/admin/InformacionAmazon.astro). Sin ficha, el formulario vuelve a ser el normal.
+     */
+    let editandoDeAmazon = false;
+    function editorDeAmazon(product) {
+      editandoDeAmazon = Boolean(product && (product.retirado?.motivo === 'alta_oculta_pendiente_de_revision' || product.altaOculta === true));
+      prodPrice.required = !editandoDeAmazon;
+      prodPrice.placeholder = editandoDeAmazon ? 'Lo da Amazon al momento: no se guarda' : '';
+      if (editandoDeAmazon && !(Number(prodPrice.value) > 0)) prodPrice.value = '';
+      document.dispatchEvent(new CustomEvent('editor-amazon', { detail: editandoDeAmazon ? product.id : '' }));
+    }
     function resetProductForm() {
+      editorDeAmazon(null);
       prodId.value = '';
       prodTitle.value = '';
       prodPrice.value = '';
@@ -3385,7 +3400,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
                   if (input) input.value = c.current == null ? '' : String(c.current);
                 });
               }
-              if (result.product) captureFormBaseline(result.product);
+              if (result.product) { editorDeAmazon(result.product); captureFormBaseline(result.product); }
               flashSaveButton(hadConflicts ? 'Guardado con avisos' : 'Cambios guardados ✓');
               showAlert(
                 hadConflicts ? 'warning' : 'success',
@@ -3574,7 +3589,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
     let titleSynthSeq = 0;
     async function synthesizeTitleField() {
       const snapshot = (prodTitle.value || '').trim();
-      if (!snapshot || snapshot.length <= 40) return;
+      if (!snapshot || snapshot.length <= 40 || editandoDeAmazon) return; // de una ficha de Amazon no sale nada hacia la IA
       const seq = ++titleSynthSeq;
       try {
         const response = await fetch('/api/admin/synthesize-title', {
@@ -3729,7 +3744,7 @@ function renderTableRows(products, resetPage = true) {
             <td class="col-merchant"><span class="merchant-badge" title="${p.merchant ? `Comerciante: ${escapeHtml(p.merchant)}` : 'Red de afiliados'}">${escapeHtml(p.network_label || p.merchant || '—')}</span></td>
             <td class="col-condition">${prodConditionBadge(p)}</td>
             <td class="col-price">
-              <span class="price-val">${Number(p.price).toFixed(2)} €</span>
+              <span class="price-val">${Number(p.price) > 0 ? `${Number(p.price).toFixed(2)} €` : '—'}</span>
               ${p.originalPrice ? `<span class="price-old">${Number(p.originalPrice).toFixed(2)} €</span>` : ''}
             </td>
             <td class="col-score">
@@ -3782,7 +3797,7 @@ function renderTableRows(products, resetPage = true) {
               <div class="aff-detail-item"><dt>Comerciante</dt><dd>${escapeHtml(p.merchant || '—')}</dd></div>
               ${p.brand ? `<div class="aff-detail-item"><dt>Marca</dt><dd>${escapeHtml(p.brand)}</dd></div>` : ''}
               ${p.fulfillmentProvider && p.fulfillmentProvider !== p.merchant ? `<div class="aff-detail-item"><dt>Distribuidor</dt><dd>${escapeHtml(p.fulfillmentProvider)}</dd></div>` : ''}
-              <div class="aff-detail-item"><dt>Precio</dt><dd>${Number(p.price).toFixed(2)} €</dd></div>
+              <div class="aff-detail-item"><dt>Precio</dt><dd>${Number(p.price) > 0 ? `${Number(p.price).toFixed(2)} €` : 'No indicado'}</dd></div>
               ${p.originalPrice ? `<div class="aff-detail-item"><dt>Precio original</dt><dd>${Number(p.originalPrice).toFixed(2)} €</dd></div>` : ''}
               <div class="aff-detail-item"><dt>Score de conversión</dt><dd>${Number(p.conversion_score) || 0}/100 ${p.commissionEstimate != null ? `· comisión est. ${Number(p.commissionEstimate).toFixed(2)} €` : ''}${p.sales30d != null ? ` · ${Number(p.sales30d)} ventas/30d` : ''}</dd></div>
               <div class="aff-detail-item"><dt>Estados editoriales</dt><dd>
@@ -3993,6 +4008,7 @@ function renderTableRows(products, resetPage = true) {
               if (prodCondition) prodCondition.value = product.condition || '';
               if (prodRating) prodRating.value = product.rating != null ? String(product.rating) : '';
               if (prodReviews) prodReviews.value = product.reviewsCount != null ? String(product.reviewsCount) : '';
+              editorDeAmazon(product);
               captureFormBaseline(product);
               if (prodSpecs) prodSpecs.value = specsToText(product.specs);
               if (window.tradylorCustomFields) window.tradylorCustomFields.setFormValues(product.extra);
@@ -6680,7 +6696,7 @@ function renderTableRows(products, resetPage = true) {
         const alta = await aliAltaOculta([product], chosen);
         if (btn) btn.disabled = false;
         if (!alta.error && !alta.simulado) { await reloadProductsTable(); aliInvalidateEstado(); renderAliCatalog(); }
-        reportAliImport({ alta }, 'Ficha oculta preparada');
+        reportAliImport({ alta }, 'Producto añadido');
         if (alta.error && !chosen) aliCatAssign?.focus();
         return { ok: !alta.error, message: alta.error };
       }
@@ -7060,7 +7076,8 @@ function renderTableRows(products, resetPage = true) {
           }) ||
           Boolean(product.image && imageKeys.has(aliNormKey(product.image)));
 
-        if (!imported) {
+        // Amazon: el ASIN basta. Por parecido de título, otra variante o el mismo modelo de otra red saldrían como ya añadidos.
+        if (!imported && !aliTemporal(product)) {
           const aliTitleKey = aliNormTitle(product.title);
           if (aliTitleKey && titleKeys.has(`t:${aliTitleKey}`)) {
             imported = true;
@@ -7326,7 +7343,7 @@ function renderTableRows(products, resetPage = true) {
                     .join('')}
                   <td class="aff-num">${aliConditionBadge(product)}</td>
                     <td class="aff-actions">
-                      <button type="button" class="${addBtnClass}" data-ac-import="${index}"${yaAnadido ? ' disabled title="Ya está en el catálogo"' : aliTemporal(product) ? ' title="Prepara una ficha oculta, sin contenido de Amazon, para revisarla antes de publicarla"' : ''}>${yaAnadido ? 'Añadido' : aliTemporal(product) ? 'Preparar' : 'Añadir'}</button>
+                      <button type="button" class="${addBtnClass}" data-ac-import="${index}"${yaAnadido ? ' disabled title="Ya está en el catálogo"' : aliTemporal(product) ? ' title="Se añade a la categoría destino y queda oculta en la tienda hasta que la revises y la publiques"' : ''}>${yaAnadido ? 'Añadido' : 'Añadir'}</button>
                       <button type="button" class="btn-danger-ghost btn-sm" data-ac-remove="${index}" title="Quitar de la tabla">✕</button>
                       <button type="button" class="aff-caret" data-ac-toggle="${index}" aria-label="Ver todos los datos">▸</button>
                     </td>
@@ -7471,7 +7488,9 @@ function renderTableRows(products, resetPage = true) {
       // Con una subcategoría destino elegida y nada escrito, se buscan los términos ya preparados de esa subcategoría.
       const elegida = aliChosenCategory();
       const destino = elegida?.subcategoryId || '';
-      return { texto: query || (destino ? elegida.subName : ''), query, destino, q, catL1, catL2, red: aliSyncNetwork?.value || '', minPrice: de('aliFPriceMin'), maxPrice: de('aliFPriceMax') };
+      // Sólo la categoría destino: Amazon explora sus subcategorías; las demás redes, sus búsquedas generales.
+      const ambito = !query && !destino ? elegida?.categoryId || '' : '';
+      return { texto: query || (destino ? elegida.subName : ''), query, destino, ambito, ambitoNombre: ambito ? elegida.name : '', q, catL1, catL2, red: aliSyncNetwork?.value || '', minPrice: de('aliFPriceMin'), maxPrice: de('aliFPriceMax') };
     }
     const aliRedLabel = (id) => (networksCache || []).find((n) => n.id === id)?.name || id;
 
@@ -7484,8 +7503,8 @@ function renderTableRows(products, resetPage = true) {
       hint.textContent = c.texto
         ? `La tabla filtra lo ya descargado. «Sincronizar» ${c.query ? `buscará «${c.texto.slice(0, 60)}»` : `buscará productos para la subcategoría destino «${c.texto}»`} en ${donde}${c.query && c.destino && (!c.red || c.red === 'amazon') ? '; en Amazon, sólo en el departamento de la subcategoría destino' : ''}.`
         : c.red === 'amazon'
-          ? 'Para buscar en Amazon, escribe palabras, un ASIN o una URL de Amazon.es en «Buscar», o elige una «Subcategoría destino», y pulsa «Sincronizar».'
-          : `Sin texto, «Sincronizar» refresca las búsquedas generales en ${donde}.`;
+          ? `Sin texto, «Sincronizar» explora Amazon poco a poco: unas pocas búsquedas por ${c.ambito ? `las subcategorías de «${c.ambitoNombre}»` : 'tus subcategorías'}, y cada vez sigue por donde iba. Para algo concreto, escribe palabras, un ASIN o una URL de Amazon.es en «Buscar», o elige una «Subcategoría destino».`
+          : `Sin texto, «Sincronizar» refresca las búsquedas generales en ${donde}${c.red ? '' : `; en Amazon explora unas pocas subcategorías${c.ambito ? ` de «${c.ambitoNombre}»` : ''} cada vez`}.`;
     }
 
     /** Pide candidatos a las redes y repinta la tabla. Aquí no se crea ninguna ficha. */
@@ -7496,7 +7515,7 @@ function renderTableRows(products, resetPage = true) {
         body: JSON.stringify({
           networkId: consulta.red || undefined,
           ...(consulta.texto ? { query: consulta.query || undefined, destino: consulta.destino || undefined, minPrice: consulta.minPrice || undefined, maxPrice: consulta.maxPrice || undefined, page: pagina }
-            : pagina > 1 ? { append: true, page: pagina } : {}),
+            : { ambito: consulta.ambito || undefined, minPrice: consulta.minPrice || undefined, maxPrice: consulta.maxPrice || undefined, ...(pagina > 1 ? { append: true, page: pagina } : {}) }),
         }),
       });
       const data = await res.json();
@@ -7585,7 +7604,7 @@ function renderTableRows(products, resetPage = true) {
     /** «Cargar más»: la página siguiente de lo último que se pidió; si se ha cambiado el texto o la red, es una búsqueda nueva. */
     btnAliMore?.addEventListener('click', () => {
       const c = aliConsultaActual();
-      const sigue = aliBusqueda && aliBusqueda.red === c.red && aliBusqueda.texto === c.texto && (aliBusqueda.destino || '') === c.destino;
+      const sigue = aliBusqueda && aliBusqueda.red === c.red && aliBusqueda.texto === c.texto && (aliBusqueda.destino || '') === c.destino && (aliBusqueda.ambito || '') === c.ambito;
       // Sin nada pedido en esta sesión, la página 1 de las búsquedas generales es la que ya está en la tabla.
       const pagina = sigue ? aliBusqueda.pagina + 1 : c.texto || aliBusqueda ? 1 : 2;
       return syncAliCatalogUI(c.red, sigue ? aliBusqueda : c, pagina);
@@ -7842,11 +7861,11 @@ function renderTableRows(products, resetPage = true) {
     }
 
     /**
-     * Prepara fichas OCULTAS (sin contenido de Amazon) en la categoría elegida. Con el permiso cerrado el servidor sólo simula: devuelve lo
+     * Añade fichas OCULTAS (sin contenido de Amazon) en la categoría elegida; el servidor pide a la vez su información completa. Con el permiso cerrado el servidor sólo simula: devuelve lo
      * que crearía y por qué no lo ha hecho.
      */
     async function aliAltaOculta(products, chosen) {
-      if (!chosen || !chosen.categoryId) return { error: 'Elige antes la categoría destino: las fichas de Amazon se preparan ya clasificadas.' };
+      if (!chosen || !chosen.categoryId) return { error: 'Elige antes la categoría destino: los productos de Amazon se añaden ya clasificados.' };
       try {
         const res = await fetch('/api/admin/catalog/alta-oculta', {
           method: 'POST',
@@ -7854,9 +7873,9 @@ function renderTableRows(products, resetPage = true) {
           body: JSON.stringify({ network: products[0].network, externalIds: products.map((p) => p.externalId), categoryId: chosen.categoryId, subcategoryId: chosen.subcategoryId }),
         });
         const data = await res.json();
-        return data.success ? data : { error: data.message || 'No se pudo preparar el alta.' };
+        return data.success ? data : { error: data.message || 'No se pudo añadir.' };
       } catch {
-        return { error: 'Fallo de red al preparar el alta.' };
+        return { error: 'Fallo de red al añadir.' };
       }
     }
 
@@ -7867,8 +7886,9 @@ function renderTableRows(products, resetPage = true) {
       const donde = `«${alta.categoria}${alta.subcategoria ? ` › ${alta.subcategoria}` : ''}»`;
       return [
         alta.simulado
-          ? `SIMULACIÓN, no se ha guardado nada: se prepararían ${n} ficha${n === 1 ? '' : 's'} oculta${n === 1 ? '' : 's'} en ${donde}${alta.motivo ? ` (${alta.motivo})` : ''}.`
-          : `${n} ficha${n === 1 ? '' : 's'} oculta${n === 1 ? '' : 's'} en ${donde}, pendiente${n === 1 ? '' : 's'} de revisión. No se ve${n === 1 ? '' : 'n'} en la tienda.`,
+          ? `SIMULACIÓN, no se ha guardado nada: se añadiría${n === 1 ? '' : 'n'} ${n} ficha${n === 1 ? '' : 's'} oculta${n === 1 ? '' : 's'} en ${donde}${alta.motivo ? ` (${alta.motivo})` : ''}.`
+          : `${n} ficha${n === 1 ? '' : 's'} añadida${n === 1 ? '' : 's'} en ${donde}, pendiente${n === 1 ? '' : 's'} de revisión. No se ve${n === 1 ? '' : 'n'} en la tienda.`,
+        alta.completado ? `Información de Amazon recibida de ${alta.completado.recibidos} de ${n}: ábrela${n === 1 ? '' : 's'} en el editor para completarla${n === 1 ? '' : 's'}.${alta.completado.motivo ? ` ${alta.completado.motivo} Se volverá a pedir al abrirla${n === 1 ? '' : 's'}.` : ''}` : '',
         alta.duplicados.length ? `${alta.duplicados.length} ya estaba${alta.duplicados.length === 1 ? '' : 'n'} en el catálogo.` : '',
         ...alta.rechazados.map((r) => `${r.externalId}: ${r.motivo}`),
       ].filter(Boolean).join(' ');
@@ -7879,7 +7899,7 @@ function renderTableRows(products, resetPage = true) {
       const parts = [];
       const alta = result.alta;
       if (alta && !result.ok && !result.duplicates && !result.failed) {
-        showAliStatus(alta.error ? 'error' : alta.simulado || alta.rechazados.length ? 'warning' : 'success', alta.error ? 'No se ha preparado' : alta.simulado ? 'Alta oculta (simulación)' : title, aliAltaTexto(alta));
+        showAliStatus(alta.error ? 'error' : alta.simulado || alta.rechazados.length ? 'warning' : 'success', alta.error ? 'No se ha añadido' : alta.simulado ? 'Alta oculta (simulación)' : title, aliAltaTexto(alta));
         return;
       }
       if (alta) notes = [...notes, `Amazon: ${aliAltaTexto(alta).replace(/\.$/, '')}`];

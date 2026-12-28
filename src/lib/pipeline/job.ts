@@ -23,6 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataFile } from '../paths';
+import { nacidaDeAltaOculta } from '../altaOculta';
 import { readProductsFromFile } from '../productStore';
 import { runProductPipeline } from './index';
 
@@ -189,7 +190,7 @@ export function startPipelineJob(
 
   const ids = (options.ids ?? []).filter(Boolean);
   const scope: 'all' | 'ids' = options.scope ?? (ids.length ? 'ids' : 'all');
-  const products = readProductsFromFile();
+  const products = readProductsFromFile().filter((p) => !nacidaDeAltaOculta(p)); // su contenido lo escribe una persona, sin IA
   const targets = scope === 'ids' ? products.filter((p) => ids.includes(p.id)) : products;
 
   if (!targets.length) {

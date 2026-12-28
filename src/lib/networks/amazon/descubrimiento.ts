@@ -13,6 +13,7 @@ import { idEnCatalogo } from '../../categoriasComerciales';
 import { loadDeletedSnapshot, matchDeletedProduct } from '../../deletedIdentity';
 import { asinDe } from '../../imagenesAmazon';
 import { readProductsFromFile } from '../../productStore';
+import { nodoPorId } from '../../taxonomia/arbol';
 import { PLAN_BUSQUEDAS, terminosPara } from '../../taxonomia/busquedas';
 import { clasificarProducto } from '../../taxonomia/clasificar';
 import { departamentoAmazon } from './categorias';
@@ -33,17 +34,32 @@ export const leerDescubrimiento = (): EstadoDescubrimientoAmazon => ({ version: 
 export interface ConsultaAmazon { clave: string; sub: string; termino: string }
 const enCatalogo = (): Set<string> => new Set(readProductsFromFile().map(asinDe).filter((a): a is string => Boolean(a)));
 
-/** Una búsqueda por subcategoría existente: antes las que menos productos tienen y las que hace más que no se buscan. */
-export function planificar(e: EstadoDescubrimientoAmazon, maximo: number, ahora: Date): ConsultaAmazon[] {
+/**
+ * Una búsqueda por subcategoría existente: antes las que menos productos tienen y las que hace más que no se buscan.
+ * `aMano`: la pide una persona desde el panel. Primero las subcategorías que hace más que no se exploran, de categorías distintas, y sin
+ * los días de espera entre rondas nocturnas: cada pulsación sigue por donde se quedó la anterior. `ambito` la limita a esas subcategorías.
+ */
+export function planificar(e: EstadoDescubrimientoAmazon, maximo: number, ahora: Date, o: { aMano?: boolean; ambito?: ReadonlySet<string> } = {}): ConsultaAmazon[] {
   const existen = new Set(getCategories().filter((c) => c.parentId).map((c) => c.id)), cuantos: Record<string, number> = {}, tiene = (sub: string) => (cuantos[idEnCatalogo(sub)] ?? 0) + (propuestos[sub] ?? 0);
   const propuestos: Record<string, number> = {};
   for (const p of readProductsFromFile() as Array<{ subcategory_id?: string; retirado?: unknown }>) if (p.subcategory_id && !p.retirado) cuantos[p.subcategory_id] = (cuantos[p.subcategory_id] ?? 0) + 1;
   for (const p of Object.values(e.asins)) propuestos[p.sub] = (propuestos[p.sub] ?? 0) + 1;
-  const ultima = (c: ConsultaAmazon) => e.consultas[c.clave]?.ultima ?? '';
-  const porSub = [...new Set(PLAN_BUSQUEDAS.map((x) => x.sub))].filter((s) => existen.has(idEnCatalogo(s))).flatMap((sub) => {
-    const libres = terminosPara('amazon', sub).map((termino) => ({ clave: `amazon|ES|${sub}|${termino}`, sub, termino })).filter((c) => disponible(e.consultas[c.clave], DESCANSO_DIAS, ahora));
-    return libres.sort((a, b) => ultima(a).localeCompare(ultima(b)) || a.clave.localeCompare(b.clave)).slice(0, 1);
+  const ultima = (c: ConsultaAmazon) => e.consultas[c.clave]?.ultima ?? '', explorada: Record<string, string> = {};
+  const porSub = [...new Set(PLAN_BUSQUEDAS.map((x) => x.sub))].filter((s) => existen.has(idEnCatalogo(s)) && (!o.ambito || o.ambito.has(s))).flatMap((sub) => {
+    const todos = terminosPara('amazon', sub).map((termino) => ({ clave: `amazon|ES|${sub}|${termino}`, sub, termino }));
+    explorada[sub] = todos.map(ultima).sort().at(-1) ?? '';
+    return todos.filter((c) => disponible(e.consultas[c.clave], o.aMano ? 0 : DESCANSO_DIAS, ahora)).sort((a, b) => ultima(a).localeCompare(ultima(b)) || a.clave.localeCompare(b.clave)).slice(0, 1);
   });
+  if (o.aMano) {
+    const padre = (sub: string) => nodoPorId(sub)?.padre ?? sub, categoria: Record<string, string> = {}, elegidas: ConsultaAmazon[] = [];
+    for (const [sub, en] of Object.entries(explorada)) if (en > (categoria[padre(sub)] ?? '')) categoria[padre(sub)] = en;
+    while (elegidas.length < maximo && porSub.length) {
+      const usada = (c: ConsultaAmazon) => (elegidas.some((x) => padre(x.sub) === padre(c.sub)) ? 1 : 0);
+      porSub.sort((a, b) => explorada[a.sub].localeCompare(explorada[b.sub]) || usada(a) - usada(b) || (categoria[padre(a.sub)] ?? '').localeCompare(categoria[padre(b.sub)] ?? '') || tiene(a.sub) - tiene(b.sub) || a.clave.localeCompare(b.clave));
+      elegidas.push(porSub.shift()!);
+    }
+    return elegidas;
+  }
   return porSub.sort((a, b) => tiene(a.sub) - tiene(b.sub) || ultima(a).localeCompare(ultima(b)) || a.clave.localeCompare(b.clave)).slice(0, maximo);
 }
 
@@ -86,6 +102,30 @@ export async function rondaAmazon(o: { ahora?: Date; fetchImpl?: typeof fetch; m
   escribirJson(ARCHIVO, e);
   if (r.estado === 'ok') r.mensaje = `${r.consultas} búsqueda(s), ${r.nuevos} ASIN nuevo(s) para revisar${sinCupo ? '; se paró al agotar el presupuesto' : ''}.`;
   return r;
+}
+
+export const BUSQUEDAS_POR_PULSACION = 3;
+export interface Exploracion { hechas: Array<ConsultaAmazon & { pagina: number; recibidos: number }>; hayMas: boolean }
+
+/**
+ * «Sincronizar» Amazon sin escribir nada, pedido por una persona (permiso `consulta_manual`): unas pocas búsquedas repartidas entre las
+ * subcategorías, que cada pulsación continúa. Es una SELECCIÓN; Amazon no permite recorrer su catálogo. Aquí sólo se guarda por qué página va
+ * cada término: ni un ASIN ni un dato de producto. `buscar` devuelve los ASIN recibidos, o null si la consulta no ha salido bien.
+ */
+export async function explorarAMano(buscar: (c: ConsultaAmazon, pagina: number) => Promise<string[] | null>, o: { ambito?: ReadonlySet<string>; ahora?: Date; maximo?: number } = {}): Promise<Exploracion> {
+  const ahora = o.ahora ?? new Date(), publicados = enCatalogo(), vistos = new Set<string>(), hechas: Exploracion['hechas'] = [];
+  for (const c of planificar(leerDescubrimiento(), o.maximo ?? BUSQUEDAS_POR_PULSACION, ahora, { aMano: true, ambito: o.ambito })) {
+    const { pagina } = paginaSiguiente(leerDescubrimiento().consultas[c.clave], 'amazon', POR_PAGINA, ahora);
+    const asins = await buscar(c, pagina);
+    if (!asins) break; // un fallo no avanza: la próxima vez se repite
+    const nuevos = asins.filter((a) => !publicados.has(a) && !vistos.has(a)).length;
+    asins.forEach((a) => vistos.add(a));
+    const e = leerDescubrimiento(); // se relee: la búsqueda ha tardado y otra pulsación pudo avanzar
+    e.consultas[c.clave] = trasPagina(e.consultas[c.clave], { pagina, tamano: POR_PAGINA, recibidos: asins.length, nuevos }, 'amazon', MAX_PAGINA, ahora);
+    escribirJson(ARCHIVO, e);
+    hechas.push({ ...c, pagina, recibidos: asins.length });
+  }
+  return { hechas, hayMas: planificar(leerDescubrimiento(), 1, ahora, { aMano: true, ambito: o.ambito }).length > 0 };
 }
 
 /** ASIN propuestos para una subcategoría que aún no están en el catálogo (los más recientes antes). */

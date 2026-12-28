@@ -15,11 +15,12 @@ import { getConnector } from './networks';
 import { puertaAmazon } from './networks/amazon/puertas';
 import { leerVigilanciaAmazon } from './networks/amazon/vigilancia';
 import { DATA_FILE_PATH, readProductsFromFile, updateCatalog, type Product } from './productStore';
+import { FAMILIA_EN_CLARO, caracteristicasPendientes } from './specsView';
 import { getAmazonAssociateTag } from '../utils/amazon';
 
 type Any = Record<string, any>;
 export interface Requisito { id: string; texto: string; cumple: boolean; /** Qué falta, o de dónde sale la comprobación. */ detalle: string }
-export interface Revision { id: string; titulo: string; requisitos: Requisito[]; lista: boolean; permiso: { abierta: boolean; motivo: string }; publicada: boolean }
+export interface Revision { id: string; titulo: string; requisitos: Requisito[]; /** Mejoran la ficha, pero no impiden publicarla. */ recomendados: Requisito[]; lista: boolean; permiso: { abierta: boolean; motivo: string }; publicada: boolean }
 
 const MIN_TITULO = 15, MIN_DESCRIPCION = 120, PALABRAS_SEGUIDAS = 8;
 const plano = (t: unknown): string[] => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -30,7 +31,7 @@ export function copiaTexto(propio: string, ajeno: string): boolean {
   for (let i = 0; i + n <= b.length; i++) if (texto.includes(` ${b.slice(i, i + n).join(' ')} `)) return true;
   return false;
 }
-const textos = (p: Any): string[] => [p.title, p.title_short, p.description, p.verdict, p.techSheet, ...(p.pros ?? []), ...(p.cons ?? []), ...Object.entries(p.specs ?? {}).flat()].filter((x): x is string => typeof x === 'string' && Boolean(x.trim()));
+export const textosPropios = (p: Any): string[] => [p.title, p.title_short, p.description, p.verdict, p.techSheet, ...(p.pros ?? []), ...(p.cons ?? []), ...Object.entries(p.specs ?? {}).flat()].filter((x): x is string => typeof x === 'string' && Boolean(x.trim()));
 
 /** Enlace permanente a Amazon.es del mismo ASIN con la etiqueta de TREIDILOR. El oficial de la API no se guarda: se pide al salir (`enlaces.ts`). */
 export function revisarEnlace(enlace: unknown, asin: string | undefined): string {
@@ -42,16 +43,36 @@ export function revisarEnlace(enlace: unknown, asin: string | undefined): string
   return '';
 }
 
+const R = (id: string, texto: string, falta: string, bien = 'Correcto.'): Requisito => ({ id, texto, cumple: !falta, detalle: falta || bien });
+
+/** Títulos y características que Amazon dio de este producto y siguen en memoria. */
+export function textosOficiales(asin: string | undefined): string[] {
+  const i = asin ? getConnector('amazon')?.oficial?.(asin)?.item : undefined;
+  return i ? [i.titulo, ...i.caracteristicas].filter(Boolean) : [];
+}
+
+/** Lo que completa la ficha según su tipo de producto. Todo contenido propio: aquí no se rellena nada con lo de Amazon. */
+export function recomendadosDe(p: Product): Requisito[] {
+  const x = p as Any, provisional = /pendiente de revisi[oó]n/i.test(p.title), n = (l: unknown) => (Array.isArray(l) ? l.filter(Boolean).length : 0);
+  const { family, faltan } = caracteristicasPendientes(p), specs = Object.keys(x.specs ?? {}).length, otras = n(x.alternative_product_ids);
+  return [
+    R('marca', 'Marca', String(x.brand ?? '').trim() ? '' : 'Sin marca.'),
+    R('caracteristicas', 'Características técnicas', provisional ? 'Escribe antes el título: de él depende qué características tocan.' : faltan.length ? `Faltan para ${FAMILIA_EN_CLARO[family!] ?? family}: ${faltan.join(', ')}.` : specs || String(x.techSheet ?? '').trim() ? '' : 'Sin características ni ficha técnica.'),
+    R('veredicto', 'Veredicto editorial', String(x.verdict ?? '').trim() ? '' : 'Sin veredicto.'),
+    R('pros', 'Puntos fuertes y a considerar', n(x.pros) && n(x.cons) ? '' : `${n(x.pros)} a favor y ${n(x.cons)} en contra: hace falta al menos uno de cada.`),
+    R('foto', 'Foto propia', [x.image, ...(x.gallery ?? [])].filter(Boolean).some((f) => !esIlustracion(f) && !esImagenDeAmazon(f)) ? '' : 'Sin foto propia: se verá la ilustración de la categoría.'),
+    R('alternativas', 'Alternativas vinculadas', otras ? '' : 'Ninguna.', `${otras}.`),
+  ];
+}
+
 export function requisitosDe(p: Product, productos: Product[]): Requisito[] {
   const x = p as Any, asin = asinDe(p), categorias = getCategories();
   const cat = categorias.find((c) => c.id === x.category_id && !c.parentId), sub = categorias.find((c) => c.id === x.subcategory_id && c.parentId === x.category_id);
-  const oficial = getConnector('amazon')?.temporales?.().find((t) => t.externalId === asin);
-  const ajenos = oficial ? [oficial.title, oficial.description, ...(Array.isArray((oficial as Any).features) ? (oficial as Any).features : [])].map(String).filter(Boolean) : [];
-  const propios = textos(x), copiado = propios.some((t) => ajenos.some((a) => copiaTexto(t, a))), afirma = propios.filter(afirmaDatoDeAmazon);
+  const ajenos = textosOficiales(asin), oficial = ajenos.length > 0;
+  const propios = textosPropios(x), copiado = propios.some((t) => ajenos.some((a) => copiaTexto(t, a))), afirma = propios.filter(afirmaDatoDeAmazon);
   const repetida = productos.find((q) => q.id !== p.id && asin && asinDe(q) === asin && esAmazonRestringido(q));
   const enlace = revisarEnlace(x.affiliateUrl, asin), vigilada = leerVigilanciaAmazon().items[p.id];
   const fotos = [x.image, ...(x.gallery ?? [])].filter(Boolean), ajena = fotos.some(esImagenDeAmazon);
-  const R = (id: string, texto: string, falta: string, bien = 'Correcto.'): Requisito => ({ id, texto, cumple: !falta, detalle: falta || bien });
   return [
     R('titulo', 'Título propio', /pendiente de revisi[oó]n/i.test(p.title) || p.title.trim().length < MIN_TITULO ? `Escribe un título propio de al menos ${MIN_TITULO} letras.` : ''),
     R('descripcion', 'Descripción propia', String(p.description ?? '').trim().length < MIN_DESCRIPCION ? `Escribe una descripción propia de al menos ${MIN_DESCRIPCION} letras (tiene ${String(p.description ?? '').trim().length}).` : ''),
@@ -72,7 +93,7 @@ export function revisar(id: string): Revision {
   const oculta = esAltaOculta(p), publicada = !(p as Any).retirado && (p as Any).altaOculta === true;
   if (!oculta && !publicada) throw new Error('Esta ficha no viene del alta oculta de Amazon.');
   const requisitos = requisitosDe(p, productos), puerta = puertaAmazon('publicacion');
-  return { id, titulo: p.title, requisitos, lista: requisitos.every((r) => r.cumple), permiso: { abierta: puerta.abierta, motivo: puerta.motivos.join('; ') }, publicada };
+  return { id, titulo: p.title, requisitos, recomendados: recomendadosDe(p), lista: requisitos.every((r) => r.cumple), permiso: { abierta: puerta.abierta, motivo: puerta.motivos.join('; ') }, publicada };
 }
 
 /** `confirmado`: la persona declara que el contenido es propio. Sin eso, o con el permiso cerrado, no escribe nada. */

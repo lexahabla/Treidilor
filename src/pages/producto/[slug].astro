@@ -358,6 +358,12 @@ const productSchema = {
 
         {esIlustracion(product.image) && <p class="gallery-note">Imagen ilustrativa. Las fotos del producto están en Amazon.</p>}
 
+        {/* Vistas oficiales de Amazon: las pone el navegador, de paso (scripts/imagenesOficiales.ts). Sin su permiso, esto no existe. */}
+        {!hasGalleryCarousel && 'data-imagen-oficial' in atributosImagenOficial(product) && (
+          <div class="product-thumbs" data-vistas-oficiales hidden>
+            <template><button type="button" class="product-thumb"><img alt="" loading="lazy" /></button></template>
+          </div>
+        )}
         {/* Galería de imágenes/vídeos: miniaturas que cambian la imagen principal */}
         {hasGalleryCarousel && (
           <div class="product-thumbs" id="productThumbs">

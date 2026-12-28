@@ -24,7 +24,7 @@ import { departamentoAmazon } from '../amazon/categorias';
 import { MAX_ASIN, MAX_PAGINA, getItems, searchItems } from '../amazon/cliente';
 import { comprobarConexion, type ComprobacionAmazon } from '../amazon/comprobacion';
 import { resolverCredencialesAmazon } from '../amazon/credenciales';
-import { AlmacenContenido, VIGENCIA_MS } from '../amazon/contenido';
+import { AlmacenContenido, VIGENCIA_MS, type ItemVigente } from '../amazon/contenido';
 import { conCupoAmazon, motivoSinCupo } from '../amazon/cupo';
 import { AmazonCreatorsError } from '../amazon/errores';
 import { RECURSOS, type ItemAmazon } from '../amazon/items';
@@ -49,6 +49,9 @@ export class AmazonConnector implements NetworkConnector {
   readonly porPagina = 10; // máximo de SearchItems
   readonly maxPaginas = MAX_PAGINA;
   private readonly consultado = new AlmacenContenido();
+  /** Información completa de los productos añadidos o abiertos en el editor: aparte, porque una búsqueda posterior trae menos campos. */
+  private readonly completos = new AlmacenContenido();
+  private readonly completando = new Map<string, Promise<void>>();
   /** Consultas manuales recientes o en curso → ASIN que devolvieron. */
   private readonly recientes = new Map<string, { en: number; asins: Promise<string[]> }>();
 
@@ -144,7 +147,29 @@ export class AmazonConnector implements NetworkConnector {
 
   olvidar(ids?: string[]): number {
     if (!ids) this.recientes.clear();
+    this.completos.olvidar(ids);
     return this.consultado.olvidar(ids);
+  }
+
+  /** Una llamada cada 10 ASIN, sólo por los que faltan o tienen la oferta caducada (1 h). La pide una persona: mismo permiso y cupo que buscar. */
+  async completar(ids: string[]): Promise<void> {
+    const puerta = puertaAmazon('consulta_manual'), { credenciales, motivo } = resolverCredencialesAmazon();
+    if (!puerta.abierta) throw new ConnectorError(this.networkId, `Amazon no se consulta: ${puerta.motivos.join('; ')}.`);
+    if (!credenciales) throw new ConnectorError(this.networkId, motivo);
+    const pendientes = [...new Set(ids)].filter((a) => !this.completos.ofertaVigente([a], Date.now()));
+    const nuevos = pendientes.filter((a) => !this.completando.has(a));
+    for (let i = 0; i < nuevos.length; i += MAX_ASIN) {
+      const lote = nuevos.slice(i, i + MAX_ASIN);
+      const p = conCupoAmazon('panel', 4, () => getItems(lote, { credenciales, recursos: RECURSOS.completa })).then((r) => { this.completos.guardar(r.items, Date.now()); this.completos.olvidar(r.ausentes); }).finally(() => lote.forEach((a) => this.completando.delete(a)));
+      lote.forEach((a) => this.completando.set(a, p));
+      await p; // de una en una: si una falla o se acaba el cupo, no se gastan las siguientes
+    }
+    await Promise.all(pendientes.map((a) => this.completando.get(a)));
+  }
+
+  oficial(id: string): ItemVigente | undefined {
+    if (!puertaAmazon('consulta_manual').abierta && !puertaAmazon('sincronizacion_masiva').abierta) { this.olvidar(); return undefined; }
+    return this.completos.vigente(id, Date.now()) ?? this.consultado.vigente(id, Date.now());
   }
 
   async search(params: UnifiedSearchParams): Promise<UnifiedProduct[]> {

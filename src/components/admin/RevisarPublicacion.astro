@@ -19,9 +19,10 @@
   let id = '', lista_ = false;
   const pedir = async (accion: string) => (await fetch('/api/admin/catalog/publicar-amazon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, accion, confirmado: casilla.checked }) })).json();
   const activar = () => { publicar.disabled = !lista_ || !casilla.checked; };
-  const pintar = (r: { titulo: string; lista: boolean; publicada: boolean; permiso: { abierta: boolean; motivo: string }; requisitos: Array<{ texto: string; cumple: boolean; detalle: string }> }) => {
+  interface Falta { texto: string; cumple: boolean; detalle: string }
+  const pintar = (r: { titulo: string; lista: boolean; publicada: boolean; permiso: { abierta: boolean; motivo: string }; requisitos: Falta[]; recomendados?: Falta[] }) => {
     q('[data-rp-nombre]').textContent = r.titulo; lista_ = r.lista && !r.publicada;
-    lista.replaceChildren(...r.requisitos.map((x) => { const li = document.createElement('li'), a = document.createElement('strong'), b = document.createElement('span'); li.className = x.cumple ? 'bien' : 'falta'; a.textContent = `${x.cumple ? '✓' : '✗'} ${x.texto}`; b.textContent = x.detalle; li.append(a, b); return li; }));
+    lista.replaceChildren(...[...r.requisitos.map((x) => ({ ...x, opcional: false })), ...(r.recomendados ?? []).map((x) => ({ ...x, opcional: true }))].map((x) => { const li = document.createElement('li'), a = document.createElement('strong'), b = document.createElement('span'); li.className = x.cumple ? 'bien' : x.opcional ? '' : 'falta'; a.textContent = `${x.cumple ? '✓' : x.opcional ? '○' : '✗'} ${x.texto}${x.opcional ? ' (recomendado)' : ''}`; b.textContent = x.detalle; li.append(a, b); return li; }));
     publicar.textContent = r.permiso.abierta ? 'Publicar' : 'Probar sin publicar';
     estado.textContent = r.publicada ? 'Ya está publicada.' : r.permiso.abierta ? '' : `Ahora sólo se puede probar: ${r.permiso.motivo}.`; activar();
   };

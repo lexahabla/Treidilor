@@ -1,7 +1,7 @@
 /**
  * TREIDILOR — ALTA OCULTA DE FICHAS CON CONTENIDO DE TERCEROS QUE NO SE PUEDE GUARDAR (hoy, Amazon)
  *
- * Convierte resultados TEMPORALES del catálogo unificado en fichas RETIRADAS del escaparate (`retirado`, el mismo mecanismo de la
+ * Es lo que hace «Añadir» con un producto de Amazon. Convierte resultados TEMPORALES del catálogo unificado en fichas RETIRADAS del escaparate (`retirado`, el mismo mecanismo de la
  * reverificación: catalog.ts no las sirve). Sólo guarda lo que se puede conservar: ASIN, enlace de afiliado propio (`/dp/ASIN?tag=…`; el de la
  * API caduca a las 24 h y no se guarda, ver `networks/amazon/enlaces.ts`) y categoría de TREIDILOR. Ni título, descripción, imágenes, precio o disponibilidad de Amazon, ni IA, ni descarga de la página: el contenido lo
  * escribe después una persona en la revisión editorial. Aquí no se publica nada.

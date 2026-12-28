@@ -5,7 +5,7 @@
  */
 import { parametroTactil } from './amazonOficial';
 
-interface Imagen { url: string; enlace: string; caducaEn: string }
+interface Imagen { url: string; otras?: string[]; enlace: string; caducaEn: string }
 const RENOVAR_ANTES_MS = 30 * 60_000;
 const LOTE = 10;
 const ATRIBUTOS = ['href', 'target', 'rel', 'aria-label', 'title', 'tabindex', 'aria-hidden'];
@@ -34,8 +34,21 @@ export function montarImagenesOficiales(): void {
     ATRIBUTOS.forEach((n, i) => { const v = valores[i]; if (v === null) a.removeAttribute(n); else a.setAttribute(n, v); });
     a.classList.toggle('foto-amazon', Boolean(enlace));
   };
+  /** Las demás vistas, en la galería de miniaturas de siempre (la página deja su plantilla sólo con el permiso abierto). */
+  const miniaturas = (img: HTMLImageElement, urls: string[]) => {
+    const caja = img.closest('.product-gallery')?.querySelector<HTMLElement>('[data-vistas-oficiales]'), plantilla = caja?.querySelector('template'); if (!caja || !plantilla) return;
+    caja.querySelectorAll('.product-thumb').forEach((x) => x.remove());
+    caja.hidden = urls.length < 2; if (caja.hidden) return;
+    urls.forEach((url, n) => {
+      const b = plantilla.content.firstElementChild!.cloneNode(true) as HTMLElement, foto = b.querySelector('img')!;
+      foto.referrerPolicy = 'no-referrer'; foto.src = url; foto.onerror = () => b.remove();
+      b.classList.toggle('is-active', n === 0); b.setAttribute('aria-label', `Ver imagen ${n + 1} de ${urls.length}`);
+      b.addEventListener('click', () => { img.src = url; caja.querySelectorAll('.product-thumb').forEach((x) => x.classList.toggle('is-active', x === b)); });
+      caja.append(b);
+    });
+  };
   const ilustracion = (img: HTMLImageElement) => {
-    vence.delete(img);
+    vence.delete(img); miniaturas(img, []);
     if (!img.dataset.ilustracion) return;
     img.src = img.dataset.ilustracion;
     img.alt = img.dataset.altIlustracion ?? '';
@@ -48,7 +61,7 @@ export function montarImagenesOficiales(): void {
     img.src = i.url;
     img.alt = img.dataset.altIlustracion.replace(/^Ilustración:\s*/, '');
     vence.set(img, Date.parse(i.caducaEn));
-    nota(img, i.enlace); enlazar(img, i.enlace);
+    nota(img, i.enlace); enlazar(img, i.enlace); miniaturas(img, [i.url, ...(i.otras ?? [])]);
   };
 
   const pedir = async () => {

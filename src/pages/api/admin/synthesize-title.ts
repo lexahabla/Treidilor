@@ -6,6 +6,8 @@ import {
   synthesizeTitleLocally,
 } from '../../../lib/ai';
 
+import { noEnviarAIA } from '../../../lib/editorAmazon';
+
 export const prerender = false;
 
 /**
@@ -50,7 +52,7 @@ export const POST: APIRoute = async ({ request }) => {
 
     const localTitle = synthesizeTitleLocally(title);
 
-    if (!hasTextCredentials()) {
+    if (!hasTextCredentials() || noEnviarAIA({ textos: [title, body?.description] })) {
       return jsonResponse({ success: true, title: localTitle || title, source: 'local' }, 200);
     }
 

@@ -16,7 +16,9 @@
  *       - { destino } id de una subcategoría de TREIDILOR: sin query busca sus
  *         términos (uno por página); con query, acota Amazon a su departamento
  *       - sin query: sincronización general por keywords; { append, page } pide
- *         sólo esa página de cada una («Cargar más»).
+ *         sólo esa página de cada una («Cargar más»). Amazon no se sincroniza
+ *         entero: explora unas pocas subcategorías y cada petición continúa
+ *         donde quedó la anterior; { ambito } (id de categoría) la limita a ella.
  *      Los candidatos quedan en la tabla: aquí no se crea ninguna ficha.
  *
  * DELETE /api/admin/catalog
@@ -40,11 +42,12 @@ import { getConnectedNetworkIds } from '../../../../lib/networks/credentials';
 import { getConnector } from '../../../../lib/networks';
 import { canonicalToUnified } from '../../../../lib/networks/connectors/base';
 import { buscarConEstado, type EstadoConector } from '../../../../lib/networks/estado';
-import { propuestosPara } from '../../../../lib/networks/amazon/descubrimiento';
+import { explorarAMano, propuestosPara } from '../../../../lib/networks/amazon/descubrimiento';
+import { puertaAmazon } from '../../../../lib/networks/amazon/puertas';
 import { cupoAmazon } from '../../../../lib/networks/amazon/cupo';
 import { DEPARTAMENTOS, departamentoAmazon } from '../../../../lib/networks/amazon/categorias';
 import { idEnArbol } from '../../../../lib/categoriasComerciales';
-import { nodoPorId } from '../../../../lib/taxonomia/arbol';
+import { TAXONOMIA, nodoPorId } from '../../../../lib/taxonomia/arbol';
 import { terminosPara } from '../../../../lib/taxonomia/busquedas';
 import { storeTierOf } from '../../../../utils/aliCatalogFilters';
 import { CATALOG_KEYWORDS } from '../../../../lib/networks/connectors/aliexpress';
@@ -240,13 +243,13 @@ export const DELETE: APIRoute = async ({ request }) => {
   }
 };
 
-interface CuerpoSync { append?: boolean; page?: number; networkId?: string; query?: string; destino?: string; minPrice?: number; maxPrice?: number; storeTier?: string; storeOfficial?: string }
+interface CuerpoSync { append?: boolean; page?: number; networkId?: string; query?: string; destino?: string; ambito?: string; minPrice?: number; maxPrice?: number; storeTier?: string; storeOfficial?: string }
 
 /** Con uno de estos estados, repetir la petición con otra palabra daría lo mismo (y gastaría cupo). */
 const SIN_REMEDIO = new Set(['desactivada', 'sin_configurar', 'credenciales_rechazadas', 'no_elegible', 'mercado_no_soportado', 'sin_conector', 'bloqueado']);
 const POR_PAGINA = 50;
 
-interface ResultadoRed { estado: EstadoConector; productos: CanonicalAffiliateProduct[]; hayMas: boolean; temporal: boolean; /** Lo que se ha buscado en esta red. */ texto?: string }
+interface ResultadoRed { estado: EstadoConector; productos: CanonicalAffiliateProduct[]; hayMas: boolean; temporal: boolean; /** Lo que se ha buscado en esta red. */ texto?: string; /** Subcategorías exploradas (Amazon, sin texto). */ explorado?: string[] }
 
 /** Busca UN texto en UNA red. */
 async function buscarEnRed(networkId: string, params: UnifiedSearchParams): Promise<ResultadoRed> {
@@ -271,8 +274,26 @@ async function buscarSubcategoria(networkId: string, params: UnifiedSearchParams
   return { ...r, hayMas: r.hayMas || (n + 1 < terminos.length && !SIN_REMEDIO.has(r.estado.estado)) };
 }
 
-/** Sincronización general (sin texto): lo mismo de siempre, una página de cada keyword del catálogo. */
-async function sincronizarRed(networkId: string, append: boolean, page?: number): Promise<ResultadoRed> {
+/** Amazon sin texto: unas pocas búsquedas repartidas por las subcategorías (todas, o las de `ambito`). */
+async function explorarAmazon(params: Pick<UnifiedSearchParams, 'minPrice' | 'maxPrice'>, ambito?: ReadonlySet<string>): Promise<ResultadoRed> {
+  const estadoDe = (estado: EstadoConector['estado'], motivo: string): EstadoConector => ({ red: 'amazon', estado, motivo, en: new Date().toISOString() });
+  const productos: CanonicalAffiliateProduct[] = [];
+  let fallo: EstadoConector | null = null;
+  const { hechas, hayMas } = await explorarAMano(async (c, pagina) => {
+    const r = await buscarEnRed('amazon', { ...params, query: c.termino, subcategoria: c.sub, page: pagina });
+    if (r.estado.estado !== 'ok' && r.estado.estado !== 'sin_resultados') { fallo = r.estado; return null; }
+    productos.push(...r.productos);
+    return r.productos.map((p) => p.externalId);
+  }, { ambito });
+  const explorado = hechas.map((h) => `${nodoPorId(h.sub)?.nombre ?? h.sub}${h.pagina > 1 ? ` (página ${h.pagina})` : ''}`);
+  const estado = productos.length ? estadoDe('ok', `${productos.length} productos.`)
+    : fallo ?? estadoDe('sin_resultados', hechas.length ? 'Amazon no ha devuelto productos para estas búsquedas.' : 'No quedan búsquedas preparadas que explorar aquí por ahora: escribe palabras, un ASIN o una URL de Amazon.es en «Buscar».');
+  return { estado, productos, hayMas: hayMas && !fallo, temporal: true, explorado };
+}
+
+/** Sincronización general (sin texto): lo mismo de siempre, una página de cada keyword del catálogo. Amazon, si se puede consultar, se explora. */
+async function sincronizarRed(networkId: string, append: boolean, page: number | undefined, o: Pick<UnifiedSearchParams, 'minPrice' | 'maxPrice'> & { ambito?: ReadonlySet<string> }): Promise<ResultadoRed> {
+  if (networkId === 'amazon' && puertaAmazon('consulta_manual').abierta) return explorarAmazon({ minPrice: o.minPrice, maxPrice: o.maxPrice }, o.ambito);
   const connector = getConnector(networkId);
   const estadoDe = (estado: EstadoConector['estado'], motivo: string): EstadoConector => ({ red: networkId, estado, motivo, en: new Date().toISOString() });
   if (networkId === 'aliexpress') {
@@ -317,11 +338,13 @@ export const POST: APIRoute = async ({ request }) => {
     return new Response(JSON.stringify({ success: false, message: 'Esta subcategoría no está en la taxonomía de búsqueda: escribe palabras en «Buscar».' }), { status: 400, headers: jsonHeaders });
   }
   const busca = Boolean(query || destino);
+  const categoria = !busca && body?.ambito ? nodoPorId(idEnArbol(String(body.ambito))) : undefined;
+  const ambito = categoria?.nivel === 1 ? new Set(TAXONOMIA.filter((n) => n.nivel === 2 && n.padre === categoria.id).map((n) => n.id)) : undefined;
 
   const comun = { page: page ?? 1, minPrice: numero(body?.minPrice), maxPrice: numero(body?.maxPrice), subcategoria: destino?.id };
   const resultados: ResultadoRed[] = await Promise.all(redes.map((id) => (query ? buscarEnRed(id, { ...comun, query })
     : destino ? buscarSubcategoria(id, { ...comun, subcategoria: destino.id })
-    : sincronizarRed(id, body?.append === true, page))));
+    : sincronizarRed(id, body?.append === true, page, { minPrice: comun.minPrice, maxPrice: comun.maxPrice, ambito }))));
   if (objetivo && !redes.length) {
     resultados.push({ estado: { red: objetivo, estado: 'sin_configurar', motivo: 'La red no está conectada o no tiene credenciales válidas.', en: new Date().toISOString() }, productos: [], hayMas: false, temporal: false });
   }
@@ -336,7 +359,8 @@ export const POST: APIRoute = async ({ request }) => {
   const guardado = !fusion || fusion.guardado;
   const ok = guardado && resultados.length > 0 && fallidas.length < resultados.length;
   const noGuardados = resultados.filter((r) => r.temporal).reduce((n, r) => n + r.productos.length, 0);
-  const consultaAmazon = busca && resultados.some((r) => r.temporal && r.estado.estado === 'ok');
+  const explorado = resultados.flatMap((r) => r.explorado ?? []);
+  const consultaAmazon = (busca || explorado.length > 0) && resultados.some((r) => r.temporal && r.estado.estado === 'ok');
   const departamento = departamentoAmazon(destino?.id);
   const message = !guardado ? fusion?.mensaje ?? 'No se pudo guardar la caché en el volumen.'
     : !resultados.length ? 'No hay ninguna red conectada.'
@@ -345,6 +369,7 @@ export const POST: APIRoute = async ({ request }) => {
         busca ? `${plural(claves.length, 'resultado', 'resultados')} de «${(query || destino!.nombre).slice(0, 80)}»` : `${plural(claves.length, 'producto recibido', 'productos recibidos')}`,
         ...(fusion ? [`${fusion.nuevos} nuevos y ${fusion.actualizados} actualizados en la lista`] : []),
         ...(noGuardados ? [`${noGuardados} de Amazon, sólo en memoria (se borran solos a las 24 h)`] : []),
+        ...(explorado.length ? [`Amazon: explorado ${explorado.map((x) => `«${x}»`).join(', ')}${categoria && ambito ? ` de «${categoria.nombre}»` : ''}; es una selección, no todo su catálogo`] : []),
         ...(consultaAmazon && departamento ? [`Amazon: sólo en «${DEPARTAMENTOS[departamento]}»`] : []),
         ...(consultaAmazon ? [`quedan ${cupoAmazon()} llamadas a mano para hoy`] : []),
       ].join(' · ') + '.';
