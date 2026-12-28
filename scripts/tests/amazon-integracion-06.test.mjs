@@ -253,3 +253,12 @@ test('panel: el botón se llama «Añadir» para todas las redes y no queda «Pr
   assert.match(panel, /if \(!imported && !aliTemporal\(product\)\) \{/, 'un producto parecido no cuenta como ya añadido');
   assert.match(panel, /\$\{yaAnadido \? 'Añadido' : 'Añadir'\}<\/button>/);
 });
+
+test('panel: la vista previa sólo enseña estrellas si hay valoración, y nunca en una ficha añadida desde Amazon', () => {
+  const panel = fs.readFileSync(path.join(import.meta.dirname, '../../src/pages/upayp1b4.astro'), 'utf8');
+  assert.match(panel, /<span id="previewStars" class="rating-stars" aria-hidden="true" hidden>/, 'ocultas de salida');
+  assert.equal(panel.match(/class="rating-stars"/g).length, 1, 'no hay otras estrellas fijas');
+  const regla = panel.match(/previewStars\.hidden = (.+);/)[1], ocultas = (valor, deAmazon = false) => new Function('editandoDeAmazon', 'prodRating', `return ${regla}`)(deAmazon, valor === undefined ? null : { value: valor });
+  for (const v of [undefined, '', '0', '-1', 'x']) assert.equal(ocultas(v), true, String(v));
+  assert.equal(ocultas('4.7'), false); assert.equal(ocultas('4.7', true), true);
+});

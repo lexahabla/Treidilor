@@ -587,7 +587,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
                 <div class="preview-content">
                   <div class="preview-merchant-row">
                     <span id="previewMerchant" class="merchant-tag" hidden></span>
-                    <span class="rating-stars" aria-hidden="true">★★★★★</span>
+                    <span id="previewStars" class="rating-stars" aria-hidden="true" hidden>★★★★★</span>
                   </div>
                   <h4 id="previewTitle" class="preview-title"></h4>
                   <div class="preview-pricing">
@@ -2466,6 +2466,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
     const previewCategory = document.getElementById('previewCategory');
     const previewBadge = document.getElementById('previewBadge');
     const previewMerchant = document.getElementById('previewMerchant');
+    const previewStars = document.getElementById('previewStars');
     const previewTitle = document.getElementById('previewTitle');
     const previewDesc = document.getElementById('previewDesc');
     const previewPrice = document.getElementById('previewPrice');
@@ -2999,6 +3000,8 @@ const h = headerConfig[initialSection] || headerConfig.products;
       }
       if (previewCategory) previewCategory.hidden = !category;
       if (previewMerchant) previewMerchant.hidden = !merchant;
+      // Sin valoración no hay estrellas. En una ficha añadida desde Amazon tampoco: su valoración no se guarda ni se enseña.
+      if (previewStars) previewStars.hidden = editandoDeAmazon || !(Number(prodRating?.value) > 0);
       if (previewDesc) previewDesc.hidden = !desc;
       if (previewPrice) previewPrice.parentElement.parentElement.hidden = price <= 0;
 
@@ -3055,6 +3058,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
       prodBadge,
       prodDescription,
       prodPros,
+      prodRating,
     ].forEach((el) => {
       if (el) el.addEventListener('input', updatePreview);
     });
