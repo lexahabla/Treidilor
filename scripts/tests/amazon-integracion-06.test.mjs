@@ -254,11 +254,14 @@ test('panel: el botón se llama «Añadir» para todas las redes y no queda «Pr
   assert.match(panel, /\$\{yaAnadido \? 'Añadido' : 'Añadir'\}<\/button>/);
 });
 
-test('panel: la vista previa sólo enseña estrellas si hay valoración, y nunca en una ficha añadida desde Amazon', () => {
-  const panel = fs.readFileSync(path.join(import.meta.dirname, '../../src/pages/upayp1b4.astro'), 'utf8');
-  assert.match(panel, /<span id="previewStars" class="rating-stars" aria-hidden="true" hidden>/, 'ocultas de salida');
-  assert.equal(panel.match(/class="rating-stars"/g).length, 1, 'no hay otras estrellas fijas');
-  const regla = panel.match(/previewStars\.hidden = (.+);/)[1], ocultas = (valor, deAmazon = false) => new Function('editandoDeAmazon', 'prodRating', `return ${regla}`)(deAmazon, valor === undefined ? null : { value: valor });
-  for (const v of [undefined, '', '0', '-1', 'x']) assert.equal(ocultas(v), true, String(v));
-  assert.equal(ocultas('4.7'), false); assert.equal(ocultas('4.7', true), true);
+test('panel: la vista previa enseña la valoración real y permitida, y nada en los demás casos', () => {
+  const panel = fs.readFileSync(path.join(import.meta.dirname, '../../src/pages/upayp1b4.astro'), 'utf8').replaceAll('\r\n', '\n');
+  assert.match(panel, /<span id="previewStars" class="rating-stars" hidden><\/span>/, 'vacías y ocultas de salida');
+  assert.doesNotMatch(panel, /★★/, 'no hay estrellas fijas');
+  assert.match(panel, /previewStars\.textContent = textoValoracion\(prodRating\?\.value, editandoDeAmazon, valoracionDeLaFicha\);\n\s+previewStars\.hidden = !previewStars\.textContent;/);
+  const texto = new Function(`${panel.match(/function textoValoracion\([\s\S]+?\n    \}/)[0]}; return textoValoracion;`)();
+  for (const v of [undefined, null, '', '0', '-1', 'x', '5.1', '50', 'Infinity']) for (const deAmazon of [false, true]) assert.equal(texto(v, deAmazon, null), '', String(v));
+  assert.equal(texto('4.7', false, null), '★ 4,7'); assert.equal(texto('3', false, 3), '★ 3'); assert.equal(texto('5', false, null), '★ 5');
+  assert.equal(texto('4.7', true, null), '', 'tecleada a mano en una ficha de Amazon: no permitida');
+  assert.equal(texto('4.7', true, 4.7), '★ 4,7', 'entregada por el servidor: ser de Amazon no la excluye');
 });

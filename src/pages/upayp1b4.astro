@@ -587,7 +587,7 @@ const h = headerConfig[initialSection] || headerConfig.products;
                 <div class="preview-content">
                   <div class="preview-merchant-row">
                     <span id="previewMerchant" class="merchant-tag" hidden></span>
-                    <span id="previewStars" class="rating-stars" aria-hidden="true" hidden>★★★★★</span>
+                    <span id="previewStars" class="rating-stars" hidden></span>
                   </div>
                   <h4 id="previewTitle" class="preview-title"></h4>
                   <div class="preview-pricing">
@@ -3000,8 +3000,10 @@ const h = headerConfig[initialSection] || headerConfig.products;
       }
       if (previewCategory) previewCategory.hidden = !category;
       if (previewMerchant) previewMerchant.hidden = !merchant;
-      // Sin valoración no hay estrellas. En una ficha añadida desde Amazon tampoco: su valoración no se guarda ni se enseña.
-      if (previewStars) previewStars.hidden = editandoDeAmazon || !(Number(prodRating?.value) > 0);
+      if (previewStars) {
+        previewStars.textContent = textoValoracion(prodRating?.value, editandoDeAmazon, valoracionDeLaFicha);
+        previewStars.hidden = !previewStars.textContent;
+      }
       if (previewDesc) previewDesc.hidden = !desc;
       if (previewPrice) previewPrice.parentElement.parentElement.hidden = price <= 0;
 
@@ -3207,7 +3209,19 @@ const h = headerConfig[initialSection] || headerConfig.products;
      * información oficial, que no se guarda (components/admin/InformacionAmazon.astro). Sin ficha, el formulario vuelve a ser el normal.
      */
     let editandoDeAmazon = false;
+    let valoracionDeLaFicha = null;
+    /**
+     * Valoración de la vista previa: el valor real, nunca unas estrellas fijas. Vacía, nula, cero o fuera de 0-5 no enseña nada.
+     * En una ficha de Amazon sólo vale la que entregue el servidor (el guardado quita las que Amazon no permite conservar, política 6.t),
+     * no la que se teclee a mano: decide el permiso, no el origen.
+     */
+    function textoValoracion(valor, deAmazon, entregada) {
+      const n = Number(valor);
+      if (!(n > 0 && n <= 5) || (deAmazon && n !== entregada)) return '';
+      return `★ ${n.toLocaleString('es-ES', { maximumFractionDigits: 1 })}`;
+    }
     function editorDeAmazon(product) {
+      valoracionDeLaFicha = product?.rating ?? null;
       editandoDeAmazon = Boolean(product && (product.retirado?.motivo === 'alta_oculta_pendiente_de_revision' || product.altaOculta === true));
       prodPrice.required = !editandoDeAmazon;
       prodPrice.placeholder = editandoDeAmazon ? 'Lo da Amazon al momento: no se guarda' : '';
